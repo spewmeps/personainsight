@@ -1,7 +1,7 @@
 name: personainsight
 x-service: &service
   init: true
-  restart: unless-stopped
+  restart: "${PERSONA_RESTART_POLICY:-unless-stopped}"
   read_only: true
   tmpfs:
     - /tmp:mode=1777
@@ -10,44 +10,51 @@ x-service: &service
   logging:
     driver: json-file
     options:
-      max-size: 10m
-      max-file: "5"
+      max-size: "${PERSONA_LOG_MAX_SIZE:-10m}"
+      max-file: "${PERSONA_LOG_MAX_FILES:-5}"
 services:
   backend:
     <<: *service
     image: personainsight-backend:${PERSONA_VERSION:-local}
     build:
-      context: .
+      context: ..
       dockerfile: personainsight-api/Dockerfile
-    env_file: .env
+    # Load the complete application environment when the container is created.
+    env_file:
+      - path: ../.env
+        required: true
     environment:
       PERSONA_DEMO: "0"
+      # Host-facing addresses are applied in ports. The image and proxy use 8000.
       MEM0_API_HOST: 0.0.0.0
       MEM0_API_PORT: "8000"
       MEM0_SERVER_URL: ""
       MEM0_DATA_DIR: /app/.demo-data
       DASHBOARD_URL: ${DASHBOARD_URL:-http://127.0.0.1:${MEM0_DASHBOARD_PORT:-28999}}
-      MEM0_PROFILE_SCHEDULER: ${MEM0_PROFILE_SCHEDULER:-1}
+      MEM0_DB_DSN: "${MEM0_DB_DSN:-}"
+      MEM0_DB_PORT: "${MEM0_DB_PORT:-25432}"
+      MEM0_PROFILE_SCHEDULER: "${MEM0_PROFILE_SCHEDULER:-1}"
     ports:
       - "${MEM0_API_HOST:-127.0.0.1}:${MEM0_API_PORT:-28888}:8000"
     volumes:
       - state:/app/.runtime
       - data:/app/.demo-data
-      - ./config:/app/config:ro
-    stop_grace_period: 10m
+      - ../config:/app/config:ro
+    stop_grace_period: "${PERSONA_STOP_GRACE_PERIOD:-10m}"
     healthcheck:
       test: ["CMD","python","-c","import http.client as h; c=h.HTTPConnection('127.0.0.1',8000,timeout=4); c.request('GET','/ready'); exit(c.getresponse().status!=200)"]
-      interval: 10s
-      timeout: 6s
-      retries: 5
-      start_period: 60s
+      interval: "${PERSONA_HEALTH_INTERVAL:-10s}"
+      timeout: "${PERSONA_HEALTH_TIMEOUT:-6s}"
+      retries: ${PERSONA_HEALTH_RETRIES:-5}
+      start_period: "${PERSONA_HEALTH_START_PERIOD:-60s}"
   dashboard:
     <<: *service
     image: personainsight-dashboard:${PERSONA_VERSION:-local}
-    build: ./personainsight-console
+    build: ../personainsight-console
     depends_on:
       backend:
         condition: service_healthy
+    # Never pass backend credentials to Next.js.
     environment:
       API_INTERNAL_URL: http://backend:8000
       DASHBOARD_URL: ${DASHBOARD_URL:-http://127.0.0.1:${MEM0_DASHBOARD_PORT:-28999}}
@@ -55,9 +62,9 @@ services:
       - "${MEM0_DASHBOARD_HOST:-127.0.0.1}:${MEM0_DASHBOARD_PORT:-28999}:3000"
     healthcheck:
       test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 4
+      interval: "${PERSONA_HEALTH_INTERVAL:-10s}"
+      timeout: "${PERSONA_HEALTH_TIMEOUT:-5s}"
+      retries: ${PERSONA_HEALTH_RETRIES:-4}
 volumes:
   state:
   data:

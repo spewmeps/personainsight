@@ -30,7 +30,7 @@
 
 ### 私有模型与大批量写入
 
-在项目 .env 中设置以下参数，重启 Worker 生效。调整前先看 .runtime/worker.log 的 started 记录。用 Dashboard 的来源页或 `./scripts/run_demo.sh status --dataset extended` 查看当前版本的状态、未确认数和重试信息。页面在加载或刷新时读取状态。
+在项目 .env 中设置以下参数，重启 Worker 生效。调整前先看 .runtime/worker.log 的 started 记录。用 Dashboard 的来源页或 `./scripts/run_example.sh status --dataset extended` 查看当前版本的状态、未确认数和重试信息。页面在加载或刷新时读取状态。
 
 | 环境变量 | 默认 | 含义 |
 |---|---:|---|
@@ -77,7 +77,7 @@ flowchart TD
 
 ## 写入约定
 
-现有 events、message 和 withdraw 入口继续有效。外部业务系统可以把明确的变更批次交给 `./scripts/run_demo.sh changes 文件名 --user zhang --dataset extended`。示例中的三个动作属于同一批次，最终状态为已删除。
+现有 events、message 和 withdraw 入口继续有效。外部业务系统可以把明确的变更批次交给 `./scripts/run_example.sh changes 文件名 --user zhang --dataset extended`。示例中的三个动作属于同一批次，最终状态为已删除。
 
 ```json
 {"items":[
@@ -99,8 +99,8 @@ flowchart TD
 
 ## 运行和验证
 
-- `./scripts/dev/run_stack.sh` 默认启动当前租户的统一进程，PID 和日志位于 `.runtime/worker.pid`、`.runtime/worker.log`。用 `MEM0_AUTO_WORKER=0` 跳过自动启动。手动启动使用 `./scripts/run_demo.sh worker-all --interval 3 --audit-interval 3600`。按优先级并发处理待办，空位及时补充。启动时和每小时检查索引 ID、正文与目标元数据，发现不一致时重新对账。该检测不校验每个向量分量。
-- `./scripts/run_demo.sh status --user zhang --dataset extended` 的 unconfirmed 表示未确认变更数，deletions_pending 表示待补偿删除数。正常处理完成时应均为 0。审计中的 inserted、updated、deleted、kept 是本轮已确认操作数。HTTP 响应丢失时，后续尝试可能把已完成的写入计为复用。
+- `./scripts/dev/run_stack.sh` 默认启动当前租户的统一进程，PID 和日志位于 `.runtime/worker.pid`、`.runtime/worker.log`。用 `MEM0_AUTO_WORKER=0` 跳过自动启动。手动启动使用 `./scripts/run_example.sh worker-all --interval 3 --audit-interval 3600`。按优先级并发处理待办，空位及时补充。启动时和每小时检查索引 ID、正文与目标元数据，发现不一致时重新对账。该检测不校验每个向量分量。
+- `./scripts/run_example.sh status --user zhang --dataset extended` 的 unconfirmed 表示未确认变更数，deletions_pending 表示待补偿删除数。正常处理完成时应均为 0。审计中的 inserted、updated、deleted、kept 是本轮已确认操作数。HTTP 响应丢失时，后续尝试可能把已完成的写入计为复用。
 - 每批 1 至 100 项。普通 event、chat 使用现有导入字段。扩展数据集的完整记录带 activity_type，字段和类型由该用户对应类别的样本约束。修改身份时必须保持字段集合和工号。授权撤销应提交 DELETE，不再提交无授权的聊天正文。
 - 第一次同步为旧清单补充来源摘要。此后未变事实经来源摘要、同步版本、生命周期状态和已发布内容校验后复用。计算状态及按需索引校验见[用户记忆扩展设计](../design/memory-extension-design.md)。完整对账成本随用户数据量增加。
 - [隔离租户集成测试](../../tests/integration/test_incremental.py) 会调用真实模型与嵌入服务，覆盖整批回滚、幂等重放、锁竞争、同 ID 更新、撤回、删除前超时、远端写成功后丢失响应、发布前并发修改、定期对账修复和历史清理。测试结束清理随机租户数据。

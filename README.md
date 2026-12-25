@@ -1,6 +1,6 @@
 # PersonaInsight
 
-[统一配置模板](.env.example) · [双服务部署](docs/deployment/compose.md) · [工具清单](docs/api/tools.md) · [本地 Agent 调试](demo/README.md)
+[安装指南](docs/deployment/install.md) · [统一配置模板](.env.example) · [双服务部署](docs/deployment/compose.md) · [工具清单](docs/api/tools.md) · [本地 Agent 调试](example/README.md)
 
 PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画像。外部应用通过 MCP 或 HTTP 调用工具。Docker Compose 只启动两个应用服务。
 
@@ -9,27 +9,51 @@ PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画�
 | [backend](personainsight-api/README.md) | [接口文档](http://127.0.0.1:28888/docs) | Mem0、定时调度、画像加工、MCP 和 HTTP 工具 |
 | [dashboard](personainsight-console/README.md) | [控制台](http://127.0.0.1:28999/) | 管理、展示、审计与工具调试 |
 
-## 启动
+## 数据库表文件在哪里
 
-1. 在根目录运行 `make init`。它仅在缺少 `.env` 时复制隐藏文件 [.env.example](.env.example)。
-2. 填写 `LLM_BASE_URL`、`LLM_API_KEY`，核对模型、嵌入维度、租户及来源表。使用外部 openGauss 时配置 `MEM0_DB_DSN`。本机数据库的系统要求见[开发指南](docs/development/development.md)。
-3. 为每个外部调用方设置 `MCP_CLIENTS`，绑定已接入的数字用户 ID。生产环境留空或 `[]` 时拒绝外部工具请求。省略单个客户端的 `tools` 字段时只开放查询。
-4. 开发机安装 Python 3.13、uv、Node 22 和 pnpm 10 后执行以下命令。仅使用 Docker 和外部数据库的部署步骤见[部署指南](docs/deployment/compose.md)。
+两个服务共用一套 openGauss，只有后端直连数据库。Compose 不包含数据库容器。**新安装不用手工导入整库快照。**
 
-```bash
-make install
-make build
-make up
-make status
-```
+| 要做的事 | 文件与入口 |
+|---|---|
+| 查表名、字段、索引和历史结构 | [数据字典](docs/architecture/gaussdb-dictionary.md) · [历史建表快照](docs/architecture/gaussdb-schema.sql)，仅供对照或隔离复现 |
+| 初始化或升级 `mem0app` 应用表 | [迁移目录](personainsight-api/src/personainsight/migrations) · [后端启动入口](personainsight-api/src/personainsight/repositories/database.py)，按 `persona_migrations` 记录的版本执行 |
+| 对接 `spark2012` 用户画像、行为流水两张来源表 | [spark.sql](personainsight-api/src/personainsight/migrations/spark.sql) · [字段与同步约定](docs/api/spark-source.md)，外部库启用同步前须先准备 |
+| 检查外部库能力 | [GaussDB 8.218 只读检查](docs/architecture/gaussdb_8_218_check.sql) · [安装与验收](docs/deployment/install.md) |
 
-使用 `make logs` 查看日志，`make restart` 重新加载配置，`make down` 停止容器并保留卷。定时任务和语义检索可能产生模型费用。
+## 配置环境变量和数据库
+
+在仓库根目录执行 `make init`，仅在缺少 `.env` 时从 [.env.example](.env.example) 复制。用 `ls -la .env*` 查看隐藏文件。编辑根目录 `.env`，不要提交密钥。
+
+| 配置项 | 填写方式 |
+|---|---|
+| 模型 | 填写 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`。嵌入服务默认复用地址和密钥，核对 `EMBEDDING_MODEL` 与 `VECTOR_DIMENSION` |
+| 本机测试库 | 留空 `MEM0_DB_DSN=`，保留 `MEM0_AUTO_DB=1`、`MEM0_DB_PORT=25432`。启动脚本自动准备数据库、角色和来源表 |
+| 外部数据库 | 设置 `MEM0_DB_DSN="host=db.example.internal port=15432 dbname=mem0 user=mem0app password=replace_me"`。提前准备库、同名应用模式和权限，详见[外部库配置](docs/deployment/install.md#外部数据库) |
+| 端口和任务 | `MEM0_API_PORT=28888`、`MEM0_DASHBOARD_PORT=28999`。`MEM0_AUTO_WORKER=0` 可暂停后台任务。核对 `MEM0_TENANT` 和 `MEM0_SOURCE_TENANT`，相同会启用当前租户的 Spark 来源 |
+| 外部工具 | 在 `MCP_CLIENTS` 绑定调用方令牌和已同步的数字用户 ID，留空或 `[]` 时生产工具拒绝访问。详见[授权配置](docs/deployment/compose.md#外部-mcp-和-http-工具) |
+
+## 如何启动
+
+本机开发需要 Python 3.13、uv、Node 22、pnpm 10 和 Docker Compose。自建测试库另需满足[本机数据库条件](docs/deployment/install.md#本机数据库)。首次执行 `make install` 和 `make build`，再按用途选择一种启动方式。
+
+| 场景 | 启动命令 |
+|---|---|
+| 标准双服务，运行镜像内代码 | `make up` |
+| Docker 开发，只读挂载 [Python 源码](personainsight-api/src)，保存后自动重启后端 | `make dev`，手动重启用 `make dev-restart`，切回镜像用 `make up` |
+| 仅启动 API、MCP 和后台任务 | 在未启动控制台时执行 `./compose.sh up -d --wait backend` |
+| 外部库，宿主机只安装 Docker Compose | `docker compose --env-file .env -f docker/compose.yaml up -d --build --wait`，可跳过本机依赖安装 |
+| 生产环境 | 按[生产部署](docs/deployment/install.md#生产部署)设置固定密钥，叠加 `docker/compose.prod.yaml` |
+| 宿主机 Agent 联调 | 停止同端口的容器后执行 `./scripts/run_example.sh ui`，详见 [示例手册](example/README.md) |
+
+用 `make status` 检查两个服务是否健康，`make logs` 查看日志，`make down` 停容器并保留数据。本机库首次自动创建的管理员为 `admin@example.com`，密码位置及外部库登录见[启动验收](docs/deployment/install.md#启动验收)。
+
+修改 `.env` 后重新执行对应的启动命令。普通版与开发版共用数据库和端口。定时任务、画像生成和语义检索可能产生模型费用。
 
 ## 接入与本地测试
 
-- MCP 地址为 `http://127.0.0.1:28888/mcp`。运行 `.venv/bin/python examples/mcp/client.py`，按提示输入令牌并列出工具。
-- HTTP 通过 `GET /api/v1/tools` 获取工具定义，使用 `POST /api/v1/tools/{name}` 调用。参见 [HTTP 示例](examples/http/tools.http)。
-- 本地运行 `make demo` 列出原有 10 个场景，`make demo ARGS=preview` 预览导读。问答、联网、逐步工具输出和本地 SSE 入口见 [Demo 手册](demo/README.md)。
+- MCP 地址为 `http://127.0.0.1:28888/mcp`。运行 `.venv/bin/python example/clients/mcp_client.py`，按提示输入令牌并列出工具。
+- HTTP 通过 `GET /api/v1/tools` 获取工具定义，使用 `POST /api/v1/tools/{name}` 调用。参见 [HTTP 示例](example/clients/tools.http)。
+- 进入 `example/` 后可沿用原项目的 `./run_demo.sh`，详见[原命令对照表](example/README.md#沿用-mem0_demo-命令)。在项目根目录运行 `make example` 列出原有 10 个场景，`make example ARGS=preview` 预览导读。问答、联网、逐步工具输出和本地 SSE 入口见 [示例手册](example/README.md)。
 - `make test` 运行无需模型的测试和上游校验，`make integration` 启动本机 openGauss 并执行数据库用例。真实服务联调另行执行，会消耗模型额度。
 
 ## 目录
@@ -38,10 +62,9 @@ make status
 |---|---|
 | [personainsight-api](personainsight-api/src/personainsight) | Python 包、工具、业务引擎、适配器、任务与迁移 |
 | [personainsight-console](personainsight-console) | Next.js 控制台 |
-| [demo](demo) | 本地 Agent、追问生成、终端输出、流式调试及推理实验 |
-| [examples](examples) | 客户端示例、[调用场景](examples/scenarios/README.md)及演示数据 |
+| [example](example/README.md) | 本地 Agent 调试、[MCP 和 HTTP 调用示例](example/clients/README.md)、[演示数据](example/datasets)和推理实验 |
 | [config](config) | 观察规则、画像模型和调度策略 |
-| [docker](docker) | 基础、本机和生产 Compose 配置 |
+| [docker](docker) | 基础、本机数据库、开发和生产 Compose 配置 |
 | [scripts](scripts) | 开发、数据库及发布脚本 |
 | [tests](tests) | 单元、集成、端到端、效果评估和性能测试 |
 | [monitoring](monitoring) | Prometheus 和 Grafana 模板 |

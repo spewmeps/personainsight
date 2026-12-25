@@ -27,7 +27,7 @@ openGauss 在一条聚合 SQL 内计算全区间的次数和去重篇数、各�
 上表使用单独的 12 月 1 日至 21 日窗口。首周从周二开始，11 月 30 日不计入。执行以下命令可直接复算，无需调用语言模型或嵌入模型。
 
 ```bash
-./scripts/run_demo.sh memories --dataset extended --knowledge-level fact --source-type view \
+./scripts/run_example.sh memories --dataset extended --knowledge-level fact --source-type view \
   --start 2026-12-01 --end 2026-12-22 --group-by week --stats-only --include-history
 ```
 

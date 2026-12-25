@@ -17,11 +17,11 @@ from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from personainsight.core.config import ACCOUNTS, ROOT
+from personainsight.core.config import ACCOUNTS, DEMO_DATASETS, ROOT
 from personainsight.providers.llm import endpoint
 
-from demo.console import Console, params
-from demo.question_agent.agent import articles_from
+from example.console import Console, params
+from example.question_agent.agent import articles_from
 
 from .context import ContextAgent, Selection, ToolInputError
 from .guide import generate_guide
@@ -117,7 +117,6 @@ class Run:
             reply = await self.session.call_tool(name, args)
             if reply.isError:
                 message = reply.content[0].text
-                self.write.event("失败", f"{name} · {message[:200]}")
                 if any(
                     msg in message
                     for msg in (
@@ -349,7 +348,12 @@ class Run:
             prompt = SYSTEM + f" 当前北京时间 {self.site.now.isoformat()}。"
             if self.online:
                 prompt += " 必须先调用 tavily_search，按返回的 [W编号] 引用文章。"
-            return {"answer": await self.stream(state["context"], prompt)}
+            answer = await self.stream(state["context"], prompt)
+            if not answer.strip():
+                self.check()
+                self.write.event("执行", "未收到回答正文，使用当前上下文重试一次")
+                answer = await self.stream(state["context"], prompt)
+            return {"answer": answer}
 
         async def guide_node(state):
             self.phase = "guide"
@@ -405,7 +409,5 @@ async def ask(site, user, question, level=3, scope="auto", *, write=None):
 
 async def guide(site, path, timeout, *, write=None, level=3):
     user = next(k for k, v in ACCOUNTS.items() if v == site.uid)
-    question = json.loads((ROOT / "examples/datasets/fixtures/menu.json").read_text())[
-        -1
-    ]
+    question = json.loads((DEMO_DATASETS / "fixtures/menu.json").read_text())[-1]
     return await execute(site, user, question, level, "site", write, (path, timeout))

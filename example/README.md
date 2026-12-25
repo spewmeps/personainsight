@@ -1,0 +1,110 @@
+# 本地调试与接口示例
+
+| 需求 | 入口 |
+|---|---|
+| 调用已运行的服务，无需启动本地 Agent | [MCP 和 HTTP 客户端示例](clients/README.md) |
+| 调试 Agent、追问和流式问答 | [Agent](agent)、[追问生成](question_agent)及下方命令 |
+| 查看场景菜单、文章和事件输入 | [fixtures](datasets/fixtures) |
+| 查看测试用户或导入 Spark 样本 | [用户样本](datasets/user_data/README.md) · [导入说明](../docs/api/spark-source.md) |
+
+生产镜像不包含本目录。客户端示例直接调用已部署的接口，样本导入和 Agent 联调仅用于测试环境。
+
+## 本地 Agent 调试
+
+从项目根目录运行。先执行 `make install` 安装包含 demo 可选依赖的 Python 环境和控制台依赖。沿用根目录 `.env`，无需另建配置。终端入口 `./scripts/run_example.sh`、`.venv/bin/python -m example` 和 `make example ARGS="..."` 使用同一套命令。
+
+### 沿用 mem0_demo 命令
+
+完成根目录的 [安装配置](../docs/deployment/install.md) 后，可进入本目录继续使用原来的 `./run_demo.sh`。根目录下的 `make demo` 和 `./scripts/run_demo.sh` 也继续可用。所有入口都运行同一份 `example` 代码。
+
+以下命令使用本地样本，假设已在测试机停止占用相同端口的 Compose 服务。请在同一终端执行，让 API 和命令行使用相同的测试租户。示例关闭自动 Worker，避免在手动测试时并发同步。若连接真实业务库，请先切换到独立测试库。
+
+```bash
+cd example
+./run_demo.sh list
+./run_demo.sh preview
+export MEM0_TENANT=example_local MEM0_SOURCE_TENANT=disabled MEM0_AUTO_WORKER=0
+./run_demo.sh ui
+./run_demo.sh sync
+./run_demo.sh sync --dataset extended
+./run_demo.sh 02 --details
+./run_demo.sh 10 --timeout 90 --json
+./run_demo.sh ask '我昨天收藏了哪些文章？' --scope site
+./run_demo.sh questions fixtures/question_articles.json --timeout 90
+../scripts/dev/stop_stack.sh
+cd ..
+unset MEM0_TENANT MEM0_SOURCE_TENANT MEM0_AUTO_WORKER
+```
+
+| 任务 | 在 `example/` 中执行 |
+|---|---|
+| 基础集五问 | `./run_demo.sh`，也可以执行 `./run_demo.sh demo --json` |
+| 站内问答、历史查询、计划、提纲和周报 | `./run_demo.sh 01` 至 `./run_demo.sh 06` |
+| 联网案例、技术选型、文章推荐 | `./run_demo.sh 07` 至 `./run_demo.sh 09`，需要 `TAVILY_API_KEY` |
+| 文章导读和追问 | `./run_demo.sh 10 --timeout 90` |
+| 画像、语义检索、原文 | `./run_demo.sh profile`、`./run_demo.sh memories '记忆系统选型'`、`./run_demo.sh document chat:S01:C01` |
+| 事件和消息写入 | `./run_demo.sh events fixtures/events.json`、`./run_demo.sh message fixtures/message.json`，再执行 `./run_demo.sh sync` |
+| 纠正、撤销、删除、个性化开关 | `correct`、`revoke`、`withdraw`、`personalization on/off`，详见[原演示用例](../docs/development/demo-cases.md) |
+| 增量任务、后台消费、原生推理 | `changes`、`status`、`worker`、`worker-all`、`infer`，详见[开发指南](../docs/development/development.md) |
+
+原命令中的 `fixtures/文件名` 和 `user_data/文件名` 会从 [datasets](datasets) 读取。写入或撤回会改变测试用户的后续结果。查看 JSON 时，`complete=false` 表示本轮证据未覆盖全部需求，请结合 `selection.missing` 和实际返回的来源判断。
+
+### 直接连接运行中的本机 Compose
+
+使用本机 openGauss 且后端已启动时，可直接在 `example/` 运行 `./run_demo.sh 01`。无需再启动 `ui`。命令会同步扩展集样本到当前租户，请仅在测试环境运行。若要隔离测试用户，可先在当前终端设置 `export MEM0_TENANT=example_local MEM0_SOURCE_TENANT=disabled`。
+
+显式设置的 `MEM0_SERVER_KEY` 优先。留空时，命令行会核对本机回环端口和当前项目挂载的状态目录，匹配后使用 `.runtime/compose/state/server.key`。独立启动的宿主机 API 使用 `.runtime/server.key`。两个文件可以不同，无需手工复制或修改权限。
+
+若 `/site/index/page` 返回 401，先在项目根目录运行 `./compose.sh port backend 8000`，核对地址、Docker 查询权限及密钥文件读取权限。使用外部数据库或远程 API 时需要显式配置与后端一致的服务密钥。此处使用服务密钥，MCP 客户端令牌只用于外部工具接口。
+
+### 与现有 Compose 并行调试
+
+如果 Compose 正在使用本机测试库，可保留容器运行，在独立终端里执行下面的命令。该方式复用本机测试库的 Unix 套接字，另起一个回环 API，不启动第二个控制台和 Worker。不要用于生产数据库。结束后退出该终端即可清除临时变量。
+
+```bash
+cd example
+export MEM0_TENANT=example_local MEM0_SOURCE_TENANT=disabled
+export MEM0_API_PORT=38888 MEM0_SERVER_URL= MEM0_AUTO_DB=0
+export MEM0_AUTO_DASHBOARD=0 MEM0_AUTO_WORKER=0 MEM0_BOOTSTRAP_ADMIN=0
+./run_demo.sh ui
+./run_demo.sh sync
+./run_demo.sh 01 --json
+../scripts/dev/stop_stack.sh
+```
+
+### 无需模型和数据库
+
+```bash
+./scripts/run_example.sh list
+./scripts/run_example.sh preview
+./scripts/run_example.sh --help
+.venv/bin/python -m unittest tests.evaluation.test_context
+```
+
+### 联调
+
+使用专用测试库或隔离租户。勿与 Compose 同时占用相同端口或消费同一租户。先填写根目录模型和嵌入配置，联网场景还需 Tavily。样本位于 [datasets](datasets)，命令会写入数据库并可能产生模型费用。
+
+```bash
+./scripts/run_example.sh ui
+./scripts/run_example.sh sync --user zhang --dataset extended
+./scripts/run_example.sh 01 --details --color always
+./scripts/run_example.sh ask '我最近关注什么？' --dataset extended --level 3 --scope site
+./scripts/run_example.sh 10 --json
+./scripts/run_example.sh questions --dataset extended --timeout 45
+./scripts/run_example.sh memories --dataset extended --knowledge-level fact --stats-only
+./scripts/dev/stop_stack.sh --db
+```
+
+编号场景默认使用 extended 并先同步。自定义 ask 默认使用 baseline，切换数据集时先同步对应数据。可选用户为 zhang、yi。保留 `--level 0–3`、`--scope auto/site/web`、`--details`、`--json`、`--color` 和 `infer` 原生推理实验。完整参数见 [开发指南](../docs/development/development.md)。
+
+本地 UI 启动 [example.api](api.py)，要求 MEM0_API_HOST 为 127.0.0.1。它在同一后端额外注册 `POST /v1/ask`，以 SSE 返回 delta、done 或 error。MCP_CLIENTS 留空时生成本机只读令牌 `.runtime/mcp.key`，绑定 zhang / extended。若已自行配置，则使用有 search_memories 和 query_user_data 权限的测试令牌。CLI 仍通过独立 stdio MCP 子进程调试。
+
+```bash
+curl -N http://127.0.0.1:28888/v1/ask \
+  -H "Authorization: Bearer $(cat .runtime/mcp.key)" \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"我最近关注什么？","scope":"site","level":3}'
+```
+
+本地调试服务启动后可运行 `./scripts/dev/run_tests.sh` 做真实模型联调，或执行 `.venv/bin/python -m tests.evaluation.test_retrieval` 评估检索。生产镜像中没有 Agent 和示例数据。

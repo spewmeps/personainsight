@@ -4,14 +4,14 @@ import json
 
 from psycopg2.extras import execute_values
 
-from personainsight.core.config import ROOT, encode
+from personainsight.core.config import DEMO_DATASETS, encode
 from personainsight.repositories.database import transaction
 from personainsight.repositories.spark import FEED, PROFILE, context, split
 
 
 def migrate():
     with transaction() as c:
-        for path in sorted((ROOT / "examples/datasets/user_data").glob("*.json")):
+        for path in sorted((DEMO_DATASETS / "user_data").glob("*.json")):
             source = json.loads(path.read_text())
             uid = int(path.stem)
             if str(uid) != source["user_id"]:

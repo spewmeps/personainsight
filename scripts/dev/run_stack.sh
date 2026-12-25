@@ -39,7 +39,7 @@ start() {
 if (( START_API )); then .venv/bin/python -m tests.integration.test_upstream; fi
 if (( START_DB )); then ./scripts/database/run_opengauss.sh; fi
 if (( START_API )); then
-  start mem0 "$API_INTERNAL_URL/auth/setup-status" needsSetup .venv/bin/python -m demo.api
+  start mem0 "$API_INTERNAL_URL/auth/setup-status" needsSetup .venv/bin/python -m example.api
   if (( BOOTSTRAP )); then
     .venv/bin/python -m personainsight.cli.bootstrap_admin
     echo '初始账号 admin@example.com，初始密码请执行 cat .runtime/dashboard.password'

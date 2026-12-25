@@ -1,0 +1,78 @@
+"""Offline compatibility checks for the local example commands."""
+
+import json
+import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from personainsight.core.config import DEMO_DATASETS
+
+from example import backend
+from example.cli import MENU, input_path
+from example.question_agent.agent import articles_from
+
+
+class ExampleTests(unittest.TestCase):
+    def test_original_inputs(self):
+        self.assertEqual(len(MENU), 10)
+        for name in ("events.json", "message.json", "question_articles.json"):
+            path = input_path("fixtures/" + name)
+            self.assertEqual(path, DEMO_DATASETS / "fixtures" / name)
+            self.assertTrue(path.is_file())
+        self.assertEqual(len(articles_from(json.loads(path.read_text()))), 5)
+        for uid in ("100001", "100002"):
+            data = json.loads(input_path(f"user_data/{uid}.json").read_text())
+            self.assertEqual(data["user_id"], uid)
+
+    def test_caller_file_takes_priority(self):
+        with patch.object(Path, "exists", return_value=True):
+            self.assertEqual(
+                input_path("fixtures/events.json"), Path("fixtures/events.json")
+            )
+
+
+class BackendCredentialTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.state = root / "compose/state"
+        self.state.mkdir(parents=True)
+        (self.state / "server.key").write_text("compose-test-key")
+        self.enterContext(patch.object(backend, "RUNTIME", root))
+        self.enterContext(patch.dict(os.environ, MEM0_SERVER_KEY="", MEM0_DB_DSN=""))
+        self.enterContext(patch.object(backend.resources, "API_PORT", 31111))
+        self.enterContext(
+            patch.object(backend.resources, "SERVER_URL", "http://127.0.0.1:31111")
+        )
+        self.docker = self.enterContext(patch.object(backend, "_docker"))
+
+    def test_running_local_backend(self):
+        self.docker.side_effect = [
+            "abc",
+            f'{self.state}\n[{{"HostPort":"31111","HostIp":"127.0.0.1"}}]',
+        ]
+        backend.configure_backend()
+        self.assertEqual(os.environ["MEM0_SERVER_KEY"], "compose-test-key")
+
+    def test_ignore_unrelated_backend_or_stale_state(self):
+        for mount, port in [(self.state, "38888"), ("/other", "31111")]:
+            self.docker.side_effect = [
+                "abc",
+                f'{mount}\n[{{"HostPort":"{port}","HostIp":"127.0.0.1"}}]',
+            ]
+            backend.configure_backend()
+            self.assertFalse(os.environ["MEM0_SERVER_KEY"])
+        self.docker.side_effect = FileNotFoundError()
+        backend.configure_backend()
+        self.assertFalse(os.environ["MEM0_SERVER_KEY"])
+
+    def test_explicit_key_remote_api_and_external_database(self):
+        with patch.dict(os.environ, MEM0_SERVER_KEY="explicit"):
+            backend.configure_backend()
+            self.assertEqual(os.environ["MEM0_SERVER_KEY"], "explicit")
+        with patch.object(backend.resources, "SERVER_URL", "https://remote.invalid"):
+            backend.configure_backend()
+        with patch.dict(os.environ, MEM0_DB_DSN="host=other"):
+            backend.configure_backend()
+        self.docker.assert_not_called()

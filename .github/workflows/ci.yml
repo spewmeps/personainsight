@@ -18,7 +18,7 @@ jobs:
       - run: make init check-lock test tools-docs
       - run: git diff --exit-code -- docs/api/tools.md
       - run: |
-          compose() { docker compose --project-directory . -f docker/compose.yaml "$@"; }
+          compose() { docker compose --env-file .env -f docker/compose.yaml "$@"; }
           test "$(compose config --services | sort | xargs)" = "backend dashboard"
           compose build
-          compose run --rm --no-deps backend python -c 'from importlib.util import find_spec; from personainsight.mcp.server import create_server; assert not find_spec("demo") and not find_spec("langchain")'
+          compose run --rm --no-deps backend python -c 'from importlib.util import find_spec; from personainsight.mcp.server import create_server; assert not find_spec("example") and not find_spec("demo") and not find_spec("langchain")'

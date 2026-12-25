@@ -8,7 +8,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from personainsight.core.config import ACCOUNTS, ROOT, configure, encode
+import httpx
+from personainsight.core.config import ACCOUNTS, DEMO_DATASETS, ROOT, configure, encode
 from personainsight.core.resources import DASHBOARD_PORT
 from personainsight.engine.knowledge import LEVELS, PROFILE_TYPES
 from personainsight.engine.retrieval import Filters, retrieve
@@ -17,9 +18,10 @@ from personainsight.models.retrieval import Logic
 from personainsight.repositories.changes import apply
 from personainsight.services.site import Site
 
-from demo.agent.runtime import ask, guide
-from demo.console import Console, terminal
-from demo.question_agent.agent import articles_from
+from example.agent.runtime import ask, guide
+from example.backend import configure_backend
+from example.console import Console, terminal
+from example.question_agent.agent import articles_from
 
 QUESTIONS = [
     "昨天浏览了哪些文章？",
@@ -28,7 +30,15 @@ QUESTIONS = [
     "我近期的兴趣是什么？",
     "推荐几篇我感兴趣的推理文章。",
 ]
-MENU = json.loads((ROOT / "examples/datasets/fixtures/menu.json").read_text())
+MENU = json.loads((DEMO_DATASETS / "fixtures/menu.json").read_text())
+
+
+def input_path(value):
+    """Prefer caller files, then resolve the original demo's sample paths."""
+    path = Path(value)
+    if not path.exists() and path.parts[:1] in (("fixtures",), ("user_data",)):
+        return DEMO_DATASETS / path
+    return path
 
 
 def output(data):
@@ -49,7 +59,7 @@ def execute(site, a):
         ).fetchone()[0]
         return job
     if cmd == "changes":
-        return apply(site, json.loads(Path(a.value).read_text())["items"])
+        return apply(site, json.loads(input_path(a.value).read_text())["items"])
     if cmd == "profile":
         return site.profiles()
     if cmd == "document":
@@ -95,7 +105,7 @@ def execute(site, a):
             site.set("personalization", a.value == "on")
         return {"personalization": site.get("personalization")}
     if cmd in ("events", "message"):
-        data = json.loads(Path(a.value).read_text())
+        data = json.loads(input_path(a.value).read_text())
         return (
             site.ingest_events(data["items"])
             if cmd == "events"
@@ -108,9 +118,9 @@ def execute(site, a):
         return asyncio.run(
             guide(
                 site,
-                Path(a.value)
+                input_path(a.value)
                 if a.value
-                else ROOT / "examples/datasets/fixtures/question_articles.json",
+                else DEMO_DATASETS / "fixtures/question_articles.json",
                 a.timeout,
                 write=write,
                 level=a.level,
@@ -264,15 +274,14 @@ def main():
         return output(
             articles_from(
                 json.loads(
-                    (
-                        ROOT / "examples/datasets/fixtures/question_articles.json"
-                    ).read_text()
+                    (DEMO_DATASETS / "fixtures/question_articles.json").read_text()
                 )
             )
         )
     if a.command == "ui":
         os.execl(str(ROOT / "scripts/dev/run_stack.sh"), "run_stack.sh", str(a.port))
     configure()
+    configure_backend()
     if a.command in ("worker", "worker-all"):
         from personainsight.workers.scheduler import serve
 
@@ -284,7 +293,7 @@ def main():
             site.db.close()
         return serve(a.interval, a.audit_interval, only)
     if a.command == "infer":
-        from demo.experiment import evaluate_native
+        from example.experiment import evaluate_native
 
         return output(evaluate_native())
     site = Site(
@@ -311,5 +320,15 @@ def run():
     except Exception as exc:  # noqa: BLE001 - report nested MCP failures at CLI boundary
         while isinstance(exc, BaseExceptionGroup):
             exc = exc.exceptions[0]
-        print(type(exc).__name__, str(exc)[:500], file=sys.stderr)
+        if (
+            isinstance(exc, httpx.HTTPStatusError)
+            and exc.response.status_code == 401
+            and exc.request.url.path.startswith("/site/")
+        ):
+            print(
+                "后端鉴权失败（401）。请核对 .env 的 MEM0_SERVER_URL 和 MEM0_SERVER_KEY。本机 Compose 需有 Docker 查询权限及 .runtime/compose/state/server.key 读取权限。",
+                file=sys.stderr,
+            )
+        else:
+            print(type(exc).__name__, str(exc)[:500], file=sys.stderr)
         raise SystemExit(1)

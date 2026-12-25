@@ -1,0 +1,21 @@
+# Overlay on compose.yaml. The database overlay is selected independently.
+services:
+  backend:
+    environment:
+      # Avoid reading cached bytecode from the host checkout.
+      PYTHONPYCACHEPREFIX: /tmp/personainsight-pyc
+      PERSONA_DEV_RELOAD: "${PERSONA_DEV_RELOAD:-1}"
+    command: ["python", "/app/dev_reload.py"]
+    volumes:
+      - type: bind
+        source: ../personainsight-api/src
+        target: /app/personainsight-api/src
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./dev_reload.py
+        target: /app/dev_reload.py
+        read_only: true
+        bind:
+          create_host_path: false

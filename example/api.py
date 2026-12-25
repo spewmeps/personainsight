@@ -9,7 +9,7 @@ if __name__ == "__main__":
     from personainsight.api.http_api import create_app
     from personainsight.core.resources import API_HOST, API_PORT
 
-    from demo.stream import router
+    from example.stream import router
 
     if API_HOST != "127.0.0.1":
         raise SystemExit("本地 Agent 调试要求 MEM0_API_HOST=127.0.0.1")

@@ -16,13 +16,13 @@
 
 ## 代码目录
 
-本地 [命令行入口](../../demo/__main__.py) 和 [MCP 入口](../../personainsight-api/src/personainsight/mcp/__main__.py) 分别启动命令行和 MCP 服务。Mem0 HTTP 服务由 [HTTP 入口](../../personainsight-api/src/personainsight/api/http_api.py) 启动，首次启动从固定的上游提交下载 12 个原版 Python 模块，校验后缓存到用户目录，后续可离线加载。[站点 API](../../personainsight-api/src/personainsight/api/application.py) 与 [Dashboard 完整源码](../../personainsight-console) 独立维护。详见[部署边界与上游校验](../deployment/mem0-upstream.md)。
+本地 [命令行入口](../../example/__main__.py) 和 [MCP 入口](../../personainsight-api/src/personainsight/mcp/__main__.py) 分别启动命令行和 MCP 服务。Mem0 HTTP 服务由 [HTTP 入口](../../personainsight-api/src/personainsight/api/http_api.py) 启动，首次启动从固定的上游提交下载 12 个原版 Python 模块，校验后缓存到用户目录，后续可离线加载。[站点 API](../../personainsight-api/src/personainsight/api/application.py) 与 [Dashboard 完整源码](../../personainsight-console) 独立维护。详见[部署边界与上游校验](../deployment/mem0-upstream.md)。
 
 | 目录 | 职责 |
 | --- | --- |
-| [demo/](../../demo) | 命令解析与分发、演示流程、原生推理实验 |
-| [agent/](../../demo/agent) | 对话编排、上下文选择、联网搜索和文章导读 |
-| [question_agent/](../../demo/question_agent) | 解析文章输入，生成追问和推荐理由 |
+| [example/](../../example) | 命令解析与分发、演示流程、原生推理实验 |
+| [agent/](../../example/agent) | 对话编排、上下文选择、联网搜索和文章导读 |
+| [question_agent/](../../example/question_agent) | 解析文章输入，生成追问和推荐理由 |
 | [api/](../../personainsight-api/src/personainsight/api) | 站点 API 与版本化工具接口 |
 | [retrieval/](../../personainsight-api/src/personainsight/engine/retrieval) | 记忆查询、过滤、时间范围和排序 |
 | [workers/](../../personainsight-api/src/personainsight/workers) | 站点同步、记忆加工与发布、任务重试 |
@@ -38,7 +38,7 @@
 cd /opt/src/personainsight
 make install
 [ -f .env ] || install -m 600 .env.example .env
-./scripts/run_demo.sh list
+./scripts/run_example.sh list
 ```
 
 编辑根目录 `.env`，填写 `LLM_BASE_URL` 和 `LLM_API_KEY`，核对 `LLM_MODEL`、`EMBEDDING_MODEL` 和 `VECTOR_DIMENSION`。若嵌入服务独立部署，请另填 `EMBEDDING_BASE_URL` 和 `EMBEDDING_API_KEY`。联网检索需要 `TAVILY_API_KEY`。详见 [.env.example](../../.env.example)。
@@ -61,7 +61,7 @@ make install
 | 后台任务 | `MEM0_WORKER_INTERVAL`、`MEM0_AUDIT_INTERVAL`、`MEM0_SOURCE_INTERVAL` 控制普通 Worker 的轮询、对账和来源扫描周期。`MEM0_SYNC_*` 控制并发和优先级。可选画像调度器由 `MEM0_PROFILE_SCHEDULER` 启用 |
 
 ```bash
-./scripts/run_demo.sh ui                   # 根据 .env 启动
+./scripts/run_example.sh ui                   # 根据 .env 启动
 ./scripts/dev/stop_stack.sh                    # 停止本项目脚本托管的 Worker、Dashboard 和 API
 ./scripts/dev/stop_stack.sh --db               # 额外停止本项目本地库，切换数据库端口前执行
 MEM0_AUTO_WORKER=0 ./scripts/dev/run_stack.sh  # 临时跳过 Worker
@@ -71,7 +71,7 @@ MEM0_AUTO_WORKER=0 ./scripts/dev/run_stack.sh  # 临时跳过 Worker
 
 ### 本地验证
 
-无需模型密钥即可运行 `./scripts/run_demo.sh list`、`./scripts/run_demo.sh preview` 和 `.venv/bin/python -m unittest discover`。首次运行 `.venv/bin/python -m tests.integration.test_upstream` 需要下载并校验 Mem0 模块。数据库启动后可用 `TEST_PROFILE_DB=1 .venv/bin/python -m unittest discover` 包含数据库测试。真实联调需另行配置服务。
+无需模型密钥即可运行 `./scripts/run_example.sh list`、`./scripts/run_example.sh preview` 和 `.venv/bin/python -m unittest discover`。首次运行 `.venv/bin/python -m tests.integration.test_upstream` 需要下载并校验 Mem0 模块。数据库启动后可用 `TEST_PROFILE_DB=1 .venv/bin/python -m unittest discover` 包含数据库测试。真实联调需另行配置服务。
 
 本地默认使用独立的 openGauss 端口 25432、25433、API 端口 28888 和 Dashboard 端口 28999。首次启动会创建本项目自己的数据库和凭据。请勿复制其他实例的运行目录。[后端容器](../deployment/compose.md) 也从根目录 `.env` 获取资源参数，容器必须能访问配置的 API 和数据库。
 
@@ -86,17 +86,17 @@ MEM0_AUTO_WORKER=0 ./scripts/dev/run_stack.sh  # 临时跳过 Worker
 `.venv/bin/python -m tests.integration.test_opengauss` 使用独立临时测试表验证增删改查、中文关键词、过滤与分页，不调用模型。
 
 ```bash
-./scripts/run_demo.sh ui
+./scripts/run_example.sh ui
 cat .runtime/dashboard.password
 ```
 
-打开 [Dashboard](http://127.0.0.1:28999/)，初始账号为 `admin@example.com`，密码在本机随机生成，改密后以新密码为准。[API 文档](http://127.0.0.1:28888/docs) 可查看接口。若 UI 端口被其他程序占用，可执行 `./scripts/run_demo.sh ui --port 19000`。日志位于 .runtime 下的 og8/db/log、mem0.log 和 dashboard-28999.log。
+打开 [Dashboard](http://127.0.0.1:28999/)，初始账号为 `admin@example.com`，密码在本机随机生成，改密后以新密码为准。[API 文档](http://127.0.0.1:28888/docs) 可查看接口。若 UI 端口被其他程序占用，可执行 `./scripts/run_example.sh ui --port 19000`。日志位于 .runtime 下的 og8/db/log、mem0.log 和 dashboard-28999.log。
 
 首次空库按以下命令同步，使用真实模型和嵌入服务。已有发布数据可直接浏览。发布乙的数据时在同步命令末尾加 `--user yi`，同步两组数据后运行 `.venv/bin/python -m tests.e2e.test_stack --user yi`。
 
 ```bash
-./scripts/run_demo.sh sync
-./scripts/run_demo.sh sync --dataset extended
+./scripts/run_example.sh sync
+./scripts/run_example.sh sync --dataset extended
 .venv/bin/python -m tests.e2e.test_stack
 ```
 
@@ -108,6 +108,10 @@ cat .runtime/dashboard.password
 
 [LangGraph 双 Agent](../architecture/architecture.md#41-langgraph-双-agent-执行流程) 统一处理默认五问、菜单和 `ask`。Context Agent 由模型判断任务、选择工具、补查并选取证据。Answer Agent 只能调用 Tavily，使用 `--scope site` 时没有工具。菜单编号不控制查询路径或联网策略。终端按执行顺序显示问题、工具名与耗时、中文回答和出处。站内问答按模型片段输出，联网回答按行过滤网址，导读逐题核验后显示。默认五问和菜单会先同步，单独 `ask` 只读取已发布数据。加 `--json` 可获取完整结构化结果和证据 ID。管理命令继续输出 JSON。
 
+当用户明确询问本人的当前画像，且模型判定摘要足够时，Context Agent 用一次 `query_user_data` 合并读取所需字段。返回齐全后直接组装证据，缺项则继续检索。其他任务中，同一轮发出的独立工具调用可以并发执行，分页和基于结果的补查需要等待上一轮。
+
+日志中的“第 N 轮推理”在模型调用前打印，“此前已发出”统计已发出的站内查询。按“自动召回”编号计算工具请求次数，服务端的 `tool_call` 是同一请求的执行日志。合并查询直接命中时 `context_rounds=0`，任务识别和回答生成单独计。
+
 Context Agent 只有两个只读 MCP 工具。模型根据问题自行选择工具、知识层级、来源和时间范围。
 
 | 工具 | 用法 |
@@ -118,20 +122,20 @@ Context Agent 只有两个只读 MCP 工具。模型根据问题自行选择工�
 两个工具均支持 OR、IN、NOT、按需选择明细字段和展开授权证据。详见[检索参数、示例和统计口径](../api/retrieval.md)。
 
 ```bash
-./scripts/run_demo.sh memories --dataset extended --knowledge-level fact --source-type view \
+./scripts/run_example.sh memories --dataset extended --knowledge-level fact --source-type view \
   --start 2026-09-22 --end 2026-12-22 --group-by week --stats-only --include-history
 ```
 
 openGauss 保留原始记录和治理信息。每条已发生、可见且未被纠正策略排除的记录都有独立的 Fact 向量。历史查询可包含已过期记录，当前画像只依据符合归纳条件的证据。站内文章出处来自行为记录，无法搜索站内未读目录。Dashboard 仍可查看证据。
 
-从旧版升级时先重启本项目的 Mem0 Server 和 Dashboard，再对现有用户、数据集各执行一次同步。首次扩展集同步会真实调用嵌入模型，后续复用未变化的索引。执行 `./scripts/run_demo.sh ui` 时已运行的服务不会自动重启。
+从旧版升级时先重启本项目的 Mem0 Server 和 Dashboard，再对现有用户、数据集各执行一次同步。首次扩展集同步会真实调用嵌入模型，后续复用未变化的索引。执行 `./scripts/run_example.sh ui` 时已运行的服务不会自动重启。
 
 终端默认分色展示每轮模型调用、工具参数、查询序号、耗时和实际返回正文。【自动召回】表示 Context Agent 选择的站内工具。蓝色显示中间结果，紫色标明送入模型的内容，绿色显示最终回答。多个查询并发时按 #序号对应请求和返回。日志会包含个人画像、用户原话及文章内容，请注意终端录屏和日志文件的访问范围。
 
 ```bash
-./scripts/run_demo.sh 01 --color always    # 强制彩色
-./scripts/run_demo.sh 01 --details         # 追加工具原始结果与证据 ID
-./scripts/run_demo.sh 01 --color never     # 保留过程，关闭颜色
+./scripts/run_example.sh 01 --color always    # 强制彩色
+./scripts/run_example.sh 01 --details         # 追加工具原始结果与证据 ID
+./scripts/run_example.sh 01 --color never     # 保留过程，关闭颜色
 ```
 
 默认重定向到文件时关闭颜色，支持 NO_COLOR。`--json` 只输出结构化结果，跳过控制台跟踪。
@@ -142,26 +146,26 @@ openGauss 保留原始记录和治理信息。每条已发生、可见且未被�
 - `10` 由 Context Agent 选择画像，独立导读节点处理指定文章，逐题列出理由与输入中的原文链接。校验不通过的条目可在时间预算内补查两轮，仍不足时报告实际数量。
 
 ```bash
-./scripts/run_demo.sh
-./scripts/run_demo.sh list
-./scripts/run_demo.sh 01
-./scripts/run_demo.sh 01 --json
-./scripts/run_demo.sh 02
-./scripts/run_demo.sh 09
-./scripts/run_demo.sh 10 --timeout 45
-./scripts/run_demo.sh ask '我对推荐提了什么要求？'
-./scripts/run_demo.sh ask '我昨天收藏了哪些文章？' --scope site
-./scripts/run_demo.sh ask '昨天我浏览了多少次，涉及几篇文章？只统计，不列明细。' --dataset extended --scope site
-./scripts/run_demo.sh ask '我收藏过哪些与推理优化相关的文章？' --dataset extended --scope site
-./scripts/run_demo.sh ask '推荐几篇我感兴趣的推理文章。' --scope web
-./scripts/run_demo.sh profile
-./scripts/run_demo.sh memories '记忆系统选型'
-./scripts/run_demo.sh memories --knowledge-level observation
-./scripts/run_demo.sh memories '推理优化' --profile-type interest
-./scripts/run_demo.sh document chat:S01:C01
-./scripts/run_demo.sh preview
-./scripts/run_demo.sh questions examples/datasets/fixtures/question_articles.json --timeout 45
-./scripts/run_demo.sh ui
+./scripts/run_example.sh
+./scripts/run_example.sh list
+./scripts/run_example.sh 01
+./scripts/run_example.sh 01 --json
+./scripts/run_example.sh 02
+./scripts/run_example.sh 09
+./scripts/run_example.sh 10 --timeout 45
+./scripts/run_example.sh ask '我对推荐提了什么要求？'
+./scripts/run_example.sh ask '我昨天收藏了哪些文章？' --scope site
+./scripts/run_example.sh ask '昨天我浏览了多少次，涉及几篇文章？只统计，不列明细。' --dataset extended --scope site
+./scripts/run_example.sh ask '我收藏过哪些与推理优化相关的文章？' --dataset extended --scope site
+./scripts/run_example.sh ask '推荐几篇我感兴趣的推理文章。' --scope web
+./scripts/run_example.sh profile
+./scripts/run_example.sh memories '记忆系统选型'
+./scripts/run_example.sh memories --knowledge-level observation
+./scripts/run_example.sh memories '推理优化' --profile-type interest
+./scripts/run_example.sh document chat:S01:C01
+./scripts/run_example.sh preview
+./scripts/run_example.sh questions example/datasets/fixtures/question_articles.json --timeout 45
+./scripts/run_example.sh ui
 ```
 
 命令行选择 --user zhang 或 --user yi。编号 01–10 默认 extended，其余默认 baseline，可用 --dataset 另选。--level 取 0–3。
@@ -171,9 +175,9 @@ openGauss 保留原始记录和治理信息。每条已发生、可见且未被�
 `ask` 由 Context Agent 选择日期、模式、权重和半衰期。下面两条命令分别演示模型自主选择和直接调用同一条检索链路。直接查询适合固定条件比较排序，默认只看 active，加 `--include-history` 才包含已过期等历史事实。
 
 ```bash
-./scripts/run_demo.sh ask '找出12月1日至21日我浏览过的数据库系统相关文章，兼顾相关性和新近程度，标明日期。' --dataset extended --scope site --details
+./scripts/run_example.sh ask '找出12月1日至21日我浏览过的数据库系统相关文章，兼顾相关性和新近程度，标明日期。' --dataset extended --scope site --details
 
-./scripts/run_demo.sh memories '数据库系统' --dataset extended --knowledge-level fact \
+./scripts/run_example.sh memories '数据库系统' --dataset extended --knowledge-level fact \
   --source-type view --include-history --start 2026-12-01 --end 2026-12-22 \
   --temporal-mode balanced --half-life-days 14 --time-weight 0.3 --top-k 5
 ```
@@ -191,35 +195,35 @@ openGauss 保留原始记录和治理信息。每条已发生、可见且未被�
 [记录级同步协议与故障恢复](../architecture/incremental-sync.md) 包含变更 JSON 示例、表结构和一致性边界。同一来源的事实通过 Mem0 原生 update 保留 ID。撤回调用原生 delete，并清除含旧正文的删除历史。数据库接管的记录请直接更新源表。独立演示租户仍可用 events 和 changes 提交事件与变更。
 
 ```bash
-./scripts/run_demo.sh changes changes.json --user zhang --dataset extended
-./scripts/run_demo.sh status --user zhang --dataset extended
-./scripts/run_demo.sh sync --user zhang --dataset extended
+./scripts/run_example.sh changes changes.json --user zhang --dataset extended
+./scripts/run_example.sh status --user zhang --dataset extended
+./scripts/run_example.sh sync --user zhang --dataset extended
 # 单独运行统一 Worker
-./scripts/run_demo.sh worker-all --interval 3 --audit-interval 3600
+./scripts/run_example.sh worker-all --interval 3 --audit-interval 3600
 ```
 
 下列操作会改变当前命名空间，建议在单独终端设置独立租户。纠正和撤回先使旧快照不可读，再由 sync 或 worker 处理。撤回删除运行库的副本，源样本文件保持不变。
 
 ```bash
 export MEM0_TENANT=walkthrough
-./scripts/run_demo.sh sync
-./scripts/run_demo.sh events examples/datasets/fixtures/events.json
-./scripts/run_demo.sh message examples/datasets/fixtures/message.json
-./scripts/run_demo.sh status
-./scripts/run_demo.sh sync
-./scripts/run_demo.sh correct vLLM
-./scripts/run_demo.sh sync
-./scripts/run_demo.sh revoke A07
-./scripts/run_demo.sh withdraw chat:S01:C01
-./scripts/run_demo.sh sync
-./scripts/run_demo.sh personalization off
-./scripts/run_demo.sh personalization on
+./scripts/run_example.sh sync
+./scripts/run_example.sh events example/datasets/fixtures/events.json
+./scripts/run_example.sh message example/datasets/fixtures/message.json
+./scripts/run_example.sh status
+./scripts/run_example.sh sync
+./scripts/run_example.sh correct vLLM
+./scripts/run_example.sh sync
+./scripts/run_example.sh revoke A07
+./scripts/run_example.sh withdraw chat:S01:C01
+./scripts/run_example.sh sync
+./scripts/run_example.sh personalization off
+./scripts/run_example.sh personalization on
 # 单主体模式和 worker-all 二选一，同一租户同时只能启动一个后台 Worker
-./scripts/run_demo.sh worker --interval 3
+./scripts/run_example.sh worker --interval 3
 ```
 
 - [实时集成测试](../../tests/e2e/test_live.py) 通过 `./scripts/dev/run_tests.sh` 执行，创建独立随机租户，真实写入、查询和删除。测试结束清理该租户的已写向量，保留该租户的业务记录供排查。网络、额度、模型返回或来源校验异常可导致失败。
-- `./scripts/run_demo.sh infer` 在独立主体对 C01、C02、C04 运行 Mem0 原生 infer=True，展示实际事件和最终检索结果，随后清理实验数据。主流程使用受控 infer=False，画像由规则与真实模型分维度提炼，保留可核验来源。
+- `./scripts/run_example.sh infer` 在独立主体对 C01、C02、C04 运行 Mem0 原生 infer=True，展示实际事件和最终检索结果，随后清理实验数据。主流程使用受控 infer=False，画像由规则与真实模型分维度提炼，保留可核验来源。
 - [当前实现与限制](../architecture/architecture.md) 和 [验收范围](test-cases.md) 区分单机实际行为与生产设想。
 
 | 阅读目的 | 文档 |
@@ -235,11 +239,11 @@ export MEM0_TENANT=walkthrough
 
 静态样本回放到北京时间 2026-12-22 12:00。已接入源表的用户默认使用北京时间实时时钟。两组数据分别建库、发布和计数，不能混用。
 
-- **baseline** 用于五问与 T01–T22。读取[时钟与 12 篇文章](../../examples/datasets/fixtures/baseline.json)、[张三的小样本](../../examples/datasets/fixtures/100001_baseline.json)及[乙的数据](../../examples/datasets/user_data/100002.json)中除 categories 外的顶层字段。乙的 C03 与 A11 用于越权测试。追加的 [E012](../../examples/datasets/fixtures/events.json) 和 [C04](../../examples/datasets/fixtures/message.json) 只在指定步骤使用。
-- **extended** 用于菜单 01–10。默认租户从 spark2012 源表刷新。[两位用户的样本](../../examples/datasets/user_data/README.md)各有 1,391 条分类记录，另有每人一条基本信息和 100002 的一条已授权顶层消息。可按[日索引](../../examples/datasets/user_data/100001_daily.md)浏览。另附[项目场景素材](../../examples/datasets/fixtures/scenarios.txt)，不重复导入。
-- **导读输入** 为[五篇文章的标题、摘要及链接](../../examples/datasets/fixtures/question_articles.json)，与 A01–A12 分开，禁止当作个人阅读史。
+- **baseline** 用于五问与 T01–T22。读取[时钟与 12 篇文章](../../example/datasets/fixtures/baseline.json)、[张三的小样本](../../example/datasets/fixtures/100001_baseline.json)及[乙的数据](../../example/datasets/user_data/100002.json)中除 categories 外的顶层字段。乙的 C03 与 A11 用于越权测试。追加的 [E012](../../example/datasets/fixtures/events.json) 和 [C04](../../example/datasets/fixtures/message.json) 只在指定步骤使用。
+- **extended** 用于菜单 01–10。默认租户从 spark2012 源表刷新。[两位用户的样本](../../example/datasets/user_data/README.md)各有 1,391 条分类记录，另有每人一条基本信息和 100002 的一条已授权顶层消息。可按[日索引](../../example/datasets/user_data/100001_daily.md)浏览。另附[项目场景素材](../../example/datasets/fixtures/scenarios.txt)，不重复导入。
+- **导读输入** 为[五篇文章的标题、摘要及链接](../../example/datasets/fixtures/question_articles.json)，与 A01–A12 分开，禁止当作个人阅读史。
 
-样本源自 hindsight_demo，已随项目提供[静态输入和阅读版](../../examples/datasets/user_data)。架构图与用例按 Mem0 方案重新编写。原系统的联调结果不代表本方案已通过验证。程序和运行配置见上文，密钥和运行库不纳入版本管理。
+样本源自 hindsight_demo，已随项目提供[静态输入和阅读版](../../example/datasets/user_data)。架构图与用例按 Mem0 方案重新编写。原系统的联调结果不代表本方案已通过验证。程序和运行配置见上文，密钥和运行库不纳入版本管理。
 
 
 ## openGauss 存储与旧版升级

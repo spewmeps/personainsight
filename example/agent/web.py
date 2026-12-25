@@ -43,7 +43,10 @@ PUBLIC = (
 
 
 def tavily_key():
-    return os.environ["TAVILY_API_KEY"]
+    key = os.getenv("TAVILY_API_KEY")
+    if not key:
+        raise ValueError("联网检索需要在 .env 配置 TAVILY_API_KEY")
+    return key
 
 
 async def tavily_search(query, max_results=5):

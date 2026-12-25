@@ -1,11 +1,39 @@
 # PersonaInsight 双服务部署
 
+首次部署请先看[安装指南](install.md)，其中列出了建表文件、数据库准备步骤和登录验收方法。
+
 [Compose 文件](../../docker/compose.yaml) 仅定义两个应用服务。各自有独立镜像、健康检查、只读根文件系统、非特权用户和日志轮转。模型、openGauss 及可选监控系统由现有环境提供。
 
 | 服务 | 容器端口 | 默认宿主端口 | 职责 |
 |---|---:|---:|---|
 | backend | 8000 | 28888 | 认证、管理 API、全部 Mem0 操作、画像定时调度和执行、MCP 和 HTTP 工具 |
 | dashboard | 3000 | 28999 | Next.js 控制台、登录和同源代理。通过容器网络中的 backend:8000 访问后端，无数据库及模型凭据 |
+
+## 配置加载
+
+从仓库根目录执行命令。启动脚本用 `--env-file .env` 为镜像标签、端口映射、日志和健康检查等提供变量。后端通过 `env_file: ../.env` 在创建容器时加载整份配置，新增业务变量无需逐个写进 YAML。控制台只接收服务地址，不接收模型或数据库凭据。请勿将 `.env` 打包进镜像。
+
+`MEM0_API_HOST/PORT` 和 `MEM0_DASHBOARD_HOST/PORT` 控制宿主机端口。容器内 API 固定监听 0.0.0.0:8000，控制台使用 backend:8000。后端通过回环访问自身，数据卷位于 /app/.demo-data。宿主脚本的 MEM0_SERVER_URL、MEM0_DATA_DIR 不覆盖这些容器内路径。显式 DASHBOARD_URL 优先，否则根据宿主端口计算。
+
+修改配置后执行 `make up` 或 `make dev`。Compose 会重新创建配置有变化的容器，单独执行 `docker compose restart` 不会重新加载环境变量。
+
+## 开发模式
+
+[开发覆盖文件](../../docker/compose.dev.yaml) 可以和本机数据库覆盖文件叠加，不新增服务。两种模式共用同一 Compose 项目和数据，切换模式会短暂重启后端，建议开发时使用独立测试库或租户。
+
+```bash
+make dev                  # 等价于 ./compose.sh --dev up -d --wait
+make dev-restart          # 强制重建开发后端容器，保留控制台
+make up                   # 切回镜像内的源码
+```
+
+使用外部数据库时，也可直接执行以下命令。
+
+```bash
+docker compose --env-file .env -f docker/compose.yaml -f docker/compose.dev.yaml up -d --wait
+```
+
+开发模式只读挂载 personainsight-api/src，容器运行账号需要读取源码的权限。保存、新建或删除 Python 文件会触发后端整体重载，等待在途任务退出后再启动。设置 `PERSONA_DEV_RELOAD=0` 可关闭自动重载并保留挂载。依赖和控制台改动需要重建对应镜像。该模式不启用本地 Agent。
 
 ## 本机启动
 
@@ -22,7 +50,7 @@
 ./compose.sh down
 ```
 
-定时同步可能调用真实模型。控制台地址默认是 http://127.0.0.1:28999 ，API 文档是 http://127.0.0.1:28888/docs 。初始账号为 admin@example.com。首次由 Compose 建立的密码在 `.runtime/compose/state/dashboard.password`，复用原本地库时看 `.runtime/dashboard.password`。已改密则以改后的密码为准。本地 Agent 使用独立的[调试入口](../../demo/README.md)。
+定时同步可能调用真实模型。控制台地址默认是 http://127.0.0.1:28999 ，API 文档是 http://127.0.0.1:28888/docs 。初始账号为 admin@example.com。首次由 Compose 建立的密码在 `.runtime/compose/state/dashboard.password`，复用原本地库时看 `.runtime/dashboard.password`。已改密则以改后的密码为准。本地 Agent 使用独立的[调试入口](../../example/README.md)。
 
 若数据库重新启动，套接字文件会被替换，需要执行 `./compose.sh up -d --force-recreate --wait`。停止本地数据库用 `./scripts/database/run_opengauss.sh stop`。本机模式以 postgres 的数字 UID 访问 Unix 套接字，数据库管理账号需密码认证，容器只获得应用账号密码。不要将本机模式直接开放给公网。
 
@@ -31,15 +59,15 @@
 在外部 openGauss 上准备业务库、业务账号及同名 Schema，启用 DataVec 和 BM25。启用 Spark 时预先准备 [来源表](../../personainsight-api/src/personainsight/migrations/spark.sql) 并按实际角色授予权限。设置 MEM0_DB_DSN 后可直接使用以下命令，不要求宿主 Python。首次启动会在目标库创建表，升级前请先备份。
 
 ```bash
-docker compose --project-directory . -f docker/compose.yaml config --quiet
-docker compose --project-directory . -f docker/compose.yaml up -d --build --wait
-docker compose --project-directory . -f docker/compose.yaml exec -T backend cat .runtime/dashboard.password
-docker compose --project-directory . -f docker/compose.yaml down
+docker compose --env-file .env -f docker/compose.yaml config --quiet
+docker compose --env-file .env -f docker/compose.yaml up -d --build --wait
+docker compose --env-file .env -f docker/compose.yaml exec -T backend cat .runtime/dashboard.password
+docker compose --env-file .env -f docker/compose.yaml down
 ```
 
-`docker compose --project-directory . -f docker/compose.yaml config` 完整输出可能包含密钥，请用 --quiet 或 --services。两个镜像按 PERSONA_VERSION 选取版本。标准构建需要下载基础镜像、锁定依赖和通过摘要校验的 Mem0 上游模块。本机已有镜像时可加 --no-build。网络受限时，已有本机 Python 3.13 虚拟环境、Node 22、前端依赖及兼容的本地 Linux CPython 镜像，可执行 `OFFLINE_BASE=profile-python:cp313 ./scripts/release/build_offline.sh`。该脚本仅供同平台可信构建机使用，需保证本机依赖和镜像来源可信。
+`docker compose --env-file .env -f docker/compose.yaml config` 完整输出可能包含密钥，请用 --quiet 或 --services。两个镜像按 PERSONA_VERSION 选取版本。标准构建需要下载基础镜像、锁定依赖和通过摘要校验的 Mem0 上游模块。本机已有镜像时可加 --no-build。网络受限时，已有本机 Python 3.13 虚拟环境、Node 22、前端依赖及兼容的本地 Linux CPython 镜像，可执行 `OFFLINE_BASE=profile-python:cp313 ./scripts/release/build_offline.sh`。该脚本仅供同平台可信构建机使用，需保证本机依赖和镜像来源可信。
 
-Compose 的端口映射采用根目录 MEM0_API_HOST、MEM0_API_PORT、MEM0_DASHBOARD_HOST、MEM0_DASHBOARD_PORT。服务间使用固定容器地址。两个应用默认共同启动，单独启动后端可执行 `./compose.sh up -d --wait backend`。MEM0_AUTO_API、MEM0_AUTO_DASHBOARD、MEM0_AUTO_DB 用于旧的本机脚本。切换本机库与外部库前先 down，分别保管对应状态目录或卷。不要使用 down -v 删除持久卷。
+Compose 的端口映射采用根目录 MEM0_API_HOST、MEM0_API_PORT、MEM0_DASHBOARD_HOST、MEM0_DASHBOARD_PORT。服务间使用固定容器地址。两个应用默认共同启动，单独启动后端可执行 `./compose.sh up -d --wait backend`。MEM0_AUTO_API、MEM0_AUTO_DASHBOARD 用于本机 Demo 脚本。MEM0_AUTO_DB=0 会跳过本机数据库自动启动，需已有可用套接字。切换本机库与外部库前先 down，分别保管对应状态目录或卷。不要使用 down -v 删除持久卷。
 
 生产环境可在基础编排之后追加 `-f docker/compose.prod.yaml`，要求外部 DSN 和固定的服务密钥、JWT 密钥，且关闭管理员自动初始化。首次部署请先完成管理员设置。使用 `./compose.sh` 时可通过 `PERSONA_OVERRIDE=docker/compose.prod.yaml` 指定覆盖文件。
 

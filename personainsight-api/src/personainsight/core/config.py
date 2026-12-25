@@ -23,9 +23,8 @@ ROOT = Path(
 ).resolve()
 load_dotenv(ROOT / ".env", override=False)
 TZ = ZoneInfo("Asia/Shanghai")
-DEMO = (
-    os.getenv("PERSONA_DEMO") == "1" and (ROOT / "examples/datasets/fixtures").is_dir()
-)
+DEMO_DATASETS = ROOT / "example/datasets"
+DEMO = os.getenv("PERSONA_DEMO") == "1" and (DEMO_DATASETS / "fixtures").is_dir()
 ACCOUNTS = {"zhang": "100001", "yi": "100002"} if DEMO else {}
 DEFAULT_USER = "zhang" if DEMO else ""
 

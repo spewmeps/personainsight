@@ -1,7 +1,7 @@
 import json
 import time
 
-from demo.question_agent.agent import articles_from, recommend
+from example.question_agent.agent import articles_from, recommend
 
 
 async def generate_guide(self, path, timeout, fields):

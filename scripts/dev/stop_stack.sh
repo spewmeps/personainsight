@@ -29,7 +29,7 @@ stop_service .runtime/worker.pid "$PWD" '-m personainsight.workers.scheduler'
 for file in .runtime/dashboard-*.pid; do
   stop_service "$file" "$PWD/personainsight-console" 'next-server'
 done
-stop_service .runtime/mem0.pid "$PWD" '-m demo.api'
+stop_service .runtime/mem0.pid "$PWD" '-m example.api'
 if [[ ${1:-} == --db && -f .runtime/og8/db/data/PG_VERSION ]]; then
   ./scripts/database/run_opengauss.sh stop
 fi

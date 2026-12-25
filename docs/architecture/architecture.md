@@ -8,13 +8,13 @@
 
 [查看高清 PNG](../assets/storage-flow.png) · [查看矢量图](../assets/storage-flow.svg)
 
-以张三扩展集的 `event:E009` 为例，用户在 2026 年 12 月 21 日收藏文章 A06。site_docs 保存来源记录，向量表中的事实保存可检索文本和状态。结合 3 个浏览日与 3 篇收藏文章，系统生成了 vLLM 技术兴趣观察，并在兴趣画像中标记为“可能关注”。这条收藏没有生成明确关注记忆。可用 `./scripts/run_demo.sh document event:E009 --dataset extended` 回查原文。
+以张三扩展集的 `event:E009` 为例，用户在 2026 年 12 月 21 日收藏文章 A06。site_docs 保存来源记录，向量表中的事实保存可检索文本和状态。结合 3 个浏览日与 3 篇收藏文章，系统生成了 vLLM 技术兴趣观察，并在兴趣画像中标记为“可能关注”。这条收藏没有生成明确关注记忆。可用 `./scripts/run_example.sh document event:E009 --dataset extended` 回查原文。
 
 导入和发布分开执行。单独运行 `events` 或 `message` 只提交来源。整套服务默认启动单进程 `worker-all`，由 [personainsight-api/src/personainsight/workers](../../personainsight-api/src/personainsight/workers) 管理主体并发、摘要优先级与批写上限，也可用 `sync` 立即处理。来源变化使旧清单失效，读取会被拒绝，直至新版本发布。业务发布与向量写入各自提交，发布前需再对账。普通 `ask` 不自动写入本轮对话。
 
 ## 当前单机实现
 
-运行入口为 [python -m demo](../../demo/__main__.py)，命令分发见 [cli.py](../../demo/cli.py)。以下列出的差异以代码为准，后面的第 1–5 节保留原始目标设计供逐项对照。
+运行入口为 [python -m example](../../example/__main__.py)，命令分发见 [cli.py](../../example/cli.py)。以下列出的差异以代码为准，后面的第 1–5 节保留原始目标设计供逐项对照。
 
 | 组件 | 已实现与限制 |
 |---|---|
@@ -23,7 +23,7 @@
 | [记忆服务](../../personainsight-api/src/personainsight/providers/memory/mem0/client.py) | 通过带 API Key 的 HTTP 请求访问复用官方 Mem0 Server 路由的站点 API。Server 使用 Mem0 OSS 2.2.1 和 openGauss Lite 8.0.0-RC1，按嵌入模型与维度区分表，按租户、数据集、用户与实例生成主体。共享的 history 表 按记忆 ID 清理，单主体按 ID 游标分页对账。检索按发布 ID 和原文再次核验 |
 | [四层记忆与画像](knowledge-levels.md) | 事实、明确关注、行为归纳和画像共用 Mem0。画像按类型更新，消费时按主体、层级和生效状态读取并对照发布清单核验来源。六组 15 个方向按证据归纳，汇总为 4 份可独立更新的心智模型 |
 | 发布和撤回 | 快照包含数据集、主体、可见记录、模型、时间边界和控制项。变更后旧快照整体失效。撤回后按反向引用清理受影响的记忆及历史，按剩余证据重算。旧库备份与原始输入文件不在清理范围。未提供跨模型集合自动迁移 |
-| [MCP](../../personainsight-api/src/personainsight/mcp/server.py) 与 [对话运行时](../../demo/agent/runtime.py) | LangGraph 串联两个 create_agent。Context Agent 自主选择只读 MCP 工具，Answer Agent 仅能使用获准的 tavily_search。导读由独立节点生成 |
+| [MCP](../../personainsight-api/src/personainsight/mcp/server.py) 与 [对话运行时](../../example/agent/runtime.py) | LangGraph 串联两个 create_agent。Context Agent 自主选择只读 MCP 工具，Answer Agent 仅能使用获准的 tavily_search。导读由独立节点生成 |
 | [项目 Dashboard](../../personainsight-console) | 登录后通过同源代理访问 Server。画像与证据由服务端核验当前快照，语义搜索使用 /search。管理员数据在openGauss 管理表 中 |
 
 ## 目标架构与设计约束
@@ -95,10 +95,10 @@ flowchart TD
     A -->|已提供导读文章| G[独立导读生成与逐题来源校验]
 ```
 
-1. [Context Agent](../../demo/agent/context.py) 先通过真实模型产出结构化任务描述，再由同一模型在 create_agent 中决定查询对象、工具、日期、关键词和补查顺序。菜单编号只用于加载问题及演示输入，不传给路由模型。精确历史、跨期分析、个人介绍和公开搜索共用同一路径。模型可以不取站内数据。每次最多八次站内查询，预算耗尽后要求模型基于已有结果完成选择。
+1. [Context Agent](../../example/agent/context.py) 先通过真实模型产出结构化任务描述。明确查询本人当前画像且只需摘要时，按模型给出的字段清单合并查询，取齐后直接使用对应证据。其他任务或摘要缺失时由模型在 create_agent 中决定查询对象、工具、日期、关键词和补查顺序。菜单编号只用于加载问题及演示输入，不传给路由模型。同轮独立查询可并发执行。模型可以不取站内数据。每次最多八次站内查询，预算耗尽后要求模型基于已有结果完成选择。
 2. 站内工具返回本轮有效的 K 编号。模型选择编号并报告资料缺口。程序验证这些编号，按原始结果组装画像、记忆、观察和行为记录，保留记录关联的文章出处及已有证据引用。授权或来源版本变化即停止，选择校验失败交由模型修正，连续失败则报告错误。模型没有写入能力。
-3. [Answer Agent](../../demo/agent/runtime.py) 只接收用户问题、选中的上下文和资料缺口。进入回答阶段后拒绝站内 MCP 调用。联网意图和查询词由 Context Agent 提出，程序只允许公开词表内的词外发。Answer Agent 唯一可用的工具为 tavily_search。使用 --scope site 可强制禁用联网。站内模式下回答工具列表为空。
-4. 附带文章的导读请求也先经过 Context Agent 选择画像。出于资料范围限制，该入口只开放获准的画像读取，随后由[导读节点](../../demo/agent/guide.py)匹配文章短语、生成问题并核验来源。
+3. [Answer Agent](../../example/agent/runtime.py) 只接收用户问题、选中的上下文和资料缺口。进入回答阶段后拒绝站内 MCP 调用。联网意图和查询词由 Context Agent 提出，程序只允许公开词表内的词外发。Answer Agent 唯一可用的工具为 tavily_search。使用 --scope site 可强制禁用联网。站内模式下回答工具列表为空。
+4. 附带文章的导读请求也先经过 Context Agent 选择画像。出于资料范围限制，该入口只开放获准的画像读取，随后由[导读节点](../../example/agent/guide.py)匹配文章短语、生成问题并核验来源。
 5. --json 返回 intent、selection、context_rounds、context_tools 和 agent_tools。agent_trace 中的 phase 区分 context_agent 和 answer_agent。工具组合与轮次由模型动态决定。模型服务不可用时没有预设任务路径或代答。
 
 ### 4.2 读取接口及输出

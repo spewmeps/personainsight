@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 UV := UV_PROJECT_ENVIRONMENT="$(CURDIR)/.venv" uv
 EXPORT := uv export --project personainsight-api --locked --no-emit-project --no-annotate --no-header
-.PHONY: init install build up down restart status logs test integration migrate backup demo check-lock lock tools-docs
+.PHONY: init install build up dev dev-restart down restart status logs test integration migrate backup example demo check-lock lock tools-docs
 init:
 	@test -e .env || (umask 077 && cp .env.example .env)
 install: init
@@ -16,6 +16,10 @@ build:
 	./compose.sh build
 up:
 	./compose.sh up -d --wait
+dev:
+	./compose.sh --dev up -d --wait
+dev-restart:
+	./compose.sh --dev up -d --force-recreate --wait backend
 down:
 	./compose.sh down
 restart:
@@ -29,8 +33,8 @@ test:
 	node --test personainsight-console/tests/*.test.mjs
 	$(PY) -m unittest discover
 	$(PY) -m tests.integration.test_upstream
-	./scripts/run_demo.sh list >/dev/null
-	./scripts/run_demo.sh preview >/dev/null
+	cd example && ./run_demo.sh list >/dev/null
+	./scripts/run_example.sh preview >/dev/null
 integration:
 	$(PY) -m unittest discover -s personainsight-api/tests
 	./scripts/database/run_opengauss.sh
@@ -39,7 +43,7 @@ migrate:
 	./compose.sh run --rm --no-deps backend python -c 'from personainsight.repositories.database import initialize; initialize()'
 backup:
 	./scripts/database/run_opengauss.sh backup
-demo:
-	./scripts/run_demo.sh $(or $(ARGS),list)
+example demo:
+	./scripts/run_example.sh $(or $(ARGS),list)
 tools-docs:
 	$(PY) -m personainsight.cli.tool_docs

@@ -1,5 +1,6 @@
 """Exercise the Context Agent's real LangGraph middleware without network calls."""
 
+import asyncio
 import json
 from datetime import datetime
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from unittest.mock import AsyncMock, Mock
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 
-from demo.agent.context import ContextAgent, ToolInputError
+from example.agent.context import ContextAgent, ToolInputError
 
 
 class ScriptedModel(FakeMessagesListChatModel):
@@ -70,6 +71,81 @@ class ContextTest(IsolatedAsyncioTestCase):
             call=AsyncMock(return_value={"items": []}),
         )
         self.agent = ContextAgent(self.run_data)
+
+    async def test_profile_summary_uses_one_exact_query(self):
+        keys = ["identity_expertise", "current_focus"]
+        llm = model()
+        intent = json.loads(llm.responses[0].content)
+        intent.update(task="岗位和当前工作", profile_keys=keys)
+        llm.responses = [AIMessage(content=json.dumps(intent))]
+        self.run_data.call.return_value = {
+            "items": [
+                {"model_key": k, "field": k, "kind": "profile", "text": k, "refs": []}
+                for k in reversed(keys)
+            ]
+        }
+        chosen = await self.agent.select(llm, [])
+        self.assertEqual(chosen.selected, ["K2", "K1"])
+        self.run_data.call.assert_awaited_once()
+        self.assertEqual(
+            self.run_data.call.await_args.kwargs["filters"],
+            {"knowledge_level": "profile", "IN": {"model_key": keys}},
+        )
+        self.assertEqual(self.agent.rounds, 0)
+
+    async def test_missing_profile_falls_back_to_agent(self):
+        llm = model(["text"])
+        intent = json.loads(llm.responses[0].content)
+        intent["profile_keys"] = ["current_focus"]
+        llm.responses[0] = AIMessage(content=json.dumps(intent))
+        chosen = await self.agent.select(llm, [])
+        self.assertEqual(chosen.selected, ["K1"])
+        self.assertEqual(self.agent.count, 2)
+
+    async def test_independent_reads_overlap_in_one_round(self):
+        llm = model(["text"], ["text"])
+        first, second = llm.responses[1:3]
+        second.tool_calls[0]["args"]["filters"]["source_type"] = "favorite"
+        first.tool_calls.extend(second.tool_calls)
+        del llm.responses[2]
+        # Neither call may finish until both are in flight.
+        barrier = asyncio.Barrier(2)
+
+        async def read(name, **args):
+            await asyncio.wait_for(barrier.wait(), timeout=2)
+            return {"items": []}
+
+        self.run_data.call.side_effect = read
+        await self.agent.select(llm, [])
+        self.assertEqual(self.agent.count, 2)
+        self.assertEqual(self.agent.rounds, 2)
+
+    async def test_invalid_profile_statistics_never_reach_mcp(self):
+        self.agent.profile_only = self.agent.preference_only = False
+        with self.assertRaisesRegex(ValueError, "仅用于 fact"):
+            await self.agent.tools[1].ainvoke(
+                {"filters": {"knowledge_level": "profile"}, "limit": 0}
+            )
+        self.run_data.call.assert_not_awaited()
+
+    async def test_single_day_and_page_size(self):
+        self.agent.profile_only = self.agent.preference_only = False
+        query = self.agent.tools[1]
+        args = {
+            "filters": {"knowledge_level": "fact", "event_date": "2026-12-21"},
+            "start": "2026-12-21",
+            "end": "2026-12-22",
+            "limit": 50,
+        }
+        await query.ainvoke(args)
+        sent = self.run_data.call.await_args.kwargs
+        self.assertEqual(sent["limit"], 20)
+        self.assertEqual(sent["filters"]["event_date"], "2026-12-21")
+        self.assertIsNone(sent["start"])
+        self.assertIsNone(sent["end"])
+        with self.assertRaisesRegex(ValueError, "冲突"):
+            await query.ainvoke({**args, "end": "2026-12-24"})
+        self.run_data.call.assert_awaited_once()
 
     async def test_encoded_fields_and_duplicate(self):
         selection = await self.agent.select(model('["text"]', ["text"]), [])

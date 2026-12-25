@@ -1,0 +1,203 @@
+# PersonaInsight 安装指南
+
+从仓库根目录执行下文命令。先选数据库，再选启动方式。Docker Compose 管理 `backend` 和 `dashboard` 两个服务，数据库独立运行。
+
+| 使用场景 | 准备环境 | 启动方式 |
+|---|---|---|
+| 单机体验 | [本机数据库](#本机数据库)和开发工具 | [标准双服务](#标准双服务) |
+| 已有 openGauss | [外部数据库](#外部数据库)和 Docker Compose | [直接使用 Compose](#直接使用-compose) |
+| 修改 Python 代码 | 任一测试库和开发工具 | [开发模式](#开发模式) |
+| 正式部署 | 外部库、固定密钥和 Docker Compose | [生产部署](#生产部署) |
+| 调试 Agent 和 SSE | 隔离测试库和开发工具 | [宿主机调试](#宿主机调试) |
+
+## 准备环境变量
+
+容器部署使用 Docker Engine 和 Compose v2，先执行 `docker compose version`。开发工具包括 Make、Python 3.13、uv、Node.js 22 和 pnpm 10。使用 `make` 或 `./compose.sh` 启动需要根目录的 `.venv`，直接使用 Compose 可以跳过宿主机语言环境。
+
+运行 `make init`，或在没有 Make 的机器上执行以下命令。已有配置会保留。升级时对照 [.env.example](../../.env.example) 补充新变量。
+
+```bash
+test -f .env || install -m 600 .env.example .env
+chmod 600 .env
+```
+
+编辑根目录 `.env` 中的对应行。以下模型名称仅作示例，须换成服务商实际提供的模型。嵌入地址和密钥留空时复用 LLM 配置。
+
+```dotenv
+LLM_BASE_URL=https://model.example.com/v1
+LLM_API_KEY=replace_me
+LLM_MODEL=qwen3.5-122b-a10b
+EMBEDDING_BASE_URL=
+EMBEDDING_API_KEY=
+EMBEDDING_MODEL=text-embedding-v4
+VECTOR_DIMENSION=1024
+
+MEM0_API_HOST=127.0.0.1
+MEM0_API_PORT=28888
+MEM0_DASHBOARD_HOST=127.0.0.1
+MEM0_DASHBOARD_PORT=28999
+MEM0_TENANT=demo
+MEM0_SOURCE_TENANT=demo
+MEM0_AUTO_WORKER=1
+MEM0_PROFILE_SCHEDULER=1
+MEM0_EXECUTORS=1
+MCP_CLIENTS=
+```
+
+- `VECTOR_DIMENSION` 要与嵌入服务输出一致。更换嵌入模型或维度会切换向量表，需重新同步并验证检索。
+- 两个租户值相同会启用该租户的 Spark 扫描。暂不接入来源表时，将 `MEM0_SOURCE_TENANT` 设为其他租户。只验收接口和页面时可设 `MEM0_AUTO_WORKER=0`。启用前确认数据允许发送到模型服务。
+- `MEM0_EXECUTORS` 控制执行进程数。`MEM0_AUTO_API`、`MEM0_AUTO_DASHBOARD` 用于宿主机脚本。Compose 按服务名选择启动范围。
+- Compose 使用 `--env-file .env` 解析端口和镜像等变量，创建后端时加载整份配置。前端只接收访问服务所需的地址。容器内部端口固定为 8000 和 3000。避免在当前 shell 导出冲突的同名变量，避免打印包含密钥的完整 `config` 输出。
+- 外部 MCP 和 HTTP 工具默认关闭。接入数据后用 `openssl rand -hex 32` 为每个调用方生成独立令牌，按模板填写 `MCP_CLIENTS`，绑定已同步的数字用户 ID。详见[工具授权](compose.md#外部-mcp-和-http-工具)。
+
+## 本机数据库
+
+适合 Ubuntu 22.04 x86_64 单机测试。使用 root 运行初始化脚本，数据库进程以系统账号 `postgres` 运行。先确定项目最终位置，初始化后不要移动目录。默认保留 25432、25433 两个端口。
+
+```bash
+apt-get update
+apt-get install -y libedit2 liblapack3 libgfortran5 curl openssl
+id postgres || useradd --system --create-home --shell /bin/bash postgres
+make install
+```
+
+在 `.env` 保留以下配置。
+
+```dotenv
+MEM0_DB_DSN=
+MEM0_DB_PORT=25432
+MEM0_AUTO_DB=1
+```
+
+运行 `make up` 或 `make dev` 时，[启动器](../../compose.sh) 自动调用[本机数据库脚本](../../scripts/database/run_opengauss.sh)，首次下载并校验 openGauss Lite 8.0.0-RC1 B012，创建 `mem0` 库、`mem0app` 用户和同名模式，并准备 `spark` 角色及两张空来源表。这个候选版本用于单机测试。数据在 `.runtime/og8/db/data`，应用密码在 `.runtime/og.password`。容器通过[本机覆盖文件](../../docker/compose.local.yaml)挂载 Unix 套接字和应用密码。
+
+需要提前检查数据库时可单独执行 `./scripts/database/run_opengauss.sh`。设置 `MEM0_AUTO_DB=0` 后须自行启动本机实例。直接使用基础 Compose 文件会缺少本机套接字挂载。
+
+**可选，仅限空白测试环境。** 如需示例账号，确认 `MEM0_DB_DSN` 为空且目标是隔离测试库，在启动应用前执行以下命令。导入器写入来源表并跳过已有 UID，后续同步可能产生模型费用。接入真实业务数据时跳过此步。
+
+```bash
+./scripts/database/run_opengauss.sh
+.venv/bin/python -m personainsight.migrations.migrate_spark
+```
+
+## 外部数据库
+
+选用支持 PG 兼容模式、DataVec 向量、BM25 和 PL/pgSQL 的 openGauss 实例。可先参考 [GaussDB 8.218 只读检查](../architecture/gaussdb_8_218_check.sql)筛查能力，再在测试库验证建索引和检索。容器必须能访问数据库地址，容器里的 `127.0.0.1` 指向容器自己。
+
+1. 由 DBA 准备数据库和应用账号。以下 SQL 仅用于全新实例，按环境替换密码。用管理账号连接维护库，逐条执行，建库语句单独提交。已有库先备份并核对属主和权限。
+
+   ```sql
+   CREATE USER mem0app PASSWORD '<替换为应用强密码>';
+   CREATE DATABASE mem0 OWNER mem0app DBCOMPATIBILITY 'PG';
+   ```
+
+2. 切换到 `mem0` 库，用管理账号创建应用模式。确保应用账号能在该模式创建和修改表、序列、索引等对象。
+
+   ```sql
+   CREATE SCHEMA IF NOT EXISTS mem0app AUTHORIZATION mem0app;
+   ```
+
+3. 启用 Spark 时，在同一库准备 `spark2012` 模式。全新环境先创建 `spark` 角色，再由有权限的 DBA 运行 [spark.sql](../../personainsight-api/src/personainsight/migrations/spark.sql)。未启用时可跳过这一步。
+
+   ```sql
+   CREATE ROLE spark NOLOGIN PASSWORD '<替换为独立强密码>';
+   ```
+
+   ```bash
+   gsql -h db.example.internal -p 15432 -U db_admin -d mem0 -v ON_ERROR_STOP=1 -f personainsight-api/src/personainsight/migrations/spark.sql
+   ```
+
+   已有来源表请按[字段和写入约定](../api/spark-source.md)核对。脚本会调整属主、重建触发器并授权，不要直接在已有业务表上重放。同步账号需能访问模式、读取两表并更新 `is_flash`。业务方变更数据时维护 `update_time` 并置 `is_flash=0`，删除时使用 `del_flag=1`。
+
+4. 编辑根目录 `.env`。非空 DSN 选用外部数据库，端口以 DSN 为准。连接值中的特殊字符须按 libpq 和 dotenv 各自规则转义。
+
+   ```dotenv
+   MEM0_DB_DSN="host=db.example.internal port=15432 dbname=mem0 user=mem0app password=replace_me"
+   MEM0_DB_TIMEOUT=5
+   ```
+
+5. 以应用账号连接目标库，执行 `SELECT current_database(), current_user, current_schema();`。示例配置应返回 `mem0 / mem0app / mem0app`。如果模式不一致，先核对账号的 `search_path` 再启动应用。
+
+## 建表和升级顺序
+
+| 文件 | 执行时机与用途 |
+|---|---|
+| [spark.sql](../../personainsight-api/src/personainsight/migrations/spark.sql) | 来源系统准备用户画像表 `spark_ai_assistant_user_portrait` 和行为表 `spark_ai_assistant_user_portrait_feed`。本机脚本自动处理 |
+| [schema.sql](../../personainsight-api/src/personainsight/migrations/schema.sql) | 应用迁移版本 1，站点内容、任务、版本、历史和审计 |
+| [memory_compute_state.sql](../../personainsight-api/src/personainsight/migrations/memory_compute_state.sql) | 版本 1，增量计算状态和到期索引 |
+| [profile_schedule.sql](../../personainsight-api/src/personainsight/migrations/profile_schedule.sql) | 版本 1，画像策略、任务队列和执行记录 |
+| [leases.sql](../../personainsight-api/src/personainsight/migrations/leases.sql) | 版本 2，任务租约 |
+| [管理表适配器](../../personainsight-api/src/personainsight/providers/memory/mem0/adapters/server_state.py) · [向量存储](../../personainsight-api/src/personainsight/providers/vector_store.py) | 运行时按需创建 Mem0 管理表及对应模型的向量表、检索索引 |
+| [历史 SQL 快照](../architecture/gaussdb-schema.sql) · [字段字典](../architecture/gaussdb-dictionary.md) | 查阅旧库结构或在隔离库复现历史版本。快照包含旧归档表，表数不作为安装验收条件 |
+
+后端启动时由 [initialize()](../../personainsight-api/src/personainsight/repositories/database.py) 加锁，检查 `persona_migrations`，按版本执行缺失的迁移、字段补丁和回填。通常无需逐个执行 SQL。已安装宿主机依赖并构建镜像时，可用 `make migrate` 提前执行应用迁移。外部库仍须提前建库、授权和准备所需来源表。[旧 SQLite 和 OpenSearch 迁移](../development/development.md)仅供旧系统升级。
+
+## 标准双服务
+
+本机数据库按上文准备。使用外部库且希望通过 Make 启动时，先执行 `make install`。首次构建需要联网下载镜像和依赖，网络受限时参考[离线构建说明](compose.md#独立数据库和构建)。
+
+```bash
+make build
+make up
+make status
+```
+
+只要后端时，从停止状态执行 `./compose.sh up -d --wait backend`。之后用 `make up` 补齐控制台。
+
+## 直接使用 Compose
+
+适用于外部库。宿主机无需安装 Python 或 Node.js。
+
+```bash
+docker compose --env-file .env -f docker/compose.yaml config --quiet
+docker compose --env-file .env -f docker/compose.yaml up -d --build --wait
+docker compose --env-file .env -f docker/compose.yaml ps
+```
+
+## 开发模式
+
+完成 `make install` 和 `make build` 后执行 `make dev`。[开发编排](../../docker/compose.dev.yaml)只读挂载 `personainsight-api/src`，保存 Python 文件后重启整个后端，控制台继续运行。设置 `PERSONA_DEV_RELOAD=0` 可保留挂载并手动执行 `make dev-restart`。修改依赖或控制台代码后重新构建镜像。`make up` 切回标准模式，两种模式共用数据。
+
+## 生产部署
+
+使用外部数据库。在 `.env` 设置 `MEM0_DB_DSN`，分别运行两次 `openssl rand -hex 32`，将不同的结果保存为 `MEM0_SERVER_KEY` 和 `MEM0_JWT_SECRET`，妥善保管并跨重启复用。指定已构建的 `PERSONA_VERSION` 镜像标签，或先通过基础文件执行构建。
+
+```bash
+docker compose --env-file .env -f docker/compose.yaml -f docker/compose.prod.yaml config --quiet
+docker compose --env-file .env -f docker/compose.yaml -f docker/compose.prod.yaml up -d --wait
+```
+
+[生产覆盖文件](../../docker/compose.prod.yaml)关闭管理员自动初始化。首次部署保留回环绑定，通过受控访问打开 [管理员设置页](http://127.0.0.1:28999/setup) 完成注册，确认登录后再开放入口。对外接入需配置 TLS、`DASHBOARD_URL`、MCP 允许的主机和来源。详见[部署和运维](compose.md)。
+
+## 宿主机调试
+
+安装开发依赖后，`make example` 列出场景，`make example ARGS=preview` 可离线预览。启动本地 Agent 页面前先停掉占用同一端口或处理同一租户的容器。执行 `./scripts/run_example.sh ui` 启动，结束时执行 `./scripts/dev/stop_stack.sh --db` 停止本地服务和测试库。详见 [示例手册](../../example/README.md)。
+
+## 启动验收
+
+以下命令使用默认端口。先确认两个容器均为 `healthy`，再检查后端和页面。
+
+```bash
+curl -fsS http://127.0.0.1:28888/ready
+curl -fsS http://127.0.0.1:28999/api/health
+```
+
+- 打开[控制台登录页](http://127.0.0.1:28999/login)和 [API 文档](http://127.0.0.1:28888/docs)。默认自动初始化账号为 `admin@example.com`。本机 Compose 首次生成的密码保存在 `.runtime/compose/state/dashboard.password`，复用宿主机旧库时查看 `.runtime/dashboard.password`。已改密则使用新密码。
+- 外部库使用基础编排且已自动初始化管理员时，可在私密终端运行 `docker compose --env-file .env -f docker/compose.yaml exec -T backend cat .runtime/dashboard.password`。生产模式使用自行注册的管理员。
+- 用应用账号执行 `SELECT max(version) FROM persona_migrations;`，当前代码应返回 `2`。启用 Spark 时还可检查下列查询是否返回两行。
+
+```sql
+SELECT tablename FROM pg_tables
+WHERE schemaname = 'spark2012'
+  AND tablename IN ('spark_ai_assistant_user_portrait', 'spark_ai_assistant_user_portrait_feed');
+```
+
+健康检查只覆盖服务和数据库就绪状态。新库没有业务数据时，控制台可能显示零用户。接入来源数据后检查任务执行记录，再用已授权用户验证检索。MCP 地址为 `http://127.0.0.1:28888/mcp`，客户端示例见 [client.py](../../example/clients/mcp_client.py)。
+
+## 更新、停机和排查
+
+- **配置修改未生效**　重新执行所选模式的 `up -d --wait`、`make up` 或 `make dev`。单独执行 `docker compose restart` 不会重新加载环境变量。
+- **本机数据库重启后连接失败**　确认数据库已经运行，再用 `make restart` 重建标准模式容器，开发模式用 `make dev-restart` 重新挂载套接字。
+- **启动失败**　使用 `make logs` 或在原 Compose 命令中把 `up -d --wait` 换成 `logs --tail 100 backend`。检查端口、DSN、应用模式权限、来源表和向量能力。分享日志前移除凭据和用户内容。
+- **升级或换库**　先备份。本机使用 `make backup`，归档在 `.runtime/backups`。外部库使用数据库自身的备份工具。另行保管 `.env` 和运行密钥。切换 DSN 前先停旧容器。
+- **停止服务**　使用 `make down`，或沿用启动时的 `--env-file` 和所有 `-f` 参数执行 `down`。保留持久卷，避免 `down -v`。本机数据库单独用 `./scripts/database/run_opengauss.sh stop` 停止。

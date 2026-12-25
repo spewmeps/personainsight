@@ -15,7 +15,7 @@ from personainsight.tools.registry import READ
 from personainsight.workers import backlog, policy
 from personainsight.workers.dispatch import Dispatcher, Resources, recover
 
-from demo.stream import router
+from example.stream import router
 
 
 class PublicTests(TestCase):

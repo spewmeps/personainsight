@@ -14,7 +14,7 @@ from personainsight.services.site import Site
 
 def start():
     return subprocess.Popen(
-        [sys.executable, "-m", "demo", "worker-all", "--interval", "0.15"],
+        [sys.executable, "-m", "example", "worker-all", "--interval", "0.15"],
         cwd=ROOT,
         stdout=subprocess.PIPE,
         text=True,

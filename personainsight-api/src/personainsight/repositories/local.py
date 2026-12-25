@@ -9,7 +9,7 @@ from uuid import uuid4
 from personainsight.core.config import (
     ACCOUNTS,
     DEFAULT_USER,
-    ROOT,
+    DEMO_DATASETS,
     data_dir,
     encode,
     timestamp,
@@ -59,9 +59,7 @@ class LocalStore:
         if user not in ACCOUNTS:
             self.db.close()
             raise ValueError("业务用户尚未接入，请先同步来源数据")
-        data = json.loads(
-            (ROOT / "examples/datasets/fixtures/baseline.json").read_text()
-        )
+        data = json.loads((DEMO_DATASETS / "fixtures/baseline.json").read_text())
         self.articles = {a["article_id"]: a for a in data["articles"]}
         self.undated_at = timestamp(data["now"]).replace(
             hour=0, minute=0, second=0, microsecond=0
@@ -74,9 +72,9 @@ class LocalStore:
         initial = not self.get("instance")
         if not initial and not extended:
             return
-        path = ROOT / "examples/datasets/user_data" / f"{self.uid}.json"
+        path = DEMO_DATASETS / "user_data" / f"{self.uid}.json"
         if self.uid == "100001" and not extended:
-            path = ROOT / "examples/datasets/fixtures/100001_baseline.json"
+            path = DEMO_DATASETS / "fixtures/100001_baseline.json"
         source = json.loads(path.read_text(encoding="utf-8"))
         if source["user_id"] != self.uid:
             raise ValueError(f"{path.name} 中的用户 ID 与文件名不符")
@@ -295,7 +293,7 @@ class LocalStore:
             raise ValueError("请在 spark2012 源表修改记录")
         # Imported records use the category schema from this user's fixture.
         samples = json.loads(
-            (ROOT / "examples/datasets/user_data" / f"{self.uid}.json").read_text()
+            (DEMO_DATASETS / "user_data" / f"{self.uid}.json").read_text()
         )["categories"].get(category, [])
         row = {
             k: v

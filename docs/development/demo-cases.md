@@ -15,9 +15,9 @@
 在未纠正过的 baseline 中，明确关注来自昇腾的关注记录。vLLM 只满足行为归纳条件。可以分别执行下面的命令核对。
 
 ```bash
-./scripts/run_demo.sh memories --knowledge-level memory
-./scripts/run_demo.sh memories --knowledge-level observation
-./scripts/run_demo.sh memories '推理优化' --profile-type interest
+./scripts/run_example.sh memories --knowledge-level memory
+./scripts/run_example.sh memories --knowledge-level observation
+./scripts/run_example.sh memories '推理优化' --profile-type interest
 ```
 
 完整列表和语义检索的条数可以不同。使用不带问题的命令列出全部生效记录。测试纠正和撤回时可直接运行 `./scripts/dev/run_tests.sh`，它会使用隔离主体。
@@ -34,7 +34,7 @@
 |---|---|---|
 | 1 | 昨天浏览了哪些文章？ | 直接查网站。16:40 A07《推理请求排队时间分析》，09:20 A06《vLLM 分块预填充对首字延迟的影响》。09:31 是收藏，不能混入 |
 | 2 | 我对推荐提了什么要求？ | Mem0 找到偏好，回源 C01 “以后推荐技术文章时，优先给我工程案例。”仅限技术文章 |
-| 3 | 我选定记忆框架了吗？ | C02 “我正在做记忆系统选型，还没定用哪个。”回答仍在评估。可另开分支追加 [C04](../../examples/datasets/fixtures/message.json)，验证决定采用甲后旧目标退出 |
+| 3 | 我选定记忆框架了吗？ | C02 “我正在做记忆系统选型，还没定用哪个。”回答仍在评估。可另开分支追加 [C04](../../example/datasets/fixtures/message.json)，验证决定采用甲后旧目标退出 |
 | 4 | 我近期的兴趣是什么？ | 昇腾来自明确关注。vLLM 来自多日阅读和收藏的推测，展示 E010、E011、E009。不得推出专家身份或长期兴趣 |
 | 5 | 推荐几篇我感兴趣的推理文章。 | 默认在线只发送公开技术词，展示有效链接和推荐理由。再限定“只看站内未读的两篇”，应说明无法查询未读目录，不能联网补齐 |
 | 6 | 我替同事查的，别把 vLLM 算成个人兴趣。 | 暂停 Worker，纠正后立即重问第 5 问，再刷新重问。两次都不得用该推断扩词、排序或解释。收藏仍为三篇，仍可按用户明确要求联网搜索 vLLM |
@@ -83,4 +83,4 @@
 
 ### 10 · 结合我的技术背景和当前工作，阅读下面五篇技术文章的标题和摘要，挑出五个我会想追问的问题，结合我的兴趣或工作说说每篇为什么值得读，并附上文章出处。
 
-输入[五篇文章](../../examples/datasets/fixtures/question_articles.json)。先预览，再生成。每组有问题、理由、对应文章和原链接。逐条检查与摘要的对应关系，超时仅保留完整合格项。
+输入[五篇文章](../../example/datasets/fixtures/question_articles.json)。先预览，再生成。每组有问题、理由、对应文章和原链接。逐条检查与摘要的对应关系，超时仅保留完整合格项。

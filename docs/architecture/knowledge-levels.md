@@ -74,10 +74,10 @@ Worker 单条使用 Memory.add(infer=False)。多条事实每批最多 10 条，
 `GET /memories` 支持 user_id、knowledge_level、profile_type、status 和 topic 等值过滤。列全画像使用精确列表。语义搜索使用 `POST /search`，将主体和元数据一起放在 filters 中。主体由业务入口绑定，包含用户、数据集和实例信息。语义搜索只返回相关候选，不保证覆盖全部画像。
 
 ```bash
-./scripts/run_demo.sh profile
-./scripts/run_demo.sh memories --knowledge-level observation
-./scripts/run_demo.sh memories --knowledge-level profile --dataset extended
-./scripts/run_demo.sh memories '推荐哪些推理文章' --profile-type interest
+./scripts/run_example.sh profile
+./scripts/run_example.sh memories --knowledge-level observation
+./scripts/run_example.sh memories --knowledge-level profile --dataset extended
+./scripts/run_example.sh memories '推荐哪些推理文章' --profile-type interest
 .venv/bin/python -m tests.e2e.test_stack
 ```
 

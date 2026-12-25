@@ -2,7 +2,9 @@
 
 本机 openGauss Lite 8.0.0-RC1 使用数据库 `mem0`。源表位于 `spark2012`，所有者为不可登录角色 `spark`。站点数据和同步日志仍在 `mem0app`。适配器使用同一数据库事务，未连接外部生产库。
 
-## 安装与第一次导入
+## 本机测试库导入示例
+
+仅在隔离测试库执行。请先按[安装指南](../deployment/install.md)安装依赖，确认 `MEM0_DB_DSN` 为空。以下命令会向当前连接的库写入样本并启动宿主机服务。使用 Compose 时将最后一行换成 `make up`，已有业务来源表时跳过样本导入。
 
 ```bash
 ./scripts/database/run_opengauss.sh
@@ -10,7 +12,7 @@
 ./scripts/dev/run_stack.sh
 ```
 
-建表脚本见 [spark.sql](../../personainsight-api/src/personainsight/migrations/spark.sql)。导入器一次事务读取 `examples/datasets/user_data/*.json`，跳过已有 uid，包含已删除用户。迁移中断时事务回滚。原文件保留供演示和恢复，后续修改以源表为准。未提供的 w3id 和姓名用空字符串，未提供的登录时间留空。负数行为 ID 留给样本，业务写入建议使用正数。主键已包含 uid 索引。
+建表脚本见 [spark.sql](../../personainsight-api/src/personainsight/migrations/spark.sql)。导入器一次事务读取 `example/datasets/user_data/*.json`，跳过已有 uid，包含已删除用户。迁移中断时事务回滚。原文件保留供演示和恢复，后续修改以源表为准。未提供的 w3id 和姓名用空字符串，未提供的登录时间留空。负数行为 ID 留给样本，业务写入建议使用正数。主键已包含 uid 索引。
 
 ## 写入约定
 

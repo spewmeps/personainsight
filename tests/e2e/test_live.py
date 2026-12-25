@@ -6,11 +6,11 @@ import os
 from datetime import timedelta
 from uuid import uuid4
 
-from personainsight.core.config import ROOT, configure, encode
+from personainsight.core.config import DEMO_DATASETS, configure, encode
 from personainsight.engine.retrieval import Filters, recall, retrieve
 from personainsight.services.site import Site
 
-from demo.agent.runtime import ask, guide
+from example.agent.runtime import ask, guide
 
 
 def check(control, message):
@@ -170,7 +170,7 @@ def run():
             "Tavily 实时来源",
         )
         items = asyncio.run(
-            guide(a, ROOT / "examples/datasets/fixtures/question_articles.json", 45)
+            guide(a, DEMO_DATASETS / "fixtures/question_articles.json", 45)
         )
         check(
             0
@@ -255,9 +255,7 @@ def run():
             not any(a.engine.history(mid) for mid in affected),
             "核对 Mem0 history 清理",
         )
-        data = json.loads(
-            (ROOT / "examples/datasets/fixtures/events.json").read_text()
-        )["items"]
+        data = json.loads((DEMO_DATASETS / "fixtures/events.json").read_text())["items"]
         check(
             a.ingest_events(data)["accepted"] == 1
             and a.ingest_events(data)["duplicates"] == 1,

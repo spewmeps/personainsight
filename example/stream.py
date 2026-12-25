@@ -13,7 +13,6 @@ from personainsight.tools.registry import principal
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-
 router = APIRouter(tags=["agent"])
 
 
@@ -31,7 +30,7 @@ async def stream_answer(body: Question, request: Request):
     from mcp.client.streamable_http import streamable_http_client
     from personainsight.core.resources import API_URL
 
-    from demo.agent.runtime import Run
+    from example.agent.runtime import Run
 
     user, dataset = principal.get()
     headers = {"Authorization": request.headers["authorization"]}

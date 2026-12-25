@@ -13,8 +13,8 @@ from mcp.client.stdio import stdio_client
 from personainsight.core.config import ROOT, configure
 from personainsight.services.site import Site
 
-from demo.agent.context import ContextAgent, Selection
-from demo.agent.runtime import Run
+from example.agent.context import ContextAgent, Selection
+from example.agent.runtime import Run
 
 
 async def check(site, session):

@@ -4,17 +4,15 @@ import json
 from time import monotonic
 from uuid import uuid4
 
-from personainsight.core.config import ROOT
+from personainsight.core.config import DEMO_DATASETS
 from personainsight.providers.memory.mem0.client import Engine
 
 
 def evaluate_native():
-    inputs = json.loads(
-        (ROOT / "examples/datasets/fixtures/100001_baseline.json").read_text()
-    )["messages"]
-    inputs.append(
-        json.loads((ROOT / "examples/datasets/fixtures/message.json").read_text())
-    )
+    inputs = json.loads((DEMO_DATASETS / "fixtures/100001_baseline.json").read_text())[
+        "messages"
+    ]
+    inputs.append(json.loads((DEMO_DATASETS / "fixtures/message.json").read_text()))
     engine = Engine("infer-" + uuid4().hex)
     stages = []
     try:
