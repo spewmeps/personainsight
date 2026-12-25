@@ -5,19 +5,23 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: pip install uv==0.11.6
-      - run: UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --locked --project personainsight-api --extra demo
+      - run: UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --python "${{ matrix.python }}" --locked --project personainsight-api --extra demo
       - run: make init check-lock test tools-docs
       - run: git diff --exit-code -- docs/api/tools.md
-      - run: |
+      - if: matrix.python == '3.13'
+        run: |
           compose() { docker compose --env-file .env -f docker/compose.yaml "$@"; }
           test "$(compose config --services | sort | xargs)" = "backend dashboard"
           compose build

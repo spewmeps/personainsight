@@ -12,7 +12,7 @@
 
 ## 准备环境变量
 
-容器部署使用 Docker Engine 和 Compose v2，先执行 `docker compose version`。开发工具包括 Make、Python 3.13、uv、Node.js 22 和 pnpm 10。使用 `make` 或 `./compose.sh` 启动需要根目录的 `.venv`，直接使用 Compose 可以跳过宿主机语言环境。
+容器部署使用 Docker Engine 和 Compose v2，先执行 `docker compose version`。开发工具包括 Make、Python 3.12 或 3.13、uv、Node.js 22 和 pnpm 10。使用 `make` 或 `./compose.sh` 启动需要根目录的 `.venv`，直接使用 Compose 可以跳过宿主机语言环境。
 
 运行 `make init`，或在没有 Make 的机器上执行以下命令。已有配置会保留。升级时对照 [.env.example](../../.env.example) 补充新变量。
 

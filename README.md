@@ -36,10 +36,10 @@ Compose 管理两个应用服务，数据库独立运行。应用表按 `spark_p
 
 ## 仅安装 Python 依赖
 
-在项目根目录使用 Python 3.13 创建虚拟环境，安装后端包和本地 Agent 示例所需的依赖。
+支持 Python 3.12 和 3.13。在项目根目录执行以下命令，安装后端包和本地 Agent 示例依赖。已有对应版本的虚拟环境时，激活后直接运行 `python -m pip install -r requirements.txt`。
 
 ```bash
-python3.13 -m venv .venv
+python3.12 -m venv .venv  # 使用 3.13 时改为 python3.13
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pip check
 ```
@@ -48,7 +48,7 @@ python3.13 -m venv .venv
 
 ## 如何启动
 
-本机开发需要 Python 3.13、uv、Node 22、pnpm 10 和 Docker Compose。自建测试库另需满足[本机数据库条件](docs/deployment/install.md#本机数据库)。首次执行 `make install` 和 `make build`，再按用途选择一种启动方式。
+本机开发需要 Python 3.12 或 3.13、uv、Node 22、pnpm 10 和 Docker Compose。自建测试库另需满足[本机数据库条件](docs/deployment/install.md#本机数据库)。首次执行 `make install` 和 `make build`，再按用途选择一种启动方式。
 
 | 场景 | 启动命令 |
 |---|---|

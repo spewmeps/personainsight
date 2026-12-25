@@ -45,7 +45,7 @@ make install
 
 优先使用进程环境变量，其次读取项目根目录 `.env`。可显式设置 `MEM0_ENV_FILE` 补充缺失的模型和搜索配置。默认不会读取其他项目。只填写已获许可的服务地址和密钥。模型会收到本次任务需要的输入及证据，联网搜索仅发送公开词表中的词。运行和测试会消耗真实服务额度。
 
-本机使用 Linux x86_64、Node.js 22、pnpm 10 和 Python 3.13。启动命令在后台运行 openGauss Lite 8.0.0-RC1、[站点 API 与独立 Dashboard](../deployment/mem0-upstream.md)。已有健康服务会复用。首次需要下载并校验 openGauss、安装前端依赖和构建页面。
+本机使用 Linux x86_64、Node.js 22、pnpm 10 和 Python 3.12 或 3.13。启动命令在后台运行 openGauss Lite 8.0.0-RC1、[站点 API 与独立 Dashboard](../deployment/mem0-upstream.md)。已有健康服务会复用。首次需要下载并校验 openGauss、安装前端依赖和构建页面。
 
 ### 统一配置与启停
 

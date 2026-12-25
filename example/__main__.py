@@ -17,7 +17,7 @@ if __name__ == "__main__":
         )
         raise SystemExit(
             f"当前解释器 {sys.executable} 缺少模块 {exc.name}。\n"
-            f"请使用 Python 3.13，并在该环境安装示例依赖。\n{command}"
+            f"请使用 Python 3.12 或 3.13，并在该环境安装示例依赖。\n{command}"
         ) from None
 
     run(inherited)
