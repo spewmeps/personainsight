@@ -10,10 +10,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -r backend/requirements.txt -c backend/requirements.lock && pip check
-      - run: python -m unittest discover && python -m tests.test_upstream
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install uv==0.11.6
+      - run: UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --locked --project personainsight-api --extra demo
+      - run: make init check-lock test tools-docs
+      - run: git diff --exit-code -- docs/api/tools.md
       - run: |
-          cp .env.example .env
-          test "$(docker compose config --services | sort | xargs)" = "backend dashboard"
-          docker compose build
-          docker compose run --rm --no-deps backend python -m backend.demo list
+          compose() { docker compose --project-directory . -f docker/compose.yaml "$@"; }
+          test "$(compose config --services | sort | xargs)" = "backend dashboard"
+          compose build
+          compose run --rm --no-deps backend python -c 'from importlib.util import find_spec; from personainsight.mcp.server import create_server; assert not find_spec("demo") and not find_spec("langchain")'

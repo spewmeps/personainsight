@@ -1,0 +1,355 @@
+"""Per-subject publication, evidence validation and recoverable jobs."""
+
+import os
+import time
+
+from personainsight.core.config import DEFAULT_USER, digest
+from personainsight.engine.compute import Work
+from personainsight.engine.compute import version as site_version
+from personainsight.engine.knowledge import (
+    annotate,
+    manifest_entry,
+    profile_fields,
+    restore,
+    verified_claims,
+)
+from personainsight.engine.lifecycle.policy import evaluate
+from personainsight.engine.profiles import block_filter, build
+from personainsight.models.registry import CONFIG_VERSION
+from personainsight.providers.llm import generate
+from personainsight.providers.memory.mem0.client import Engine
+from personainsight.repositories.journal import Journal, exclusive
+from personainsight.repositories.local import LocalStore
+from personainsight.workers.pools import Resources
+from personainsight.workers.spark import acknowledge
+
+
+class DeferredCall(Exception):
+    """Scheduling window closed or quota exhausted."""
+
+
+class Site(LocalStore):
+    def __init__(self, user=DEFAULT_USER, dataset="baseline"):
+        if dataset not in ("baseline", "extended"):
+            raise ValueError("未知数据集")
+        self.tenant = os.getenv("MEM0_TENANT", "demo")
+        self.dataset = dataset
+        namespace = digest([self.tenant, dataset, None])
+        super().__init__(namespace, user, extended=dataset == "extended")
+        scope = digest([self.tenant, dataset, self.uid, self.get("instance")])
+        self.subject = f"{self.uid}-{dataset}-{scope[:16]}"
+        self.engine = Engine(self.subject)
+        self.topics = {t for a in self.articles.values() for t in a["topics"]}
+
+    def blocked(self, text):
+        return block_filter(self.get("blocked", []))(text)
+
+    def sync_status(self, version):
+        state, attempt, retry, error, priority, unconfirmed = self.execute(
+            """SELECT j.state,j.attempt,j.next_retry,j.error,p.priority,
+            (SELECT count(*) FROM site_change_log WHERE owner_id=r.owner_id AND confirmed_at IS NULL)
+            FROM site_revision r LEFT JOIN site_pending p ON p.owner_id=r.owner_id
+            LEFT JOIN site_jobs j ON j.owner_id=r.owner_id AND j.version=%s
+            WHERE r.owner_id=%s""",
+            (version, self.owner),
+        ).fetchone()
+        if not state or (priority is not None and state == "succeeded"):
+            state = "queued"
+        return {
+            "state": state,
+            "attempt": attempt or 0,
+            "next_retry": retry or 0,
+            "error": error,
+            "priority": priority,
+            "unconfirmed": unconfirmed,
+        }
+
+    def version(self, docs=None):
+        return site_version(self)
+
+    def manifest(self):
+        pub = self.get("published")
+        if not pub or pub["version"] != self.version():
+            raise RuntimeError("画像未发布或已失效，请先同步")
+        return pub
+
+    def publication(self):
+        """Full verified export for offline auditing only."""
+        pub = self.manifest()
+        rows = {r["id"]: r for r in self.engine.rows()}
+        pub["memories"] = {
+            mid: restore(c, rows[mid]) for mid, c in pub["memories"].items()
+        }
+        pub["fields"] = profile_fields(
+            {mid: c for mid, c in pub["memories"].items() if c["kind"] == "profile"}
+        )
+        if self.version() != pub["version"]:
+            raise RuntimeError("来源已变更")
+        return pub
+
+    def profiles(self):
+        pub = self.manifest()
+        rows = self.engine.rows(knowledge_level="profile", status="active")
+        result = profile_fields(verified_claims(pub, rows, "profile", self.visible()))
+        if self.version() != pub["version"]:
+            raise RuntimeError("来源已变更")
+        return result
+
+    def job(self):
+        v = self.version()
+        with self.write():
+            self.execute(
+                "INSERT INTO site_jobs(owner_id,version,state,attempt,next_retry,error) VALUES(%s,%s,'queued',0,0,NULL) ON DUPLICATE KEY UPDATE NOTHING",
+                (self.owner, v),
+            )
+        row = self.execute(
+            "SELECT state,attempt,next_retry,error FROM site_jobs WHERE owner_id=%s AND version=%s",
+            (self.owner, v),
+        ).fetchone()
+        return {
+            "version": v,
+            "state": row[0],
+            "attempt": row[1],
+            "next_retry": row[2],
+            "error": row[3],
+        }
+
+    def sync(
+        self, force=False, automatic=False, audit=False, *, resources=None, priority=1
+    ):
+        if resources is None:
+            with Resources() as shared:
+                return self.sync(
+                    force, automatic, audit, resources=shared, priority=priority
+                )
+        with exclusive(self, automatic) as acquired:
+            if not acquired:
+                return {"state": "busy"}
+            job = self.job()
+            v = job["version"]
+            self.engine.task_id = v
+            journal = Journal(self, v)
+            pending = self.execute(
+                "SELECT 1 FROM site_pending WHERE owner_id=%s", (self.owner,)
+            ).fetchone()
+            if (
+                not pending
+                and not force
+                and job["state"] == "succeeded"
+                and (self.get("published") or {}).get("version") == v
+            ):
+                if automatic and not audit:
+                    return job
+                pub = self.manifest()
+                rows = {
+                    r["id"]: r
+                    for r in self.engine.rows()
+                    if (r.get("metadata") or {}).get("write_key")
+                }
+                if rows.keys() == pub["memories"].keys() and "fields" not in pub:
+                    try:
+                        for mid, entry in pub["memories"].items():
+                            restore(entry, rows[mid])
+                    except RuntimeError:
+                        pass  # Reconcile the inconsistent snapshot below.
+                    else:
+                        if audit:
+                            journal.counts["kept"] = len(rows)
+                            journal.audit("verified")
+                        return job
+            if automatic and (
+                job["state"] == "failed" or job["next_retry"] > time.time()
+            ):
+                return job
+
+            attempt = 0 if job["state"] == "succeeded" or force else job["attempt"]
+
+            def update(state, retry=0, error=None):
+                self.execute(
+                    "UPDATE site_jobs SET updated_at=current_timestamp,state=%s,attempt=%s,next_retry=%s,error=%s WHERE owner_id=%s AND version=%s",
+                    (state, attempt + 1, retry, error, self.owner, v),
+                )
+
+            with self.write():
+                if self.version() != v or journal.watermark() != journal.mark:
+                    update("superseded")
+                    journal.audit("superseded")
+                    return {"state": "superseded", "version": v}
+                update("running")
+                # Also recover interrupted maintenance/manual jobs without new events.
+                self.execute(
+                    """INSERT INTO site_pending(owner_id,changed_at,priority)
+                    VALUES(%s,clock_timestamp() AT TIME ZONE 'UTC',%s)
+                    ON DUPLICATE KEY UPDATE NOTHING""",
+                    (self.owner, priority),
+                )
+                published = self.get("published")
+                previous = published or self.get("sync_base")
+                self.set("sync_base", previous)
+                self.set("published", None)
+            try:
+                journal.recover(previous)
+                # Keep the target metadata stable across a lost HTTP response.
+                plan = self.get("sync_plan") or {}
+                retry = (
+                    plan.get("version") == v and plan.get("watermark") == journal.mark
+                )
+                work = Work(
+                    self,
+                    previous,
+                    journal.mark,
+                    force
+                    or (
+                        audit
+                        and published
+                        and published.get("config") == CONFIG_VERSION
+                    )
+                    or not published
+                    or bool(plan),
+                )
+                docs = work.docs
+                states = evaluate(docs, work.now)
+                existing = work.existing(states)
+                source_hashes = work.hashes
+                cached = (
+                    {}
+                    if force
+                    else journal.cached_facts(previous, existing, source_hashes)
+                )
+                summary_inputs, claims = build(
+                    self,
+                    docs,
+                    plan if retry else previous,
+                    cached_facts=cached,
+                    work=work,
+                    states=states,
+                    resources=resources,
+                    generate=generate,
+                    priority=priority,
+                )
+                if v != self.version():
+                    raise RuntimeError("加工期间源发生变化")
+                dates = {k: {"occurred_at": v[1]} for k, v in work.index.items()}
+                revisions = annotate(self, claims, plan if retry else previous, dates)
+                with self.write():
+                    if work.updates:
+                        self.execute(
+                            """UPDATE memory_compute_state SET dirty=true,status='running'
+                            WHERE owner_id=%s AND (object_type,object_code) IN %s""",
+                            (self.owner, tuple(work.updates)),
+                        )
+                    self.set(
+                        "sync_plan",
+                        {
+                            "config": CONFIG_VERSION,
+                            "version": v,
+                            "watermark": journal.mark,
+                            "summary_inputs": summary_inputs,
+                            "memories": {
+                                str(i): manifest_entry(c) for i, c in enumerate(claims)
+                            },
+                        },
+                    )
+                subset = {
+                    mid: c
+                    for mid, c in (previous or {}).get("memories", {}).items()
+                    if mid not in work.carry
+                }
+                journal.counts["kept"] += len(work.carry)
+                journal.counts.update(
+                    read_sources=len(docs),
+                    read_index=len(existing),
+                    computed=len(work.updates),
+                )
+                mapping = self.engine.reconcile(
+                    claims,
+                    partial=work.partial,
+                    previous={"memories": subset},
+                    journal=journal,
+                    existing=existing,
+                    resources=resources,
+                )
+                fields = profile_fields(
+                    {mid: c for mid, c in mapping.items() if c["kind"] == "profile"}
+                )
+                with self.write():
+                    if self.version() != v or journal.watermark() != journal.mark:
+                        update("superseded")
+                        raise RuntimeError("过时任务禁止发布")
+                    if lease_id := getattr(resources, "lease_id", None):
+                        if not self.execute(
+                            "SELECT 1 FROM profile_lease WHERE execution_id=%s AND owner_id=%s AND expires>extract(epoch FROM clock_timestamp()) FOR UPDATE",
+                            (lease_id, self.owner),
+                        ).fetchone():
+                            raise DeferredCall()
+                    progress = work.commit()
+                    journal.confirm(mapping, previous)
+                    self.set("sync_plan", None)
+                    self.set("profile_revisions", revisions)
+                    self.set(
+                        "published",
+                        {
+                            "version": v,
+                            "summary_inputs": summary_inputs,
+                            "source_hashes": source_hashes,
+                            **progress,
+                            "memories": work.carry
+                            | {mid: manifest_entry(c) for mid, c in mapping.items()},
+                            "as_of": self.now.isoformat(),
+                        },
+                    )
+                    self.execute(
+                        "DELETE FROM site_pending WHERE owner_id=%s", (self.owner,)
+                    )
+                    acknowledge(self)
+                    update("succeeded")
+                return dict(
+                    job,
+                    state="succeeded",
+                    attempt=attempt + 1,
+                    next_retry=0,
+                    error=None,
+                    memories=len(mapping) + len(work.carry),
+                    fields=sorted(
+                        set(fields)
+                        | {
+                            c["field"]
+                            for c in work.carry.values()
+                            if c["kind"] == "profile"
+                        }
+                    ),
+                    computed=sorted(k for _, k in work.updates),
+                    read_sources=len(docs),
+                    changes=journal.counts,
+                )
+            except DeferredCall:
+                with self.write():
+                    self.execute(
+                        "UPDATE memory_compute_state SET status='pending' WHERE owner_id=%s AND status='running'",
+                        (self.owner,),
+                    )
+                    self.execute(
+                        "UPDATE site_jobs SET state='queued',attempt=%s,next_retry=0 WHERE owner_id=%s AND version=%s",
+                        (attempt, self.owner, v),
+                    )
+                raise
+            except Exception as exc:
+                n = attempt
+                with self.write():
+                    self.execute(
+                        "UPDATE memory_compute_state SET status='failed' WHERE owner_id=%s AND status='running'",
+                        (self.owner,),
+                    )
+                    if self.version() != v or journal.watermark() != journal.mark:
+                        update("superseded")
+                        journal.audit("superseded", type(exc).__name__)
+                    else:
+                        journal.audit(
+                            "retry_wait" if n < 3 else "failed", type(exc).__name__
+                        )
+                        update(
+                            "retry_wait" if n < 3 else "failed",
+                            time.time() + [5, 30, 120, 0][min(n, 3)],
+                            type(exc).__name__,
+                        )
+                raise

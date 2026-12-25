@@ -1,0 +1,9 @@
+# External openGauss only. Explicit secrets remain stable across replicas.
+services:
+  backend:
+    environment:
+      MEM0_DB_DSN: ${MEM0_DB_DSN:?External database required}
+      MEM0_SERVER_KEY: ${MEM0_SERVER_KEY:?Set a stable server key}
+      MEM0_JWT_SECRET: ${MEM0_JWT_SECRET:?Set a stable JWT secret}
+      MEM0_BOOTSTRAP_ADMIN: "0"
+      MCP_CLIENTS: ${MCP_CLIENTS:-[]}

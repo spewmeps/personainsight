@@ -1,0 +1,12 @@
+# 在本机 HTTP 客户端配置 PERSONA_TOKEN 环境变量
+@base = http://127.0.0.1:28888/api/v1/tools
+
+GET {{base}}
+Authorization: Bearer {{$processEnv PERSONA_TOKEN}}
+
+###
+POST {{base}}/query_user_data
+Authorization: Bearer {{$processEnv PERSONA_TOKEN}}
+Content-Type: application/json
+
+{"filters":{"knowledge_level":"fact"},"limit":5}
