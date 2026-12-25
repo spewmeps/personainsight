@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1310" viewBox="0 0 1000 1310" role="img" aria-labelledby="title"><title id="title">异步任务处理流程</title>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#53718a"/></marker></defs>
+<rect width="1000" height="1310" fill="#f6f9fc"/><g font-family="Microsoft YaHei, WenQuanYi Zen Hei, sans-serif">
+<text x="40" y="48" text-anchor="start" fill="#122f48" font-size="30" font-weight="700">2012 网站  /  异步同步任务如何执行</text>
+<text x="958" y="46" text-anchor="end" fill="#006e65" font-size="18" font-weight="700">worker-all  ·  openGauss</text>
+<rect x="40" y="78" width="578" height="80" rx="12" fill="#e3f5f0" stroke="#84c8b8" stroke-width="1.5"/>
+<text x="329.0" y="110" text-anchor="middle" fill="#006e65" font-size="21" font-weight="700">01   业务写入  ·  同一个事务</text>
+<text x="329.0" y="138" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">提交原文变更、来源版本、变更日志和待处理标记</text>
+<path d="M618 118H672" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="675" y="78" width="285" height="80" rx="12" fill="#e3f5f0" stroke="#84c8b8" stroke-width="1.5"/>
+<text x="817.5" y="110" text-anchor="middle" fill="#006e65" font-size="21" font-weight="700">请求返回</text>
+<text x="817.5" y="138" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">此时记忆尚未同步完成</text>
+<path d="M40 188 H960" stroke="#86a7bc" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="40" y="220" text-anchor="start" fill="#225f95" font-size="20" font-weight="700">单 Worker  /  最多 4 个主体并行，主体内串行</text>
+<text x="960" y="220" text-anchor="end" fill="#455f74" font-size="17" font-weight="400">默认每 3 秒检查待办</text>
+<rect x="40" y="242" width="920" height="80" rx="12" fill="#e9f2ff" stroke="#a3c3e3" stroke-width="1.5"/>
+<text x="500.0" y="274" text-anchor="middle" fill="#225f95" font-size="21" font-weight="700">02   按优先级填补空位，同一主体的变更合并</text>
+<text x="500.0" y="302" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">撤回、权限变更和纠正 → 普通变更 → 维护对账。启动时和每小时核对已初始化的主体。</text>
+<rect x="40" y="356" width="545" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="312.5" y="388" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">03   尝试获取主体级数据库锁</text>
+<text x="312.5" y="416" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">同一用户、数据集、实例的同步串行执行</text>
+<path d="M312 322V354" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<path d="M585 396H634" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="637" y="356" width="323" height="80" rx="12" fill="#fff4df" stroke="#e4c282" stroke-width="1.5"/>
+<text x="798.5" y="388" text-anchor="middle" fill="#935110" font-size="21" font-weight="700">锁已被占用  ·  busy</text>
+<text x="798.5" y="416" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">自动任务跳过，下一轮再检查</text>
+<rect x="40" y="470" width="545" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="312.5" y="502" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">04   计算版本，检查任务和重试时间</text>
+<text x="312.5" y="530" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">按主体和版本查找或创建 site_jobs 任务</text>
+<path d="M312 436V468" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<path d="M585 510H634" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="637" y="470" width="323" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="798.5" y="502" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">本轮无需执行</text>
+<text x="798.5" y="530" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">已同步且无差异，或重试尚未到期</text>
+<rect x="40" y="584" width="545" height="80" rx="12" fill="#e9f2ff" stroke="#a3c3e3" stroke-width="1.5"/>
+<text x="312.5" y="616" text-anchor="middle" fill="#225f95" font-size="21" font-weight="700">05   开始执行  ·  running</text>
+<text x="312.5" y="644" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">核对版本和日志序号，保存上次清单，暂停业务读取</text>
+<path d="M312 550V582" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<path d="M585 624H634" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="637" y="584" width="323" height="80" rx="12" fill="#fff4df" stroke="#e4c282" stroke-width="1.5"/>
+<text x="798.5" y="616" text-anchor="middle" fill="#935110" font-size="21" font-weight="700">来源已变  ·  superseded</text>
+<text x="798.5" y="644" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">禁止旧版本发布，下一轮处理新版本</text>
+<rect x="40" y="698" width="545" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="312.5" y="730" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">06   先补偿删除，再按优先级生成摘要</text>
+<text x="312.5" y="758" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">复用未变摘要，私有 LLM 默认 1 路，当前任务优先于偏好</text>
+<path d="M312 664V696" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="812" width="545" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="312.5" y="844" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">07   共用 3 个 Mem0 写入名额</text>
+<text x="312.5" y="872" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">保留未变 ID，更新匹配记录，新增或删除其他记录</text>
+<path d="M312 778V810" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="926" width="545" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="312.5" y="958" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">08   回读对账，发布前再次校验</text>
+<text x="312.5" y="986" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">检查 ID、正文、元数据、来源版本和最新日志序号</text>
+<path d="M312 892V924" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="637" y="698" width="323" height="308" rx="12" fill="#fff4df" stroke="#e4c282" stroke-width="1.5"/>
+<text x="799" y="733" text-anchor="middle" fill="#935110" font-size="21" font-weight="700">执行异常  /  不发布</text>
+<text x="798" y="775" text-anchor="middle" fill="#885017" font-size="17" font-weight="700">来源变化 → superseded</text>
+<text x="798" y="808" text-anchor="middle" fill="#885017" font-size="17" font-weight="700">同版本失败 → retry_wait</text>
+<text x="798" y="841" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">前三次分别等待 5、30、120 秒</text>
+<text x="798" y="874" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">到期后等待可用线程</text>
+<text x="798" y="907" text-anchor="middle" fill="#885017" font-size="17" font-weight="700">第四次失败 → failed</text>
+<text x="798" y="940" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">暂停该版本的自动重试</text>
+<text x="798" y="973" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">可用 sync --force 恢复</text>
+<path d="M585 738H634" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<path d="M585 852H634" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<path d="M585 966H634" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="1040" width="545" height="80" rx="12" fill="#e3f5f0" stroke="#84c8b8" stroke-width="1.5"/>
+<text x="312.5" y="1072" text-anchor="middle" fill="#006e65" font-size="21" font-weight="700">09   原子发布  ·  succeeded</text>
+<text x="312.5" y="1100" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">提交发布清单、证据引用和审计，确认事件，清除待办</text>
+<path d="M312 1006V1038" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<path d="M585 1080H634" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="637" y="1040" width="323" height="80" rx="12" fill="#e3f5f0" stroke="#84c8b8" stroke-width="1.5"/>
+<text x="798.5" y="1072" text-anchor="middle" fill="#006e65" font-size="21" font-weight="700">恢复业务查询</text>
+<text x="798.5" y="1100" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">Agent 使用新版本和授权证据</text>
+<rect x="40" y="1160" width="920" height="80" rx="12" fill="#e9f2ff" stroke="#a3c3e3" stroke-width="1.5"/>
+<text x="500.0" y="1192" text-anchor="middle" fill="#225f95" font-size="21" font-weight="700">10   释放主体锁，空闲线程立即领取下一项</text>
+<text x="500.0" y="1220" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">慢任务不阻塞其他空位。重试到期自动唤醒，新变更触发版本复核，停止时等待在途请求结束。</text>
+<path d="M312 1120V1158" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<text x="40" y="1277" text-anchor="start" fill="#455f74" font-size="17" font-weight="400">新增事实每批最多 10 条。各并发上限在单个 Worker 进程内生效，独立运行的手动同步和问答另计。</text>
+</g></svg>

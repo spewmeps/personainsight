@@ -1,0 +1,110 @@
+{
+  "user_id": "100001",
+  "identity": {
+    "department": "架构部",
+    "role": "软件架构师",
+    "verified_role": "AI 平台技术 Owner"
+  },
+  "follows": [
+    "昇腾",
+    "李工"
+  ],
+  "events": [
+    {
+      "event_id": "E001",
+      "action": "view",
+      "article_id": "A01",
+      "title_at_event": "推理服务的首字延迟怎么测",
+      "occurred_at": "2026-12-16T09:15:00+08:00"
+    },
+    {
+      "event_id": "E002",
+      "action": "view",
+      "article_id": "A02",
+      "title_at_event": "vLLM 连续批处理压测",
+      "occurred_at": "2026-12-17T14:10:00+08:00"
+    },
+    {
+      "event_id": "E010",
+      "action": "favorite",
+      "article_id": "A02",
+      "title_at_event": "vLLM 连续批处理压测",
+      "occurred_at": "2026-12-17T14:18:00+08:00"
+    },
+    {
+      "event_id": "E003",
+      "action": "view",
+      "article_id": "A03",
+      "title_at_event": "昇腾推理服务的并发调优",
+      "occurred_at": "2026-12-18T10:02:00+08:00"
+    },
+    {
+      "event_id": "E004",
+      "action": "view",
+      "article_id": "A04",
+      "title_at_event": "vLLM 调优实践",
+      "occurred_at": "2026-12-19T11:04:00+08:00"
+    },
+    {
+      "event_id": "E011",
+      "action": "favorite",
+      "article_id": "A04",
+      "title_at_event": "vLLM 调优实践",
+      "occurred_at": "2026-12-19T11:12:00+08:00"
+    },
+    {
+      "event_id": "E005",
+      "action": "view",
+      "article_id": "A05",
+      "title_at_event": "长上下文下的 KV Cache 管理",
+      "occurred_at": "2026-12-20T15:06:00+08:00"
+    },
+    {
+      "event_id": "E006",
+      "action": "view",
+      "article_id": "A06",
+      "title_at_event": "vLLM 分块预填充对首字延迟的影响",
+      "occurred_at": "2026-12-21T09:20:00+08:00"
+    },
+    {
+      "event_id": "E009",
+      "action": "favorite",
+      "article_id": "A06",
+      "title_at_event": "vLLM 分块预填充对首字延迟的影响",
+      "occurred_at": "2026-12-21T09:31:00+08:00"
+    },
+    {
+      "event_id": "E007",
+      "action": "view",
+      "article_id": "A07",
+      "title_at_event": "推理请求排队时间分析",
+      "occurred_at": "2026-12-21T16:40:00+08:00"
+    },
+    {
+      "event_id": "E008",
+      "action": "view",
+      "article_id": "A08",
+      "title_at_event": "大模型推理吞吐量与延迟的取舍",
+      "occurred_at": "2026-12-22T08:35:00+08:00"
+    }
+  ],
+  "messages": [
+    {
+      "session_id": "S01",
+      "message_id": "C01",
+      "long_term_preference": true,
+      "role": "user",
+      "content": "以后推荐技术文章时，优先给我工程案例。",
+      "occurred_at": "2026-12-22T09:00:00+08:00",
+      "consent": true
+    },
+    {
+      "session_id": "S01",
+      "message_id": "C02",
+      "role": "user",
+      "content": "我正在做记忆系统选型，还没定用哪个。",
+      "occurred_at": "2026-12-22T10:00:00+08:00",
+      "consent": true
+    }
+  ]
+}

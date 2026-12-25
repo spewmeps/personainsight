@@ -1,0 +1,13 @@
+{
+  "title":"PersonaInsight",
+  "uid":"personainsight",
+  "schemaVersion":39,
+  "refresh":"30s",
+  "time":{"from":"now-6h","to":"now"},
+  "panels":[
+    {"id":1,"type":"timeseries","title":"请求速率（次/秒）","gridPos":{"x":0,"y":0,"w":12,"h":8},"targets":[{"refId":"A","expr":"sum by (status) (rate(persona_http_requests_total[5m]))","legendFormat":"HTTP {{status}}"}]},
+    {"id":2,"type":"timeseries","title":"画像任务数","gridPos":{"x":12,"y":0,"w":12,"h":8},"targets":[{"refId":"A","expr":"max by (state) (persona_profile_jobs)","legendFormat":"{{state}}"}]},
+    {"id":3,"type":"timeseries","title":"平均请求耗时（秒）","gridPos":{"x":0,"y":8,"w":12,"h":8},"targets":[{"refId":"A","expr":"sum(rate(persona_http_duration_seconds_sum[5m])) / sum(rate(persona_http_requests_total[5m]))"}]},
+    {"id":4,"type":"stat","title":"可抓取的后端实例数","gridPos":{"x":12,"y":8,"w":12,"h":8},"targets":[{"refId":"A","expr":"sum(up{job=\"personainsight\"})","instant":true}]}
+  ]
+}

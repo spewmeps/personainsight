@@ -1,0 +1,12 @@
+**
+!requirements-worker.txt
+!src/
+!src/**
+!config/
+!config/schedule.yaml
+!config/memory/
+!config/memory/*.yaml
+!fixtures/
+!fixtures/*.json
+**/__pycache__
+**/*.pyc

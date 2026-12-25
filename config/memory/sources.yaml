@@ -1,0 +1,203 @@
+sources:
+- code: browse
+  id: 1
+  name: 浏览内容
+  enabled: true
+  groups:
+  - reading
+  - dialogue
+  ttl_days: 30
+  feed_type: 1
+  half_life: 14
+- code: comment
+  id: 2
+  name: 评论内容
+  enabled: true
+  groups:
+  - collaboration
+  ttl_days: 90
+  feed_type: 2
+- code: favorite
+  id: 3
+  name: 收藏内容
+  enabled: true
+  groups:
+  - reading
+  - dialogue
+  ttl_days: 180
+  feed_type: 3
+  half_life: 60
+  state_key: article_id
+- code: like
+  id: 4
+  name: 点赞内容
+  enabled: true
+  groups:
+  - reading
+  - dialogue
+  ttl_days: 60
+  feed_type: 4
+  half_life: 14
+- code: publish
+  id: 5
+  name: 发布内容
+  enabled: true
+  groups:
+  - expertise
+  - contribution
+  ttl_days: 365
+  feed_type: 5
+- code: share
+  id: 6
+  name: 分享内容
+  enabled: true
+  groups:
+  - dialogue
+  - collaboration
+  ttl_days: 90
+  feed_type: 6
+  half_life: 30
+- code: follow_academic
+  id: 7
+  name: 关注的学术领域
+  enabled: true
+  groups:
+  - reading
+  ttl_days: null
+  state_key: subfield
+- code: post_comment
+  id: 8
+  name: 发布评论
+  enabled: true
+  groups:
+  - reading
+  - collaboration
+  ttl_days: 90
+  feed_type: 2
+  half_life: 30
+- code: search
+  id: 9
+  name: 搜索
+  enabled: true
+  groups:
+  - reading
+  - work
+  ttl_days: 14
+  half_life: 7
+- code: award
+  id: 10
+  name: 火花奖
+  enabled: true
+  groups:
+  - contribution
+  ttl_days: null
+  feed_type: 7
+- code: expert
+  id: 11
+  name: 接口专家领域
+  enabled: true
+  groups:
+  - expertise
+  - work
+  - collaboration
+  ttl_days: null
+  state_key: domain
+- code: skill
+  id: 12
+  name: 擅长领域
+  enabled: true
+  groups:
+  - expertise
+  ttl_days: 365
+  state_key: skill
+- code: follow_tech
+  id: 13
+  name: 关注的技术要素
+  enabled: true
+  groups:
+  - reading
+  ttl_days: null
+  state_key: topic
+- code: subscribe
+  id: 14
+  name: 订阅品牌
+  enabled: true
+  groups:
+  - dialogue
+  - reading
+  ttl_days: null
+  state_key: brand
+- code: team
+  id: 15
+  name: 加入的会战/突击队
+  enabled: true
+  groups:
+  - work
+  - collaboration
+  ttl_days: null
+  state_key: team
+- code: owner
+  id: 16
+  name: 技术要素Owner
+  enabled: true
+  groups:
+  - work
+  - expertise
+  ttl_days: null
+  state_key: element
+- code: challenge
+  id: 17
+  name: 难题揭榜
+  enabled: true
+  groups:
+  - work
+  - contribution
+  ttl_days: null
+  feed_type: 8
+  state_key: task_id
+- code: question
+  id: 18
+  name: AI助手提问
+  enabled: true
+  groups:
+  - dialogue
+  - work
+  ttl_days: 30
+- code: root
+  id: 19
+  name: 根技术领军/成员
+  enabled: true
+  groups:
+  - expertise
+  - collaboration
+  ttl_days: null
+  feed_type: 9
+  state_key: root
+- code: shelf
+  id: 20
+  name: 技术货架负责人
+  enabled: true
+  groups:
+  - work
+  - expertise
+  - contribution
+  ttl_days: null
+  feed_type: 10
+  state_key: shelf
+- code: innovation
+  id: 21
+  name: 创新先锋
+  enabled: true
+  groups:
+  - contribution
+  ttl_days: null
+  feed_type: 11
+- code: department
+  id: 22
+  name: 所在部门
+  enabled: true
+  groups:
+  - expertise
+  - work
+  - collaboration
+  ttl_days: null

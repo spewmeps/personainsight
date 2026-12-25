@@ -1,0 +1,27 @@
+[
+  {
+    "title": "Re-measuring continuous batching, chunked prefill, and prefix caching with repeated measurements",
+    "summary": "文章通过多组重复实验，分析了 vLLM 连续批处理、分块预填充及前缀缓存对推理性能的实际影响。在分块预填充实验中，作者在一个正在生成900个 Token 的请求执行期间，插入约3700个 Token 的长输入请求，分别测试512、2048及关闭分块三种配置。实验发现，三种配置下原有请求的最大 Token 生成间隔分别为35.6ms、109.8ms和197.6ms，而新请求的首字延迟中位数分别为232ms、216.2ms和214.1ms。进一步的16并发短输入实验发现，减小分块预算虽然能够降低首字延迟，却可能增加 Token 生成间隔的P99延迟。文章揭示了预填充预算对不同请求性能指标的影响，以及根据实际业务负载调整调度参数的必要性。",
+    "url": "https://ttlab.hopto.org/blog/vllm-features-02-scheduler-measured?lang=en"
+  },
+  {
+    "title": "Faster Assisted Generation with Dynamic Speculation",
+    "summary": "文章研究了传统推测解码中固定草稿长度带来的性能问题。在推测解码过程中，小型草稿模型提前生成多个候选Token，再由目标模型并行验证。由于不同任务及生成阶段的预测难度存在差异，固定草稿长度可能导致大量无效计算。作者提出动态推测解码方法，利用草稿模型每次预测时的置信度决定是否继续生成，当置信度低于预设阈值时，提前停止草稿生成并交由目标模型验证。实验覆盖文本摘要、开放式生成和Python代码生成等任务。在RTX 4090环境中，CodeGen模型组合的启发式方案加速比仅为0.89倍，动态方案提升至1.09倍；Llama模型组合在摘要任务中的加速比则由1.00倍提升至1.52倍。实验表明，动态调整推测长度能够减少无效预测，提高推测解码收益。",
+    "url": "https://huggingface.co/blog/dynamic_speculation_lookahead"
+  },
+  {
+    "title": "Sticky Until Saturated: Token-Aware Routing in llm-d",
+    "summary": "文章研究了大模型多副本推理服务中前缀缓存复用与负载均衡之间的矛盾。传统轮询策略容易将共享前缀的请求分散至不同实例，造成重复预填充计算；过度追求缓存命中率又可能导致热门实例负载集中。作者提出基于Token负载的路由机制，优先选择具有前缀缓存的实例，当其待处理计算量超过预设阈值时，将请求转移至其他实例。该阈值通过模型峰值预填充吞吐量和允许增加的首字延迟进行计算。文章分别在代码生成、推理及企业级重复前缀场景中进行测试，发现预填充受限的业务采用匹配的路由策略后，可在维持首字延迟表现的同时实现传统轮询策略2～3倍的吞吐量。对于解码受限场景，活跃请求数量则是更合适的负载判断依据。",
+    "url": "https://llm-d.ai/blog/sticky-until-saturated-token-aware-routing"
+  },
+  {
+    "title": "ACL 图（ACL Graph）",
+    "summary": "文章详细介绍了vLLM Ascend在昇腾NPU上实现静态图捕获与重放的技术机制。由于静态图执行需要稳定的运行时形状，系统会预先准备有限数量的图捕获尺寸，并将实际运行批次映射至能够容纳当前负载的支持档位。当运行批次超过最大捕获尺寸时，系统将回退至即时执行模式。在昇腾平台上，实际能够使用的捕获尺寸还受到序列并行、运行时资源及硬件环境的限制。文章进一步分析了分段图模式下模型深度、子图数量和捕获尺寸覆盖范围对资源消耗的影响，并介绍全图重放过程中注意力参数动态更新及执行同步机制。当图捕获资源不足时，可通过调整捕获尺寸集合及最大捕获尺寸降低资源开销，同时结合HDK、CANN版本及通信配置确定合理的图执行策略。",
+    "url": "https://docs.vllm.ai/projects/ascend/zh-cn/latest/developer_guide/Design_Documents/ACL_Graph.html"
+  },
+  {
+    "title": "Seeing Through the Stack: End-to-End and Fine-Grained Tracing in llm-d",
+    "summary": "文章围绕大模型推理服务中的端到端性能诊断问题，介绍如何利用OpenTelemetry和Jaeger构建跨组件请求追踪体系。通过统一的Trace ID，将网关、路由调度器、推理代理及vLLM执行引擎的调用记录关联起来，实现请求级性能分析。文章展示了一次真实的预填充与解码分离请求，该请求包含2071个输入Token和200个输出Token，共产生25个追踪Span，整体耗时3146ms，其中路由调度仅耗时0.295ms。值得注意的是，推理代理记录的首字延迟为50ms，而解码引擎记录的首Token延迟为343ms，其中排队耗时322ms。文章通过这一案例说明，不同组件的性能指标具有不同的计时边界，并介绍如何结合链路瀑布图、阶段耗时属性及日志定位真实瓶颈。",
+    "url": "https://llm-d.ai/blog/end-to-end-and-fine-grained-tracing-in-llm-d"
+  }
+]

@@ -1,0 +1,16 @@
+services:
+  backend:
+    user: "${LOCAL_UID}:${LOCAL_GID}"
+    environment:
+      MEM0_SOCKET_DIR: /run/gauss
+      MEM0_DB_PASSWORD_FILE: /run/og.password
+    volumes:
+      - ./.runtime/compose/state:/app/.runtime
+      - ./.runtime/compose/data:/app/.demo-data
+      - ./.runtime/compose/og.password:/run/og.password:ro
+      - type: bind
+        source: ./.runtime/og8/db/.s.PGSQL.${MEM0_DB_PORT:-25432}
+        target: /run/gauss/.s.PGSQL.${MEM0_DB_PORT:-25432}
+        read_only: true
+        bind:
+          create_host_path: false

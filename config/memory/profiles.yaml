@@ -1,0 +1,58 @@
+profiles:
+- code: identity_expertise
+  name: 身份与能力
+  rule: 正式身份、专业实践和已确认的分工
+  profile_type: identity
+  enabled: true
+  observations:
+  - ability
+  - experience
+  - achievement
+  - team_role
+  sources:
+  - identity
+  generator: identity
+  max_chars: 165
+  version: 1
+- code: interests
+  name: 兴趣与关注
+  rule: 明确关注的主题与近期阅读信号
+  profile_type: interest
+  enabled: true
+  observations:
+  - focus
+  - evolution
+  sources:
+  - browse
+  - favorite
+  - follow_academic
+  - follow_tech
+  - relation
+  generator: interests
+  max_chars: 165
+  version: 1
+- code: current_focus
+  name: 当前工作与目标
+  rule: 正在承担的任务、目标和未决事项
+  profile_type: current_work
+  enabled: true
+  observations:
+  - task
+  - difficulty
+  - responsibility
+  sources: []
+  generator: compose
+  max_chars: 165
+  version: 1
+- code: preferences
+  name: 个人偏好
+  rule: 希望获得的内容和交互方式
+  profile_type: preference
+  enabled: true
+  observations:
+  - interaction_preference
+  - content_preference
+  sources: []
+  generator: compose
+  max_chars: 165
+  version: 1

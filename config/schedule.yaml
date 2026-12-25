@@ -1,0 +1,46 @@
+# 内置模式和自定义窗口，星期一至星期日为 1 至 7。
+timezone: Asia/Shanghai
+model:
+  max_concurrency: 30
+  hourly_limit: 720  # 压测后可提高，明确无小时限额时设为 null
+  peak_emergency_cap: 5
+  p0_wait_trigger_minutes: 2
+initialization:
+  mode: bootstrap
+  batch_id: launch-01
+  lookback_days: 30
+  include_other_employees: false
+  custom:
+    - {days: [1,2,3,4,5], start: "00:00", end: "07:00", concurrency: 30}
+    - {days: [6,7], start: "00:00", end: "24:00", concurrency: 30}
+daily:
+  mode: balanced
+  scan_minutes: 10
+  recent_agent_hours: 24  # 建议初值
+  agent_boost: true
+  custom_merge_minutes: 120
+  max_merge_minutes: 240
+  custom:
+    - {days: [1,2,3,4,5], start: "00:00", end: "07:00", concurrency: 30}
+    - {days: [1,2,3,4,5], start: "07:00", end: "09:00", concurrency: 5}
+    - {days: [1,2,3,4,5], start: "09:00", end: "12:00", concurrency: 2}
+    - {days: [1,2,3,4,5], start: "12:00", end: "14:00", concurrency: 10}
+    - {days: [1,2,3,4,5], start: "14:00", end: "18:00", concurrency: 2}
+    - {days: [1,2,3,4,5], start: "18:00", end: "22:00", concurrency: 10}
+    - {days: [1,2,3,4,5], start: "22:00", end: "24:00", concurrency: 20}
+    - {days: [6,7], start: "00:00", end: "24:00", concurrency: 30}
+presets:
+  weekday_boundaries: ["00:00","07:00","09:00","12:00","14:00","18:00","22:00","24:00"]
+  bootstrap: {caps: [30,0,0,0,0,0,0], weekend: 30}
+  fast: {caps: [30,10,5,15,5,15,30], weekend: 30, merge_minutes: 30}
+  balanced: {caps: [30,5,2,10,2,10,20], weekend: 30, merge_minutes: 120}
+  offpeak: {caps: [30,2,1,5,1,5,15], weekend: 30, merge_minutes: 240, weekday_urgent_only: ["07:00-12:00","14:00-18:00"]}
+scheduler:
+  share_percent:
+    bootstrap: {realtime: 10, normal: 5, compensation: 5, initialization: 80}
+    daily: {realtime: 50, normal: 30, compensation: 10, initialization: 10}
+  deadlines_minutes: {P0: 15, P1: 30, P2: 120, P3: 360, P4: 1440, P5: 10080, P6: null}
+  compensation_at_percent: 90
+  forecast_minutes: [15,120,1440]
+  retry_minutes: [1,3,10]
+  reload_seconds: 60

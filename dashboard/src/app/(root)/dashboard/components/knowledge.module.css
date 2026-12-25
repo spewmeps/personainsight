@@ -1,0 +1,357 @@
+.workspace {
+  --line: #e4e5e8;
+  --dim: #656975;
+  --accent: #116958;
+  --soft: #edf8f4;
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 4px 5px 32px;
+  max-width: 1500px;
+  margin: auto;
+}
+.workspace h1 {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.4px;
+}
+.workspace h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.workspace small,
+.meta,
+.context,
+.workspace code,
+.records code {
+  font-size: 12px;
+  color: var(--dim, #656975);
+  font-weight: 400;
+}
+.workspace h2 small {
+  margin-left: 10px;
+}
+.eyebrow {
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+.row,
+.models footer,
+.models h3,
+.workspace form,
+.observation,
+.back,
+.toggle,
+.models button,
+.group summary,
+.observation .meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.row,
+.models footer,
+.observation {
+  justify-content: space-between;
+}
+.row {
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+.workspace header.row {
+  margin-top: 0;
+}
+.workspace select {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 7px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: #20242b;
+}
+.steps,
+.models {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.steps a,
+.models article,
+.group,
+.scroll,
+.records details {
+  border: 1px solid var(--line, #e4e5e8);
+  border-radius: 12px;
+  background: white;
+}
+.steps a {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 17px 18px;
+  transition: background 0.15s;
+}
+.steps a:hover,
+.steps a[aria-current] {
+  background: var(--soft);
+  color: var(--accent);
+  border-color: #99cabb;
+}
+.steps a[aria-current] {
+  box-shadow: 0 0 0 1px inset #99cabb;
+}
+.steps a svg:last-child {
+  margin-left: auto;
+  opacity: 0.55;
+}
+.steps strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.steps small,
+.scroll td small {
+  display: block;
+  margin-top: 3px;
+}
+.context {
+  margin: 14px 0 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.models {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.models article {
+  display: flex;
+  flex-direction: column;
+  padding: 20px 22px;
+}
+.models h3 {
+  font-weight: 600;
+  font-size: 17px;
+}
+.models h3 svg {
+  color: var(--accent);
+}
+.models .row {
+  margin: 0;
+}
+.models p {
+  line-height: 1.95;
+  margin: 16px 0 24px;
+  flex: 1;
+  color: #343740;
+}
+.models footer {
+  font-size: 12px;
+  color: var(--dim);
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.models button,
+.back {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+}
+.workspace form input {
+  width: 230px;
+}
+.workspace form button {
+  gap: 6px;
+}
+.scroll {
+  overflow: auto;
+  margin-bottom: 14px;
+}
+.scroll table {
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+  min-width: 680px;
+}
+.scroll th,
+.scroll td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.scroll tr:last-child td {
+  border-bottom: none;
+}
+.scroll th {
+  font-weight: 500;
+  color: var(--dim);
+  background: #f7f8f9;
+}
+.scroll td:first-child {
+  white-space: nowrap;
+  font-weight: 550;
+}
+.scroll tr:hover,
+.records summary:hover,
+.group summary:hover {
+  background: #fafbfb;
+}
+.scroll button:disabled {
+  opacity: 0.5;
+}
+.scroll button:hover:not(:disabled),
+.models button:hover,
+.observation:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.chip,
+.observation i {
+  display: inline-block;
+  border-radius: 5px;
+  font-size: 12px;
+  background: #f2f3f5;
+  color: #454954;
+  padding: 2px 7px;
+  margin: 2px 6px 2px 0;
+  font-style: normal;
+}
+.chip:hover,
+.observation i {
+  background: var(--soft);
+  color: var(--accent);
+}
+.group {
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.group summary {
+  padding: 16px 18px;
+  cursor: pointer;
+  list-style: none;
+}
+.group summary strong {
+  min-width: 115px;
+}
+.group summary span {
+  font-size: 13px;
+  color: var(--dim);
+}
+.group summary small {
+  margin-left: auto;
+}
+.group:not([open]) summary svg {
+  transform: rotate(-90deg);
+}
+.inset {
+  padding: 0 20px 16px;
+}
+.inset p {
+  background: #f7f8fa;
+  color: var(--dim);
+  font-size: 13px;
+  padding: 11px 14px;
+  border-radius: 8px;
+}
+.direction {
+  display: grid;
+  grid-template-columns: 125px minmax(0, 1fr);
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  font-size: 13px;
+}
+.direction strong {
+  padding-top: 7px;
+}
+.direction small {
+  display: block;
+  padding: 7px 0;
+}
+.observation {
+  padding: 7px 0;
+  text-align: left;
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.observation .meta {
+  white-space: nowrap;
+  gap: 3px;
+}
+.back {
+  margin-top: 14px;
+  width: fit-content;
+}
+.toggle {
+  background: #f1f2f4;
+  border-radius: 7px;
+  padding: 3px;
+  gap: 2px;
+}
+.toggle button {
+  padding: 4px 14px;
+  border-radius: 5px;
+  font-size: 13px;
+}
+.toggle button[aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 3px #0002;
+}
+.records {
+  margin: 16px 0;
+}
+.records details {
+  margin: 8px 0;
+  font-size: 13px;
+  overflow: hidden;
+}
+.records summary {
+  padding: 12px;
+  cursor: pointer;
+}
+.records summary div {
+  margin: 5px 0;
+}
+.records pre,
+.records p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f6f7f8;
+  font-size: 12px;
+  padding: 12px;
+}
+@media (max-width: 1050px) {
+  .steps a {
+    padding: 12px;
+    gap: 8px;
+  }
+  .steps svg:last-child {
+    display: none;
+  }
+  .models {
+    grid-template-columns: 1fr;
+  }
+  .group summary {
+    flex-wrap: wrap;
+  }
+  .observation {
+    flex-wrap: wrap;
+  }
+  .steps small {
+    display: none;
+  }
+}
+@media (max-width: 750px) {
+  .steps {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .direction {
+    grid-template-columns: 1fr;
+  }
+  .workspace form {
+    flex-wrap: wrap;
+  }
+  .workspace form input {
+    max-width: 100%;
+  }
+}

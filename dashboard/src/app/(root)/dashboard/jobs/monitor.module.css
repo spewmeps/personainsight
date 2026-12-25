@@ -1,0 +1,398 @@
+.root {
+  --ink: #162e36;
+  --muted: #5c717a;
+  --border: #dae6e6;
+  --green: #087565;
+  --paper: #fff;
+  --soft: #f0f8f6;
+  --track: #e6efee;
+  --warning: #b44624;
+  color: var(--ink);
+  font:
+    14px/1.6 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  max-width: 1500px;
+  min-width: 0;
+  margin: auto;
+  padding: 6px 10px 36px;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+:global(.dark) .root {
+  --ink: #e4eded;
+  --muted: #a9babb;
+  --border: #38484b;
+  --green: #60d6bf;
+  --soft: #193532;
+  --paper: #171d20;
+  --track: #33464b;
+  --warning: #ffab91;
+}
+.root h1 {
+  font-size: 29px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.root h2 {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 18px 0 10px;
+}
+.root h3 {
+  font-size: 24px;
+  font-weight: 650;
+  margin: 4px 0;
+}
+.root small,
+.note {
+  font-size: 12px;
+  color: var(--muted);
+}
+.root small.crumb,
+.root a {
+  color: var(--green);
+  font-weight: 600;
+}
+.root small svg {
+  display: inline;
+  vertical-align: -2px;
+}
+.row,
+.strip,
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.row,
+.strip {
+  justify-content: space-between;
+}
+.tools {
+  font-size: 13px;
+}
+.root :is(button, select, input) {
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  font-size: 13px;
+  padding: 7px 12px;
+  min-height: 36px;
+  color: var(--ink);
+}
+.root input {
+  width: 140px;
+  max-width: 100%;
+}
+.root button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-weight: 550;
+}
+.root button:not(:disabled):hover,
+.root button:focus-visible {
+  border-color: var(--green);
+  color: var(--green);
+}
+.root button:disabled {
+  opacity: 0.45;
+}
+.three,
+.two {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 8px 0 16px;
+}
+.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.root section,
+.root .gauge,
+.root .two button {
+  display: block;
+  background: var(--paper);
+  padding: 18px 20px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 400;
+  min-width: 0;
+}
+.root .gauge {
+  text-align: center;
+}
+.root .two button {
+  text-align: left;
+}
+.gauge svg,
+.two .row {
+  color: var(--green);
+}
+.two b {
+  color: var(--ink);
+}
+.dial {
+  position: relative;
+  margin: 12px auto 8px;
+  max-width: 184px;
+}
+.dial svg {
+  width: 100%;
+}
+.dial strong {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  font-weight: 650;
+  font-size: clamp(23px, 3cqw, 32px);
+  letter-spacing: -0.04em;
+}
+.gauge > span:last-child {
+  display: block;
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.warn {
+  color: var(--warning);
+}
+.strip,
+.detail,
+.selected {
+  background: var(--soft);
+}
+.strip,
+.detail {
+  padding: 10px 15px;
+  border-radius: 9px;
+  margin: 8px 0;
+}
+.strip button,
+.root td button {
+  border: 0;
+  padding: 0;
+  color: var(--green);
+  background: none;
+  min-height: 28px;
+}
+.bars {
+  display: flex;
+  height: 108px;
+  background: repeating-linear-gradient(
+    to top,
+    var(--border) 0 1px,
+    transparent 1px 27px
+  );
+  margin: 12px 0 6px;
+}
+.root .bars button {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+}
+.bars i {
+  display: block;
+  width: 82%;
+  max-width: 34px;
+  background: var(--green);
+  opacity: 0.45;
+  border-radius: 3px 3px 0 0;
+}
+.bars button:last-child i {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--green) 0 3px,
+    transparent 3px 5px
+  );
+}
+.bars button[aria-pressed="true"] {
+  background: var(--soft);
+  box-shadow: inset 0 -2px var(--green);
+}
+.bars button[aria-pressed="true"] i {
+  opacity: 1;
+}
+.root progress {
+  display: block;
+  width: 100%;
+  height: 9px;
+  accent-color: var(--green);
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 10px 0;
+  color: var(--green);
+  background: var(--track);
+}
+.root progress::-webkit-progress-bar {
+  background: var(--track);
+}
+.root progress::-webkit-progress-value {
+  background: var(--green);
+}
+.item {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+}
+.root p {
+  margin: 12px 0;
+}
+.root section.history {
+  margin-top: 16px;
+}
+.history h2 {
+  margin: 0;
+}
+.history summary {
+  display: grid;
+  grid-template-columns: 1.2fr 1.4fr 1fr 0.7fr;
+  cursor: pointer;
+  gap: 10px;
+  align-items: center;
+}
+.history summary small:after {
+  content: "　›";
+  color: var(--green);
+}
+.history details[open] summary small:after {
+  content: "　⌄";
+}
+.scroll {
+  overflow: auto;
+  max-height: 340px;
+}
+.root table {
+  width: 100%;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.root th,
+.root td {
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+  padding: 7px 12px;
+}
+.root th {
+  position: sticky;
+  top: 0;
+  background: var(--soft);
+}
+.root :is(th, td):first-child {
+  text-align: left;
+}
+@container (max-width:760px) {
+  .three,
+  .two {
+    gap: 8px;
+  }
+  .root section,
+  .root .gauge,
+  .root .two button {
+    padding: 12px;
+  }
+  .history summary {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@container (max-width:620px) {
+  .three,
+  .two {
+    grid-template-columns: 1fr;
+  }
+  .root .gauge {
+    display: grid;
+    grid-template-columns: 106px 1fr;
+    text-align: left;
+    gap: 4px 16px;
+    justify-items: stretch;
+  }
+  .gauge .row {
+    grid-column: 2;
+  }
+  .dial {
+    grid-column: 1;
+    grid-row: 1/4;
+    text-align: center;
+    margin: auto;
+    width: 100%;
+  }
+  .dial strong {
+    font-size: 18px;
+  }
+  .gauge > span:last-child {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .tools {
+    gap: 6px;
+  }
+  .root h1 {
+    font-size: 24px;
+  }
+}
+@container (max-width: 345px) {
+  .root .gauge {
+    display: block;
+    text-align: center;
+  }
+  .root .gauge .row {
+    justify-content: center;
+  }
+  .dial {
+    margin: 8px auto;
+  }
+  .root section,
+  .root .two button,
+  .root .gauge {
+    padding: 8px;
+  }
+  .history summary {
+    grid-template-columns: 1fr;
+  }
+  .tools input,
+  .tools select {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+@media (max-width: 600px) {
+  .root {
+    padding: 0 0 20px;
+  }
+}
+.timeline {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.root .timeline button {
+  font-size: 12px;
+  background: var(--soft);
+  color: var(--green);
+  padding: 5px 8px;
+}
+.root .timeline button[data-error="true"] {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+.root .timeline button[aria-pressed="true"] {
+  box-shadow: inset 0 -3px currentColor;
+}
+.root .two button:last-child:nth-child(odd) {
+  grid-column: 1/-1;
+}

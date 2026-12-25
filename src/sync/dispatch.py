@@ -1,0 +1,594 @@
+"""APScheduler clock + durable openGauss outbox. One coordinator per tenant."""
+
+import logging
+import os
+import signal
+from collections import Counter
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from threading import Event, Lock
+from time import monotonic, sleep, time
+from types import SimpleNamespace
+
+from apscheduler.events import EVENT_JOB_ERROR
+from apscheduler.schedulers.background import BackgroundScheduler
+
+from src.common.config import ACCOUNTS, configure, encode, number
+from src.common.telemetry import tracer
+from src.storage.database import connect, transaction
+from src.sync import backlog, policy, policy_store, spark
+from src.sync.worker import DeferredCall, Site
+from src.tasks.pools import Resources
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Work:
+    owner: str
+    uid: str
+    data: str
+    rank: int
+    batch: str | None
+    first: float
+    due: float | None
+    attempts: int
+    kind: str
+    lane: str
+    run: int = 0
+    calls: int = 0
+
+    @property
+    def init(self):
+        return self.rank >= 5
+
+
+class Meter:
+    """Run independent summaries serially inside each subject slot. No hidden queue."""
+
+    def __init__(self, dispatcher, work):
+        self.d = dispatcher
+        self.w = work
+
+    def submit(self, priority, fn, *args):
+        result = Future()
+        try:
+            self.d.reserve(self.w)
+            result.set_result(fn(*args))
+        except Exception as exc:  # noqa: BLE001 - transfer the callable failure to its Future
+            result.set_exception(exc)
+        return result
+
+
+def limits(p, now):
+    dt = datetime.fromtimestamp(now, UTC)
+    daily, urgent = p.window(False, dt)
+    init, _ = p.window(True, dt)
+    return daily, init, urgent
+
+
+def admission(cur, tenant):
+    cur.execute("SELECT pg_advisory_xact_lock(2015,hashtext(%s))", (tenant,))
+
+
+def recover(cur, tenant, now=None):
+    # A completed or replaced execution cannot acknowledge a newer claim.
+    admission(cur, tenant)
+    cutoff = now if now is not None else 1e30
+    cur.execute(
+        """UPDATE profile_execution SET state='interrupted',finished=%s
+      WHERE tenant=%s AND state='running' AND NOT EXISTS
+      (SELECT 1 FROM profile_lease l WHERE l.execution_id=profile_execution.id AND l.expires>%s)""",
+        (time(), tenant, cutoff),
+    )
+    cur.execute(
+        "DELETE FROM profile_lease WHERE tenant=%s AND expires<=%s", (tenant, cutoff)
+    )
+    cur.execute(
+        """UPDATE profile_queue SET state='queued' WHERE tenant=%s AND state='running'
+        AND NOT EXISTS (SELECT 1 FROM profile_lease l WHERE l.owner_id=profile_queue.owner_id)""",
+        (tenant,),
+    )
+
+
+def choose_lane(available, weights, credit):
+    if "safety" in available:
+        return "safety"
+    for lane in policy.LANES:
+        if lane not in available:
+            credit[lane] = 0
+        else:
+            credit[lane] += weights[lane]
+    lane = max(available, key=lambda n: credit[n])
+    credit[lane] -= sum(weights[k] for k in available)
+    return lane
+
+
+class Dispatcher:
+    def __init__(self, tenant, p, resources):
+        self.tenant, self.p, self.resources = tenant, p, resources
+        self.credit = Counter()
+        self.guard = Lock()
+        self.ttl = max(30, number("MEM0_LEASE_SECONDS", 120))
+        self.active = {}
+        self.revision = 0
+        self.next_reload = self.next_scan = 0
+        self.pool = ThreadPoolExecutor(64, thread_name_prefix="profile")
+        self.stop = Event()
+        self.burst_until = 0
+
+    def reserve(self, w):
+        with self.guard, transaction() as c:
+            now = time()
+            p = self.p
+            daily, init, _ = limits(p, now)
+            if self.stop.is_set() or (w.rank >= 0 and not (init if w.init else daily)):
+                raise DeferredCall()
+            admission(c, self.tenant)
+            c.execute(
+                "SELECT 1 FROM profile_lease WHERE execution_id=%s AND expires>%s",
+                (w.run, now),
+            )
+            if not c.fetchone():
+                raise DeferredCall()
+            if p.model.hourly_limit:
+                c.execute(
+                    "SELECT count(*) FROM profile_call WHERE tenant=%s AND started>%s",
+                    (self.tenant, now - 3600),
+                )
+                if c.fetchone()[0] >= p.model.hourly_limit:
+                    raise DeferredCall()
+            c.execute(
+                "INSERT INTO profile_call VALUES(%s,%s,%s)", (self.tenant, w.run, now)
+            )
+            c.execute(
+                "UPDATE profile_execution SET calls=calls+1 WHERE id=%s AND state='running'",
+                (w.run,),
+            )
+            if not c.rowcount:
+                raise DeferredCall()
+        w.calls += 1
+
+    def execute(self, w):
+        with tracer().start_as_current_span(
+            "profile.execute", record_exception=False, set_status_on_exception=False
+        ) as span:
+            span.set_attribute("persona.execution_id", w.run)
+            return self._execute(w)
+
+    def _execute(self, w):
+        user = next((k for k, v in ACCOUNTS.items() if v == w.uid), w.uid)
+        if w.data == "extended" and spark.enabled(self.tenant):
+            spark.stage(self.tenant, w.uid, initial=w.batch is not None or w.rank == 0)
+        site = Site(user, w.data)
+        with closing(site.db), closing(site.engine):
+            resources = SimpleNamespace(
+                llm=Meter(self, w),
+                lease_id=w.run,
+                limits=self.resources.limits,
+                batches=self.resources.batches,
+            )
+            return site.sync(
+                automatic=True, resources=resources, priority=0 if w.rank < 0 else 1
+            )
+
+    def finish(self, w, result, now):
+        state = result["state"]
+        delays = self.p.scheduler.retry_minutes
+        failures = w.attempts
+        retry = now + 3
+        if state in ("error", "retry_wait", "failed"):
+            failures += 1
+            if failures > len(delays) or state == "failed":
+                state = "failed"
+            else:
+                state = "retry_wait"
+                retry = max(
+                    now + delays[failures - 1] * 60, result.get("next_retry") or 0
+                )
+        elif state == "deferred":
+            retry = now + 60
+        with transaction() as c:
+            admission(c, self.tenant)
+            c.execute(
+                "DELETE FROM profile_lease WHERE execution_id=%s AND tenant=%s AND expires>%s",
+                (w.run, self.tenant, now),
+            )
+            if not c.rowcount:
+                return
+            c.execute(
+                """UPDATE profile_execution SET finished=%s,state=%s,version=%s,error=%s,details=%s WHERE id=%s""",
+                (
+                    now,
+                    state,
+                    result.get("version"),
+                    result.get("error"),
+                    encode(
+                        {
+                            k: result[k]
+                            for k in ("changes", "memories", "fields")
+                            if k in result
+                        }
+                    ),
+                    w.run,
+                ),
+            )
+            if state == "succeeded":
+                c.execute(
+                    "DELETE FROM profile_queue WHERE owner_id=%s AND state='running'",
+                    (w.owner,),
+                )
+            else:
+                c.execute(
+                    "UPDATE profile_queue SET state=%s,retry_at=%s,failures=%s WHERE owner_id=%s AND state='running'",
+                    (
+                        "failed" if state == "failed" else "queued",
+                        retry,
+                        failures,
+                        w.owner,
+                    ),
+                )
+
+    def collect(self):
+        for key, (w, f) in list(self.active.items()):
+            if not f.done():
+                continue
+            try:
+                result = f.result()
+            except DeferredCall:
+                result = {"state": "deferred"}
+            except Exception as exc:  # noqa: BLE001 - persist an isolated job failure
+                result = {"state": "error", "error": type(exc).__name__}
+            self.finish(w, result, time())
+            # Admission charges one unit, settle extra calls on completion.
+            if w.lane in policy.LANES and w.calls > 1:
+                self.credit[w.lane] -= 100 * (w.calls - 1)
+            del self.active[key]
+
+    def candidates(self, c, now):
+        daily, init, urgent = limits(self.p, now)
+        soon = self.p.scheduler.compensation_at_percent / 100
+        conditions = {
+            "safety": "level_no<0",
+            "realtime": "level_no BETWEEN 0 AND 2",
+            "normal": "level_no IN (3,4) AND %s < first_seen+(due-first_seen)*%s",
+            "compensation": "level_no IN (3,4) AND %s >= first_seen+(due-first_seen)*%s",
+            "initialization": "level_no>=5",
+        }
+        rows = {}
+        for lane, condition in conditions.items():
+            if lane == "initialization" and not init:
+                continue
+            if lane not in ("initialization", "safety") and not daily:
+                continue
+            if lane == "normal" and urgent:
+                continue
+            args = (now, soon) if lane in ("normal", "compensation") else ()
+            c.execute(
+                f"""SELECT owner_id,uid,dataset,level_no,batch,first_seen,due,failures,source_kind
+                FROM profile_queue WHERE tenant=%s AND state='queued' AND ready<=%s AND retry_at<=%s AND {condition}
+                ORDER BY due NULLS LAST,group_no,activity DESC,first_seen,owner_id LIMIT 64""",
+                (self.tenant, now, now, *args),
+            )
+            rows[lane] = [Work(*r, lane) for r in c]
+        return rows
+
+    def claim(self, c, now):
+        p = self.p
+        daily, init, _ = limits(p, now)
+        admission(c, self.tenant)
+        c.execute(
+            """SELECT e.level_no FROM profile_execution e JOIN profile_lease l
+            ON l.execution_id=e.id WHERE l.tenant=%s""",
+            (self.tenant,),
+        )
+        used = Counter(row[0] >= 5 for row in c)
+        rows = self.candidates(c, now)
+        weights = p.scheduler.share_percent[
+            "bootstrap" if init and rows.get("initialization") else "daily"
+        ]
+        if (
+            daily
+            and (
+                self.burst_until > now
+                or any(
+                    w.rank == 0
+                    and now - w.first >= p.model.p0_wait_trigger_minutes * 60
+                    for w in rows.get("realtime", ())
+                )
+            )
+            and rows.get("realtime")
+        ):
+            daily = max(daily, p.model.peak_emergency_cap)
+        claimed = []
+        for _ in range(
+            min(
+                (self.resources.limits.subjects if self.resources else 64)
+                - len(self.active),
+                p.model.max_concurrency - sum(used.values()),
+            )
+        ):
+            allowed = [
+                k
+                for k, v in rows.items()
+                if v
+                and (
+                    k == "safety"
+                    or (
+                        used[True] < init
+                        if k == "initialization"
+                        else used[False] < daily
+                    )
+                )
+            ]
+            if not allowed:
+                break
+            lane = choose_lane(allowed, weights, self.credit)
+            w = rows[lane].pop(0)
+            if w.owner in self.active:
+                continue
+            c.execute(
+                "UPDATE profile_queue SET state='running' WHERE owner_id=%s AND state='queued'",
+                (w.owner,),
+            )
+            if not c.rowcount:
+                continue
+            mode = (p.initialization if w.init else p.daily).mode
+            c.execute(
+                """INSERT INTO profile_execution(tenant,owner_id,uid,dataset,batch,lane,level_no,source_kind,mode,state,first_seen,due,started,attempt)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'running',%s,%s,%s,%s) RETURNING id""",
+                (
+                    self.tenant,
+                    w.owner,
+                    w.uid,
+                    w.data,
+                    w.batch,
+                    lane,
+                    w.rank,
+                    w.kind,
+                    mode,
+                    w.first,
+                    w.due,
+                    now,
+                    w.attempts + 1,
+                ),
+            )
+            w.run = c.fetchone()[0]
+            c.execute(
+                "INSERT INTO profile_lease VALUES(%s,%s,%s,%s)",
+                (w.run, self.tenant, w.owner, now + self.ttl),
+            )
+            used[w.init] += 1
+            claimed.append(w)
+        return claimed
+
+    def renew(self):
+        ids = [w.run for w, _ in list(self.active.values())]
+        if ids:
+            with transaction() as c:
+                now = time()
+                c.execute(
+                    "UPDATE profile_lease SET expires=%s WHERE tenant=%s AND execution_id IN %s AND expires>%s",
+                    (now + self.ttl, self.tenant, tuple(ids), now),
+                )
+
+    def tick(self):
+        if self.stop.is_set():
+            return
+        self.collect()
+        if monotonic() >= self.next_reload:
+            try:
+                version, candidate = policy_store.read(self.tenant)
+                if candidate.timezone != self.p.timezone:
+                    raise ValueError("时区变化需要重启调度器")
+                self.p = candidate
+                self.revision = version
+                policy_store.report(self.tenant, version, candidate)
+            except Exception:
+                log.exception("Invalid schedule, keeping previous policy")
+                try:
+                    policy_store.report(
+                        self.tenant,
+                        self.revision,
+                        self.p,
+                        "策略加载失败，继续使用上次配置",
+                    )
+                except Exception:
+                    log.exception("Cannot report policy status")
+            self.next_reload = monotonic() + self.p.scheduler.reload_seconds
+            self.next_scan = min(
+                self.next_scan, monotonic() + self.p.daily.scan_minutes * 60
+            )
+        with transaction() as c:
+            recover(c, self.tenant, time())
+            backlog.safety(c, self.tenant, self.p, time())
+            backlog.signals(c, self.tenant, self.p, time())
+            work = (
+                self.claim(c, time())
+                if len(self.active) < self.p.model.max_concurrency
+                else []
+            )
+        for w in work:
+            self.active[w.owner] = (w, self.pool.submit(self.execute, w))
+
+    def maintenance(self):
+        if monotonic() < self.next_scan:
+            return
+        with transaction() as c:
+            started = time()
+            backlog.scan(c, self.tenant, self.p, started)
+            c.execute(
+                """INSERT INTO profile_execution(tenant,source_kind,state,started,finished)
+              VALUES(%s,'scan','succeeded',%s,%s)""",
+                (self.tenant, started, time()),
+            )
+            c.execute(
+                "DELETE FROM profile_call WHERE tenant=%s AND started<%s",
+                (self.tenant, time() - 7200),
+            )
+        self.next_scan = monotonic() + self.p.daily.scan_minutes * 60
+
+    def report(self, kind):
+        with transaction() as c:
+            now = time()
+            if kind == "checkpoint":
+                backlog.reconcile(c, self.tenant, self.p, now)
+            c.execute(
+                """SELECT count(*),sum(CASE WHEN due<%s THEN 1 ELSE 0 END),min(first_seen)
+              FROM profile_queue WHERE tenant=%s""",
+                (now, self.tenant),
+            )
+            total, late, oldest = c.fetchone()
+            summary = {"pending": total, "overdue": late or 0, "oldest": oldest}
+            c.execute(
+                "SELECT count(*) FROM profile_queue WHERE tenant=%s AND level_no=0 AND due<=%s AND state='queued'",
+                (self.tenant, now + 900),
+            )
+            urgent = c.fetchone()[0]
+            c.execute(
+                "SELECT avg(finished-started) FROM profile_execution WHERE tenant=%s AND state='succeeded' AND level_no=0 AND finished>%s",
+                (self.tenant, now - 86400),
+            )
+            elapsed = c.fetchone()[0]
+            summary["p0_due_15m"] = urgent
+            if urgent and elapsed:
+                # Measured subject service time and open slots. This is an optimistic upper estimate.
+                slots = sum(limits(self.p, now + i * 60)[0] for i in range(15))
+                capacity = int(60 * slots / max(0.01, elapsed))
+                summary["p0_estimated_capacity"] = capacity
+                if urgent > capacity:
+                    self.burst_until = now + 60
+                    log.warning(
+                        "P0 capacity risk: %s waiting, estimated %s slots",
+                        urgent,
+                        capacity,
+                    )
+            for m in self.p.scheduler.forecast_minutes:
+                c.execute(
+                    "SELECT count(*) FROM profile_queue WHERE tenant=%s AND due<=%s",
+                    (self.tenant, now + m * 60),
+                )
+                summary[f"due_{m}m"] = c.fetchone()[0]
+            c.execute(
+                "SELECT count(*) FROM profile_call WHERE tenant=%s AND started>%s",
+                (self.tenant, now - 3600),
+            )
+            summary["calls_last_hour"] = c.fetchone()[0]
+            c.execute(
+                """INSERT INTO profile_execution(tenant,source_kind,state,started,finished,details)
+            VALUES(%s,%s,'succeeded',%s,%s,%s)""",
+                (self.tenant, kind, now, time(), encode(summary)),
+            )
+            if late:
+                log.warning("Overdue profile updates %s", summary)
+
+
+def serve(role="all"):
+    configure()
+    if os.getenv("MEM0_SERVER_URL") and not os.getenv("MEM0_SERVER_KEY"):
+        raise ValueError("远程接口需要 MEM0_SERVER_KEY")
+    tenant = os.getenv("MEM0_TENANT", "demo")
+    with closing(connect()) as db, Resources() as resources:
+        db.autocommit = True
+        if role != "worker":
+            with db.cursor() as c:
+                while True:
+                    c.execute(
+                        "SELECT pg_try_advisory_lock(2014,hashtext(%s))", (tenant,)
+                    )
+                    if c.fetchone()[0]:
+                        break
+                    if marker := os.getenv("PERSONA_CHILD_READY"):
+                        from pathlib import Path
+
+                        Path(marker).touch()
+                    if role == "all":
+                        raise SystemExit("该租户已有调度器")
+                    sleep(3)
+        with transaction() as c:
+            if role == "all":
+                backlog.install(c)
+            if role != "worker":
+                backlog.enqueue_config_changes(c, tenant)
+            version, p = policy_store.read(tenant)
+            recover(c, tenant, time())
+        d = Dispatcher(tenant, p, resources)
+        d.revision = version
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, lambda *_: d.stop.set())
+        sched = BackgroundScheduler(
+            timezone=p.timezone,
+            job_defaults={
+                "coalesce": True,
+                "max_instances": 1,
+                "misfire_grace_time": 60,
+            },
+        )
+        if role != "worker":
+            d.maintenance()
+            d.report("checkpoint")
+        print(
+            encode({"state": "started", "scheduler": "apscheduler", "tenant": tenant}),
+            flush=True,
+        )
+
+        def failed(event):
+            with transaction() as c:
+                c.execute(
+                    """INSERT INTO profile_execution(tenant,source_kind,state,started,finished,error)
+                  VALUES(%s,%s,'failed',%s,%s,%s)""",
+                    (
+                        tenant,
+                        event.job_id,
+                        event.scheduled_run_time.timestamp(),
+                        time(),
+                        type(event.exception).__name__,
+                    ),
+                )
+
+        sched.add_listener(failed, EVENT_JOB_ERROR)
+        if role != "scheduler":
+            sched.add_job(d.tick, "interval", seconds=1, id="dispatch")
+        if role != "worker":
+            sched.add_job(d.maintenance, "interval", seconds=10, id="scan")
+            sched.add_job(
+                d.report, "interval", minutes=1, args=["forecast"], id="forecast"
+            )
+            sched.add_job(
+                d.report,
+                "cron",
+                hour="0,5,7",
+                minute=0,
+                args=["checkpoint"],
+                id="checkpoint",
+            )
+        sched.start()
+        if marker := os.getenv("PERSONA_CHILD_READY"):
+            from pathlib import Path
+
+            Path(marker).touch()
+        try:
+            while not d.stop.wait(3):
+                d.renew()
+                with db.cursor() as c:
+                    c.execute("SELECT 1")
+        finally:
+            d.stop.set()
+            sched.shutdown(wait=True)
+            while any(not f.done() for _, f in d.active.values()):
+                d.renew()
+                sleep(1)
+            d.pool.shutdown(wait=True)
+            d.collect()
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    logging.getLogger("apscheduler.executors").setLevel(logging.WARNING)
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--role", choices=("all", "scheduler", "worker"), default="all")
+    serve(parser.parse_args().role)

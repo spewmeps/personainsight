@@ -1,0 +1,68 @@
+"""Exercise startup configuration in clean processes without using real credentials."""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+ROOT = Path(__file__).resolve().parent
+
+
+class ResourcesTest(TestCase):
+    def launch(self, dotenv, service="stack", **env):
+        with TemporaryDirectory() as tmp:
+            common = Path(tmp) / "src/common"
+            common.mkdir(parents=True)
+            for module in ("config", "resources", "launch"):
+                shutil.copy(ROOT / f"src/common/{module}.py", common)
+            (Path(tmp) / ".env").write_text(dotenv)
+            return subprocess.run(
+                [sys.executable, "-m", "src.common.launch", service],
+                env={"PATH": os.environ["PATH"], **env},
+                cwd=tmp,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+    def test_file_and_process_precedence(self):
+        result = self.launch(
+            "MEM0_API_PORT=31000\nMEM0_DASHBOARD_PORT=31001\nMEM0_AUTO_API=0\n"
+            "MEM0_AUTO_WORKER=0\nMEM0_DB_DSN='host=db password=hidden'\n",
+            MEM0_API_PORT="31002",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("API_INTERNAL_URL=http://127.0.0.1:31002", result.stdout)
+        self.assertIn("DASHBOARD_LOCAL_URL=http://127.0.0.1:31001", result.stdout)
+        self.assertIn("START_DB=0", result.stdout)
+        self.assertIn("START_WORKER=0", result.stdout)
+        self.assertNotIn("hidden", result.stdout + result.stderr)
+
+    def test_local_db_only(self):
+        result = self.launch(
+            "MEM0_AUTO_API=0\nMEM0_AUTO_WORKER=0\nMEM0_AUTO_DASHBOARD=0"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("START_DB=1", result.stdout)
+
+    def test_remote_dashboard(self):
+        result = self.launch("MEM0_SERVER_URL=https://api.example.org/\n", "dashboard")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("API_INTERNAL_URL=https://api.example.org\n", result.stdout)
+
+    def test_invalid_settings_fail_before_start(self):
+        for value in (
+            "MEM0_API_PORT=65536",
+            "MEM0_API_PORT=25433",
+            "MEM0_AUTO_DB=maybe",
+            "MEM0_SERVER_URL=https://api.example.org",
+            "MEM0_DASHBOARD_PORT=28888",
+        ):
+            with self.subTest(value=value):
+                result = self.launch(value)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("缺少配置 LLM", result.stderr)
+                self.assertFalse(result.stdout)

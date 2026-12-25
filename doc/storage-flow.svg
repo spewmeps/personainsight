@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1110" viewBox="0 0 1000 1110" role="img" aria-labelledby="title"><title id="title">站点数据从导入到记忆发布</title>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#53718a"/></marker></defs>
+<rect width="1000" height="1110" fill="#f6f9fc"/><g font-family="Microsoft YaHei, WenQuanYi Zen Hei, sans-serif">
+<text x="40" y="46" text-anchor="start" fill="#122f48" font-size="31" font-weight="700">站点数据如何成为可检索的记忆</text>
+<text x="959" y="44" text-anchor="end" fill="#006e65" font-size="16" font-weight="700">MEM0   /   OPENGAUSS</text>
+<rect x="40" y="76" width="445" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="262.5" y="108" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">站点行为 · events / changes</text>
+<text x="262.5" y="136" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">浏览、收藏、评论等，每批 1–100 条</text>
+<rect x="515" y="76" width="445" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="737.5" y="108" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">用户消息 · message</text>
+<text x="737.5" y="136" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">仅导入本人明确授权的消息</text>
+<path d="M262 156V175H500V193" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<path d="M738 156V175H500V193" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="195" width="920" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="500.0" y="227" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">01   校验输入并去重</text>
+<text x="500.0" y="255" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">核对权限与来源编号。changes 要求版本连续，同版本同内容重放跳过，冲突整批回滚。</text>
+<path d="M500 275V311" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="313" width="920" height="80" rx="12" fill="#e3f5f0" stroke="#84c8b8" stroke-width="1.5"/>
+<text x="500.0" y="345" text-anchor="middle" fill="#006e65" font-size="21" font-weight="700">02   openGauss 保存来源  ·  导入完成</text>
+<text x="500.0" y="373" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">同一事务提交原文、来源版本、变更日志和待处理标记。</text>
+<path d="M500 393V445" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<text x="518" y="425" text-anchor="start" fill="#225f95" font-size="17" font-weight="600">手动 sync 或常驻 Worker 轮询</text>
+<rect x="40" y="447" width="920" height="169" rx="12" fill="#e9f2ff" stroke="#a3c3e3" stroke-width="1.5"/>
+<text x="500" y="479" text-anchor="middle" fill="#225f95" font-size="21" font-weight="700">03   统一 Worker 获取主体会话锁，核对来源版本和变更水位</text>
+<rect x="56" y="498" width="214" height="75" rx="12" fill="white" stroke="#c5d9ed" stroke-width="1.5"/>
+<text x="163" y="528" text-anchor="middle" fill="#122f48" font-size="18" font-weight="700">事实 Fact</text>
+<text x="163" y="555" text-anchor="middle" fill="#455f74" font-size="16" font-weight="400">单条来源与状态</text>
+<rect x="280" y="498" width="214" height="75" rx="12" fill="white" stroke="#c5d9ed" stroke-width="1.5"/>
+<text x="387" y="528" text-anchor="middle" fill="#122f48" font-size="18" font-weight="700">记忆 Memory</text>
+<text x="387" y="555" text-anchor="middle" fill="#455f74" font-size="16" font-weight="400">明确关注的主题</text>
+<rect x="504" y="498" width="214" height="75" rx="12" fill="white" stroke="#c5d9ed" stroke-width="1.5"/>
+<text x="611" y="528" text-anchor="middle" fill="#122f48" font-size="18" font-weight="700">观察 Observation</text>
+<text x="611" y="555" text-anchor="middle" fill="#455f74" font-size="16" font-weight="400">规则或模型归纳</text>
+<rect x="728" y="498" width="214" height="75" rx="12" fill="white" stroke="#c5d9ed" stroke-width="1.5"/>
+<text x="835" y="528" text-anchor="middle" fill="#122f48" font-size="18" font-weight="700">画像 Profile</text>
+<text x="835" y="555" text-anchor="middle" fill="#455f74" font-size="16" font-weight="400">按用途汇总证据</text>
+<text x="500" y="600" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">按证据关联清理撤回内容，补偿未完成的删除，复用未变化的摘要。</text>
+<path d="M500 616V649" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="651" width="920" height="80" rx="12" fill="#e9f2ff" stroke="#a3c3e3" stroke-width="1.5"/>
+<text x="500.0" y="683" text-anchor="middle" fill="#225f95" font-size="21" font-weight="700">04   Mem0 对比新旧记录，按差异写入</text>
+<text x="500.0" y="711" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">新增事实批量嵌入，派生结论用 infer=False 写入。复用未变记录，更新或删除过时条目。</text>
+<path d="M500 731V751H262V770" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<path d="M500 751H738V770" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="772" width="445" height="80" rx="12" fill="#e3f5f0" stroke="#84c8b8" stroke-width="1.5"/>
+<text x="262.5" y="804" text-anchor="middle" fill="#006e65" font-size="21" font-weight="700">openGauss · 检索数据</text>
+<text x="262.5" y="832" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">正文、元数据、1024 维向量、BM25 索引</text>
+<rect x="515" y="772" width="445" height="80" rx="12" fill="#e3f5f0" stroke="#84c8b8" stroke-width="1.5"/>
+<text x="737.5" y="804" text-anchor="middle" fill="#006e65" font-size="21" font-weight="700">openGauss · 变更历史</text>
+<text x="737.5" y="832" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">按记忆 ID 记录变更，删除时清理相应历史</text>
+<path d="M262 852V875H340V893" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="40" y="895" width="600" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
+<text x="340.0" y="927" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">05   远端对账并复核来源版本</text>
+<text x="340.0" y="955" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">核对 ID、正文及元数据，确认加工期间来源未变。</text>
+<path d="M640 935H680" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="682" y="895" width="278" height="80" rx="12" fill="#fff4df" stroke="#e4c282" stroke-width="1.5"/>
+<text x="821.0" y="927" text-anchor="middle" fill="#935110" font-size="21" font-weight="700">失败或版本变化</text>
+<text x="821.0" y="955" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">暂不发布，等待恢复或重算</text>
+<path d="M340 975V1009" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<text x="355" y="998" text-anchor="start" fill="#006e65" font-size="16" font-weight="700">通过</text>
+<rect x="40" y="1011" width="600" height="80" rx="12" fill="#e3f5f0" stroke="#84c8b8" stroke-width="1.5"/>
+<text x="340.0" y="1043" text-anchor="middle" fill="#006e65" font-size="21" font-weight="700">openGauss 提交发布清单</text>
+<text x="340.0" y="1071" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">登记引用与审计，确认已同步版本，清除待处理标记。</text>
+<path d="M640 1051H680" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
+<rect x="682" y="1011" width="278" height="80" rx="12" fill="#e9f2ff" stroke="#a3c3e3" stroke-width="1.5"/>
+<text x="821.0" y="1043" text-anchor="middle" fill="#225f95" font-size="21" font-weight="700">Agent 可查询</text>
+<text x="821.0" y="1071" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">MCP 读取时再次校验版本</text>
+</g></svg>

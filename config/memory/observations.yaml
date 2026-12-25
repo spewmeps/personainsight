@@ -1,0 +1,167 @@
+groups:
+  reading:
+    name: 阅读兴趣
+    rule: 按技术主题合并多篇阅读、搜索或收藏。以近30天为主，近14天的问题优先；变化需比较两个时期。明确关注可单独保留。不要列文章标题。
+  dialogue:
+    name: 阅读与交互偏好
+    rule: 只归纳反复出现的阅读习惯、内容和交互偏好。明确表达的长期偏好可单独保留原话和例外。忽略一次性请求和任务状态。
+  expertise:
+    name: 专业能力
+    rule: 依据技能评审、实操与验证结果描述经验或能力发展。岗位只作背景，不凭浏览推断技能。
+  work:
+    name: 工作与任务
+    rule: 只记录明确的职责、进行中的任务、未决事项和反复遇到的难点。保留状态变化，已完成的任务不能写为在做。单次问题不代表承担项目。必须跳过推荐偏好、交互要求和内容喜好。
+  collaboration:
+    name: 协作关系
+    rule: 区分本人发言和他人评论。以实际协作和明确分工为证，成员不等于负责人，共现不代表协作。
+  contribution:
+    name: 技术贡献
+    rule: 区分提报、入围、获奖和验收。只归纳本人有证据的具体贡献，不把目标值当成结果或将团队成绩归个人。
+observations:
+- code: technical_interest
+  name: 技术兴趣
+  group: reading
+  enabled: true
+  calculator: technical_interest
+  sources:
+  - browse
+  - favorite
+  - follow_academic
+  - follow_tech
+  - relation
+  version: 1
+  parameters:
+    window_days: 30
+    min_browse_days: 2
+    top_k: 6
+- code: focus
+  name: 技术关注点
+  group: reading
+  enabled: true
+  calculator: focus
+  sources:
+  - search
+  version: 1
+  parameters:
+    min_events: 2
+- code: evolution
+  name: 兴趣演变
+  group: reading
+  enabled: true
+  calculator: evolution
+  sources:
+  - browse
+  version: 1
+- code: reading_behavior
+  name: 阅读行为
+  group: dialogue
+  enabled: true
+  calculator: reading_behavior
+  sources:
+  - browse
+  version: 1
+  parameters:
+    min_articles: 2
+    min_active_days: 2
+- code: content_preference
+  name: 内容偏好
+  group: dialogue
+  enabled: true
+  calculator: content_preference
+  sources:
+  - browse
+  version: 1
+  parameters:
+    min_articles: 3
+    min_active_days: 2
+- code: interaction_preference
+  name: 交互偏好
+  group: dialogue
+  enabled: true
+  calculator: interaction_preference
+  sources:
+  - question
+  - share
+  version: 1
+  parameters:
+    prompt: 只提炼明确表达的长期交互偏好，或至少两次相互独立的同类交互习惯。保留例外和否定。忽略临时请求、技术问题和工作任务。
+    max_chars: 150
+- code: ability
+  name: 专业能力
+  group: expertise
+  enabled: true
+  calculator: ability
+  sources:
+  - skill
+  version: 1
+- code: experience
+  name: 技术经验
+  group: expertise
+  enabled: true
+  calculator: experience
+  sources:
+  - skill
+  version: 1
+- code: growth
+  name: 能力发展
+  group: expertise
+  enabled: true
+  calculator: growth
+  sources:
+  - skill
+  version: 1
+- code: responsibility
+  name: 技术职责
+  group: work
+  enabled: true
+  calculator: responsibility
+  sources:
+  - owner
+  version: 1
+- code: task
+  name: 当前任务
+  group: work
+  enabled: true
+  calculator: task
+  sources:
+  - challenge
+  - question
+  version: 1
+  parameters:
+    prompt: 仅保留本人明确陈述的当前工作或尚未决定的任务。忽略单次咨询、偏好和临时要求。保留尚未决定的状态，后续已完成的任务删除。
+    max_chars: 160
+- code: difficulty
+  name: 技术难点
+  group: work
+  enabled: true
+  calculator: difficulty
+  sources:
+  - challenge
+  - expert
+  version: 1
+- code: cooperation
+  name: 技术协作关系
+  group: collaboration
+  enabled: true
+  calculator: cooperation
+  sources:
+  - expert
+  version: 1
+- code: team_role
+  name: 团队参与角色
+  group: collaboration
+  enabled: true
+  calculator: team_role
+  sources:
+  - team
+  - root
+  version: 1
+- code: achievement
+  name: 技术成果与贡献
+  group: contribution
+  enabled: true
+  calculator: achievement
+  sources:
+  - award
+  - innovation
+  version: 1

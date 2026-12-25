@@ -1,0 +1,138 @@
+.page section {
+  margin: 16px 0;
+}
+.page section h2 {
+  margin: 0 0 10px;
+}
+.page button[aria-pressed="true"] {
+  border-color: var(--green);
+  color: var(--green);
+  background: var(--soft);
+  box-shadow: inset 0 -2px var(--green);
+}
+.page button.primary,
+.page button.primary:not(:disabled):hover {
+  background: var(--green);
+  color: var(--paper);
+  border-color: var(--green);
+}
+.page label {
+  color: var(--muted);
+  font-size: 13px;
+}
+.page input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+  accent-color: var(--green);
+}
+.stats,
+.fields,
+.options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 14px;
+  margin: 14px 0;
+}
+.stats div {
+  border-left: 3px solid var(--border);
+  padding-left: 14px;
+}
+.stats b {
+  display: block;
+  font-size: 18px;
+  font-weight: 600;
+}
+.page .options button {
+  display: block;
+  text-align: left;
+  padding: 12px;
+  line-height: 1.7;
+}
+.options small {
+  display: block;
+  font-weight: 400;
+}
+.lane {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 12px 0;
+}
+.track {
+  display: flex;
+  overflow: hidden;
+  border-radius: 7px;
+}
+.page .track button {
+  border: 0;
+  border-right: 1px solid var(--paper);
+  border-radius: 0;
+  min-width: 0;
+  padding: 0;
+  height: 46px;
+  overflow: hidden;
+}
+.page .track button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.page .fields input:not([type="checkbox"]),
+.page .slot input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+}
+.fields {
+  align-items: center;
+}
+.slot {
+  display: grid;
+  grid-template-columns: auto minmax(245px, 1.5fr) repeat(
+      3,
+      minmax(74px, 1fr)
+    ) auto;
+  align-items: end;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding: 12px 0;
+}
+.days {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.page .days button {
+  padding: 5px 8px;
+  min-width: 30px;
+}
+.footer {
+  border-top: 1px solid var(--border);
+  padding: 14px 0;
+}
+@container (max-width:820px) {
+  .slot {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .days {
+    grid-column: span 2;
+  }
+  .lane {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+@container (max-width:450px) {
+  .slot {
+    grid-template-columns: 1fr 1fr;
+  }
+  .page .track button {
+    font-size: 11px;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats b {
+    font-size: 14px;
+  }
+}

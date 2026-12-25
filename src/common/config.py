@@ -1,0 +1,85 @@
+"""Shared settings and serialization for the demo."""
+
+import json
+import math
+import os
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from dotenv import dotenv_values, load_dotenv
+
+ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / ".env", override=False)
+TZ = ZoneInfo("Asia/Shanghai")
+DEFAULT_USER = "zhang"
+ACCOUNTS = {"zhang": "100001", "yi": "100002"}
+
+
+def number(key, default, maximum=65535):
+    value = os.getenv(key, str(default))
+    if not value.isdecimal() or not 1 <= int(value) <= maximum:
+        raise ValueError(f"{key} 必须为 1–{maximum} 的整数")
+    return int(value)
+
+
+def seconds(key, default):
+    value = float(os.getenv(key, str(default)))
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{key} 必须为正数")
+    return value
+
+
+def timestamp(value):
+    dt = datetime.fromisoformat(value)
+    if not dt.tzinfo:
+        raise ValueError("时间必须包含时区")
+    return dt.astimezone(TZ)
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def digest(value):
+    return sha256(encode(value).encode()).hexdigest()
+
+
+def configure():
+    extra = os.getenv("MEM0_ENV_FILE")
+    if extra:
+        path = ROOT / extra
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        for k, v in dotenv_values(path).items():
+            if (
+                (
+                    k.startswith(("LLM_", "EMBEDDING_", "TAVILY_"))
+                    or k == "VECTOR_DIMENSION"
+                )
+                and v
+                and not os.getenv(k)
+            ):
+                os.environ[k] = v
+    if not os.getenv("TAVILY_API_KEY") and os.getenv("TAVILY_ENV_FILE"):
+        key = dotenv_values(ROOT / os.environ["TAVILY_ENV_FILE"]).get("TAVILY_API_KEY")
+        if key:
+            os.environ["TAVILY_API_KEY"] = key
+    number("VECTOR_DIMENSION", 1024)
+    for key, default in (
+        ("LLM_TIMEOUT", 180),
+        ("TAVILY_TIMEOUT", 25),
+        ("MEM0_API_TIMEOUT", 180),
+    ):
+        seconds(key, default)
+    os.environ["MEM0_TELEMETRY"] = "false"
+    for k in ("LLM_MODEL", "LLM_BASE_URL", "LLM_API_KEY", "EMBEDDING_MODEL"):
+        if not os.getenv(k):
+            raise ValueError("缺少配置 " + k)
+
+
+def data_dir():
+    path = ROOT / os.getenv("MEM0_DATA_DIR", ".demo-data")
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return path
