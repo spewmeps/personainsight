@@ -16,11 +16,11 @@ PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画�
 | 用途 | 入口 |
 |---|---|
 | 提前在空的应用模式建表 | 构建镜像后执行 `make init-db`。手工安装默认模型可执行 [init.sql](db/init.sql)，详见[建表步骤](db/README.md) |
-| 查各模块建表语句 | [db/init/](db/init) 中的站点、记忆、画像、调度、管理和向量表 SQL |
-| 创建两张 Spark 来源表 | [db/spark.sql](db/spark.sql)，本机脚本自动准备，已有来源表按[同步约定](docs/api/spark-source.md)核对 |
+| 查各模块建表语句 | [db/core/](db/core) 和 [db/console/](db/console) 中的站点、记忆、画像、调度、管理和向量表 SQL |
+| 创建两张 Spark 来源表 | [db/external/spark.sql](db/external/spark.sql)，本机脚本自动准备，已有来源表按[同步约定](docs/api/spark-source.md)核对 |
 | 查字段、历史结构和外部库能力 | [数据字典](db/gaussdb-dictionary.md) · [历史快照](db/snapshots/gaussdb-schema.sql) · [兼容性检查](db/checks/gaussdb_8_218_check.sql) |
 
-Compose 管理两个应用服务，数据库独立运行。应用表按 `spark_业务模块_表名` 命名。已有库请看[版本 3 升级说明](docs/deployment/install.md#旧库升级到版本-3)，不要重复执行首次建表脚本。
+Compose 管理两个应用服务，数据库独立运行。应用表按 `spark_persona_子系统_模块_对象` 命名。已有库请看[版本 4 升级说明](docs/deployment/install.md#旧库升级到版本-4)，不要重复执行首次建表脚本。
 
 ## 配置环境变量和数据库
 

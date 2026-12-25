@@ -46,12 +46,12 @@ def persist(request, status, elapsed, trace, capture=None):
     try:
         with transaction() as cur:
             cur.execute(
-                """INSERT INTO spark_admin_request_logs(id,method,path,status_code,latency_ms,auth_type,created_at)
+                """INSERT INTO spark_persona_core_audit_request_log(id,method,path,status_code,latency_ms,auth_type,created_at)
                 VALUES(%s,%s,%s,%s,%s,%s,current_timestamp)""",
                 (rid, request.method, path, status, elapsed, auth),
             )
             cur.execute(
-                """INSERT INTO spark_site_request_context(request_id,trace_id,subject,business_user_id,dataset,request_type,task_id)
+                """INSERT INTO spark_persona_core_audit_request_context(request_id,trace_id,subject,business_user_id,dataset,request_type,task_id)
                 VALUES(%s,%s,%s,%s,%s,%s,%s)""",
                 (
                     rid,
@@ -75,7 +75,7 @@ def persist(request, status, elapsed, trace, capture=None):
                 except (ValueError, RecursionError):
                     return
                 cur.execute(
-                    """INSERT INTO spark_site_request_payload(request_id,tenant,request_input,response_output)
+                    """INSERT INTO spark_persona_core_audit_request_payload(request_id,tenant_id,request_input,response_output)
                     VALUES(%s,%s,%s,%s)""",
                     (rid, os.getenv("MEM0_TENANT", "demo"), inputs, outputs),
                 )

@@ -101,7 +101,7 @@ def install(app):
             return JSONResponse({"status": "starting"}, 503)
         try:
             with transaction() as c:
-                c.execute("SELECT max(version) FROM spark_persona_migrations")
+                c.execute("SELECT max(version) FROM spark_persona_core_schema_version")
                 if c.fetchone()[0] == SCHEMA_VERSION:
                     return {"status": "ready"}
         except Exception:  # noqa: BLE001 - probes disclose no database details
@@ -118,7 +118,7 @@ def install(app):
             raise HTTPException(401)
         with transaction() as c:
             c.execute(
-                "SELECT state,count(*) FROM spark_profile_queue WHERE tenant=%s GROUP BY state",
+                "SELECT state,count(*) FROM spark_persona_core_schedule_queue WHERE tenant_id=%s GROUP BY state",
                 (os.getenv("MEM0_TENANT", "demo"),),
             )
             queued = dict(c)

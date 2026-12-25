@@ -13,14 +13,22 @@ class DatabaseInitTests(TestCase):
     def test_install_sql(self):
         root = Path(__file__).resolve().parents[2]
         entry = (root / "db/init.sql").read_text()
-        files = re.findall(r"^\\ir init/(\w+\.sql)$", entry, re.MULTILINE)
-        self.assertEqual(set(files), {p.name for p in (root / "db/init").glob("*.sql")})
+        files = re.findall(r"^\\ir ((?:core|console)/\w+\.sql)$", entry, re.MULTILINE)
+        self.assertEqual(
+            set(files),
+            {
+                str(p.relative_to(root / "db"))
+                for d in ("core", "console")
+                for p in (root / "db" / d).glob("*.sql")
+            },
+        )
         self.assertEqual(len(files), len(set(files)))
         for name in files:
-            self.assertEqual(ddl(name), (root / "db/init" / name).read_text())
+            self.assertEqual(ddl(Path(name).name), (root / "db" / name).read_text())
         versions = ", ".join(f"({n})" for n in range(1, SCHEMA_VERSION + 1))
         self.assertIn(
-            f"INSERT INTO spark_persona_migrations(version) VALUES {versions};", entry
+            f"INSERT INTO spark_persona_core_schema_version(version) VALUES {versions};",
+            entry,
         )
         env = dotenv_values(root / ".env.example")
         dimensions = int(env["VECTOR_DIMENSION"])
@@ -30,3 +38,22 @@ class DatabaseInitTests(TestCase):
         self.assertEqual(settings["dimensions"], str(dimensions))
         self.assertEqual(settings["scope_index"], collection + "_scope")
         self.assertEqual(settings["bm_index"], collection + "_bm")
+
+    def test_service_ownership(self):
+        from personainsight.migrations.spark_tables import V4_NAMES
+
+        root = Path(__file__).resolve().parents[2] / "db"
+        tables = set()
+        for service in ("core", "console"):
+            for path in (root / service).glob("*.sql"):
+                sql = path.read_text()
+                self.assertNotIn("spark2012", sql)
+                for table in re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql):
+                    self.assertTrue(table.startswith(f"spark_persona_{service}_"))
+                    self.assertNotIn(table, tables)
+                    tables.add(table)
+        self.assertEqual(
+            tables,
+            {v for k, v in V4_NAMES.items() if not k.startswith("spark_legacy_")},
+        )
+        self.assertIn("jti uuid PRIMARY KEY", ddl("01_auth.sql"))

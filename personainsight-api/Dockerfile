@@ -8,7 +8,8 @@ COPY licenses/ licenses/
 ENV PYTHONPATH=/app/personainsight-api/src
 RUN python -c 'from personainsight.providers.memory.mem0.upstream import server_archive; server_archive()' && chmod -R a+rX /opt/cache
 COPY config/ config/
-COPY db/init/ db/init/
+COPY db/core/ db/core/
+COPY db/console/ db/console/
 RUN mkdir -p .runtime .demo-data && chown -R 10001:10001 .runtime .demo-data
 USER 10001:10001
 EXPOSE 8000

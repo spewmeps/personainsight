@@ -74,7 +74,7 @@ class DatabaseTests(TestCase):
                 push(4, now - 3600)
                 push(4, now)
                 c.execute(
-                    "SELECT first_seen,due,ready FROM spark_profile_queue WHERE owner_id=%s",
+                    "SELECT first_seen_at,due_at,ready_at FROM spark_persona_core_schedule_queue WHERE owner_id=%s",
                     (key,),
                 )
                 first, due, ready = c.fetchone()
@@ -82,7 +82,7 @@ class DatabaseTests(TestCase):
                 self.assertLessEqual(ready, first + 14400)
                 self.assertFalse(d.claim(c, now))
                 c.execute(
-                    "INSERT INTO spark_profile_activity(owner_id,accessed) VALUES(%s,%s)",
+                    "INSERT INTO spark_persona_core_profile_user_activity(owner_id,accessed_at) VALUES(%s,%s)",
                     (key, now),
                 )
                 backlog.signals(c, tenant, p, now)
@@ -130,7 +130,7 @@ class DatabaseTests(TestCase):
                 backlog.scan(c, tenant, p, now + 2)
                 backlog.scan(c, tenant, p, now + 3)
                 c.execute(
-                    "SELECT level_no FROM spark_profile_queue WHERE uid=%s AND tenant=%s",
+                    "SELECT priority_level FROM spark_persona_core_schedule_queue WHERE user_id=%s AND tenant_id=%s",
                     (str(uid), tenant),
                 )
                 self.assertEqual(c.fetchall(), [(5,)])
@@ -144,7 +144,7 @@ class DatabaseTests(TestCase):
                 )
                 backlog.scan(c, tenant, p, now + 15)
                 c.execute(
-                    "SELECT level_no FROM spark_profile_queue WHERE uid=%s AND tenant=%s",
+                    "SELECT priority_level FROM spark_persona_core_schedule_queue WHERE user_id=%s AND tenant_id=%s",
                     (str(uid), tenant),
                 )
                 self.assertEqual(c.fetchone()[0], 3)
@@ -198,23 +198,25 @@ class DatabaseTests(TestCase):
                     d.pool.shutdown()
                     with transaction() as c:
                         for table in (
-                            "spark_profile_call",
-                            "spark_profile_execution",
-                            "spark_profile_queue",
+                            "spark_persona_core_schedule_model_call",
+                            "spark_persona_core_schedule_execution",
+                            "spark_persona_core_schedule_queue",
                         ):
-                            c.execute(f"DELETE FROM {table} WHERE tenant=%s", (tenant,))
+                            c.execute(
+                                f"DELETE FROM {table} WHERE tenant_id=%s", (tenant,)
+                            )
                         for table in (
-                            "spark_profile_activity",
-                            "spark_site_change_log",
-                            "spark_memory_sync_state",
-                            "spark_memory_delete_task",
-                            "spark_memory_source_ref",
-                            "spark_memory_sync_audit",
-                            "spark_site_jobs",
-                            "spark_site_docs",
-                            "spark_site_settings",
-                            "spark_site_revision",
-                            "spark_site_pending",
+                            "spark_persona_core_profile_user_activity",
+                            "spark_persona_core_source_change_log",
+                            "spark_persona_core_sync_source_state",
+                            "spark_persona_core_memory_delete_task",
+                            "spark_persona_core_memory_source_ref",
+                            "spark_persona_core_sync_audit_log",
+                            "spark_persona_core_sync_task",
+                            "spark_persona_core_source_record",
+                            "spark_persona_core_sync_user_state",
+                            "spark_persona_core_source_revision",
+                            "spark_persona_core_sync_pending_user",
                         ):
                             c.execute(
                                 f"DELETE FROM {table} WHERE owner_id=%s", (s.owner,)

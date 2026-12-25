@@ -41,10 +41,11 @@ class LocalStore:
         self.db = connect()
         self.db.autocommit = True
         if not self.execute(
-            "SELECT 1 FROM spark_site_revision WHERE owner_id=%s", (self.owner,)
+            "SELECT 1 FROM spark_persona_core_source_revision WHERE owner_id=%s",
+            (self.owner,),
         ).fetchone():
             self.execute(
-                "INSERT INTO spark_site_revision(owner_id) VALUES(%s) ON DUPLICATE KEY UPDATE NOTHING",
+                "INSERT INTO spark_persona_core_source_revision(owner_id) VALUES(%s) ON DUPLICATE KEY UPDATE NOTHING",
                 (self.owner,),
             )
         self.identity_id = "profile:P01:v1"
@@ -111,27 +112,28 @@ class LocalStore:
         # Serialize source changes and publication for the same tenant/dataset/user.
         with self.db:
             self.execute(
-                "SELECT revision FROM spark_site_revision WHERE owner_id=%s FOR UPDATE",
+                "SELECT revision FROM spark_persona_core_source_revision WHERE owner_id=%s FOR UPDATE",
                 (self.owner,),
             )
             yield
 
     def revision(self):
         return self.execute(
-            "SELECT revision FROM spark_site_revision WHERE owner_id=%s", (self.owner,)
+            "SELECT revision FROM spark_persona_core_source_revision WHERE owner_id=%s",
+            (self.owner,),
         ).fetchone()[0]
 
     def changed(self, enqueue=True, *, urgent=False):
         self.execute(
-            "UPDATE spark_site_revision SET revision=revision+1 WHERE owner_id=%s",
+            "UPDATE spark_persona_core_source_revision SET revision=revision+1 WHERE owner_id=%s",
             (self.owner,),
         )
         if enqueue:
             self.execute(
-                """INSERT INTO spark_site_pending(owner_id,changed_at,priority)
+                """INSERT INTO spark_persona_core_sync_pending_user(owner_id,changed_at,priority)
                 VALUES(%s, clock_timestamp() AT TIME ZONE 'UTC',%s)
                 ON DUPLICATE KEY UPDATE changed_at=excluded.changed_at,
-                priority=least(spark_site_pending.priority,excluded.priority)""",
+                priority=least(spark_persona_core_sync_pending_user.priority,excluded.priority)""",
                 (self.owner, 0 if urgent else 1),
             )
 
@@ -148,14 +150,14 @@ class LocalStore:
 
     def get(self, key, default=None):
         row = self.execute(
-            "SELECT value FROM spark_site_settings WHERE owner_id=%s AND key=%s",
+            "SELECT value FROM spark_persona_core_sync_user_state WHERE owner_id=%s AND key=%s",
             (self.owner, key),
         ).fetchone()
         return json.loads(row[0]) if row else default
 
     def set(self, key, value):
         self.execute(
-            "INSERT INTO spark_site_settings VALUES(%s,%s,%s) ON DUPLICATE KEY UPDATE value=excluded.value",
+            "INSERT INTO spark_persona_core_sync_user_state VALUES(%s,%s,%s) ON DUPLICATE KEY UPDATE value=excluded.value",
             (self.owner, key, encode(value)),
         )
 
@@ -168,7 +170,8 @@ class LocalStore:
         if self.unified:
             item = normalize_activity(self, key, item)
         if self.execute(
-            "SELECT body FROM spark_site_docs WHERE owner_id=%s AND id=%s", (self.owner, key)
+            "SELECT body FROM spark_persona_core_source_record WHERE owner_id=%s AND id=%s",
+            (self.owner, key),
         ).fetchone():
             if self.document(key) != item:
                 raise ValueError("VersionConflict")
@@ -176,7 +179,7 @@ class LocalStore:
         if key in self.get("withdrawn", []):
             raise ValueError("已撤回的编号不可重用")
         self.execute(
-            "INSERT INTO spark_site_docs(owner_id,id,body) VALUES(%s,%s,%s)",
+            "INSERT INTO spark_persona_core_source_record(owner_id,id,body) VALUES(%s,%s,%s)",
             (self.owner, key, encode(item)),
         )
         changes.record(self, key, "INSERT", original)
@@ -188,7 +191,7 @@ class LocalStore:
             return {}
         condition = "" if keys is None else " AND id IN %s"
         rows = self.execute(
-            "SELECT id,body FROM spark_site_docs WHERE owner_id=%s"
+            "SELECT id,body FROM spark_persona_core_source_record WHERE owner_id=%s"
             + condition
             + " ORDER BY ordinal",
             (self.owner,) if keys is None else (self.owner, tuple(keys)),
@@ -393,7 +396,7 @@ class LocalStore:
         if key not in removed:
             if (
                 self.execute(
-                    "DELETE FROM spark_site_docs WHERE owner_id=%s AND id=%s",
+                    "DELETE FROM spark_persona_core_source_record WHERE owner_id=%s AND id=%s",
                     (self.owner, key),
                 ).rowcount
                 != 1

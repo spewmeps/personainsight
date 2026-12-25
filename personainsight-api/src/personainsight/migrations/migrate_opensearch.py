@@ -10,6 +10,11 @@ from personainsight.providers.memory.mem0.site_config import configuration
 from personainsight.providers.vector_store import OpenGaussStore, transaction
 
 
+def legacy_index(collection):
+    # OpenSearch keeps the original collection names even after SQL upgrades.
+    return "mem0_site_" + collection.removeprefix("spark_persona_core_memory_vector_")
+
+
 def source(client, name):
     after = None
     while True:
@@ -32,7 +37,7 @@ def transfer(client, config):
     name = config["collection_name"]
     store = OpenGaussStore(**config)
     dim = store.embedding_model_dims
-    index = name.removeprefix("spark_")
+    index = legacy_index(name)
     records = list(source(client, index))
     total = client.get(f"/{index}/_count").raise_for_status().json()["count"]
     if not total or len(records) != total:
@@ -71,7 +76,7 @@ if __name__ == "__main__":
     ) as client:
         transfer(client, config)
         config["collection_name"] += "_entities"
-        index = config["collection_name"].removeprefix("spark_")
+        index = legacy_index(config["collection_name"])
         response = client.head("/" + index)
         if response.status_code != 404:
             response.raise_for_status()

@@ -15,7 +15,7 @@
 | `config/memory/sources.yaml` | 可以使用哪些记录，保留多久 | 浏览、收藏、部门变更 |
 | `config/memory/observations.yaml` | 依据什么证据得出什么结论 | 近 30 天内是否持续关注某个主题 |
 | `config/memory/profiles.yaml` | 哪些结论组合成哪份画像 | 将技术兴趣和明确关注整理成兴趣摘要 |
-| `spark_memory_compute_state` | 哪位用户的哪项结果需要更新 | 技术兴趣待计算，身份与能力已是最新 |
+| `spark_persona_core_profile_compute_state` | 哪位用户的哪项结果需要更新 | 技术兴趣待计算，身份与能力已是最新 |
 
 现有调度队列、来源版本、证据引用、同步审计和删除补偿继续使用。
 
@@ -84,20 +84,20 @@
 
 ## 4. 数据库如何升级
 
-只新增 [`mem0app.spark_memory_compute_state`](../../db/gaussdb-dictionary.md#tbl-spark_memory_compute_state)，由[增量脚本](../../db/init/memory_compute_state.sql)创建。联合主键为 `owner_id + object_type + object_code`。一名用户按默认规则有 15 行观察进度和 4 行画像进度，空结论也保存进度。删除主体时通过外键级联清理。到期索引只收录有下次计算时间的对象。
+只新增 [`mem0app.spark_persona_core_profile_compute_state`](../../db/gaussdb-dictionary.md#tbl-spark_persona_core_profile_compute_state)，由[增量脚本](../../db/core/05_profile.sql)创建。联合主键为 `owner_id + object_type + object_code`。一名用户按默认规则有 15 行观察进度和 4 行画像进度，空结论也保存进度。删除主体时通过外键级联清理。到期索引只收录有下次计算时间的对象。
 
 | 需要解决的问题 | 对应字段或已有存储 |
 |---|---|
 | 规则、证据或输出是否变化 | `rule_version`、`input_hash`、`output_hash` |
 | 上次成功处理到哪里，下次何时检查 | `last_event_no`、`last_compute_at`、`next_compute_at` |
-| 已有对象是否正在发布或需要重试 | `dirty`、`status`。首次成功前和分派前由 `spark_site_jobs`、`spark_site_pending` 跟踪 |
-| 行为对应哪条事实 | `spark_site_settings.spark_feed_keys` 保存行为 ID 到记录 ID、文章 ID 的映射 |
-| 如何复用此前计算 | `spark_site_settings` 的 `published` 保存配置摘要、规则摘要、证据顺序、来源索引和发布清单，`sync_clock` 记录未来时间边界 |
+| 已有对象是否正在发布或需要重试 | `dirty`、`status`。首次成功前和分派前由 `spark_persona_core_sync_task`、`spark_persona_core_sync_pending_user` 跟踪 |
+| 行为对应哪条事实 | `spark_persona_core_sync_user_state.spark_feed_keys` 保存行为 ID 到记录 ID、文章 ID 的映射 |
+| 如何复用此前计算 | `spark_persona_core_sync_user_state` 的 `published` 保存配置摘要、规则摘要、证据顺序、来源索引和发布清单，`sync_clock` 记录未来时间边界 |
 
 已有库在初始化或调度器安装阶段执行幂等增量脚本，也可由有权限的账号在 `mem0app` 模式下单独执行。首次同步补齐状态，保留已有记忆 ID。无需修改原业务表、重新导入历史来源或清空向量。回退应用时可保留新增表。仅空库使用[完整建表 SQL](../../db/snapshots/gaussdb-schema.sql)。
 
 ## 5. 如何验收
 
 - [来源回归](../../tests/integration/test_spark.py)验证同类多条记录的修改、并发补摘要、失败重试及软删除。[发布回归](../../tests/integration/test_incremental.py)验证版本冲突、撤回补偿和索引修复。
-- 查看 `spark_memory_sync_audit.counters`。其中 `read_sources` 是计算工作集中的来源条数，`read_index` 是核对前取回的索引条数，`computed` 包含刷新到期进度的对象数。这些数字不等于数据库物理扫描量。实际索引写入看 `inserted`、`updated`、`deleted`。
+- 查看 `spark_persona_core_sync_audit_log.counters`。其中 `read_sources` 是计算工作集中的来源条数，`read_index` 是核对前取回的索引条数，`computed` 包含刷新到期进度的对象数。这些数字不等于数据库物理扫描量。实际索引写入看 `inserted`、`updated`、`deleted`。
 - 以相同来源和业务时间比较增量与完整构建，检查事实、观察、画像、证据及版本。无关记忆的 ID 和版本应保持不变。

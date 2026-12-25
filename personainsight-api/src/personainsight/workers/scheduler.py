@@ -40,7 +40,7 @@ class SyncQueue:
                 enqueue_due(cur, self.tenant)
                 if not self.next_scan:
                     cur.execute(
-                        "SELECT owner_id FROM spark_site_settings WHERE key='spark_keys' AND owner_id LIKE %s",
+                        "SELECT owner_id FROM spark_persona_core_sync_user_state WHERE key='spark_keys' AND owner_id LIKE %s",
                         (self.prefix + ":%",),
                     )
                     for (key,) in cur:
@@ -52,7 +52,7 @@ class SyncQueue:
                 self.next_scan = monotonic() + spark.INTERVAL
             cur.execute(
                 """SELECT s.owner_id,coalesce(p.priority,2),p.changed_at
-              FROM spark_site_settings s LEFT JOIN spark_site_pending p ON p.owner_id=s.owner_id
+              FROM spark_persona_core_sync_user_state s LEFT JOIN spark_persona_core_sync_pending_user p ON p.owner_id=s.owner_id
               WHERE s.key='instance' AND s.owner_id IN %s
               ORDER BY 2,p.changed_at NULLS LAST,s.owner_id""",
                 (tuple(self.registry),),
@@ -77,7 +77,7 @@ class SyncQueue:
                 if pulled:
                     # A fresh ten-minute scan reopens a previously exhausted retry budget.
                     site.execute(
-                        """UPDATE spark_site_jobs SET state='queued',attempt=0,next_retry=0,error=NULL
+                        """UPDATE spark_persona_core_sync_task SET state='queued',attempt_count=0,next_retry_at=0,error_message=NULL
                         WHERE owner_id=%s AND version=%s AND state='failed'""",
                         (site.owner, site.version()),
                     )

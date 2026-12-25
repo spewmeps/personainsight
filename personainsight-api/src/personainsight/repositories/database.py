@@ -15,7 +15,7 @@ from personainsight.core.resources import DB_PORT
 from personainsight.migrations import collection_name, create_vector_table, ddl
 from personainsight.migrations.spark_tables import rename_tables
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def connect():
@@ -84,47 +84,64 @@ def initialize(*, fresh_only=False):
                 raise RuntimeError("首次建表需要空的应用模式，已有库请使用正常启动流程")
         else:
             rename_tables(cur)
-        cur.execute(ddl("version.sql"))
-        cur.execute("SELECT coalesce(max(version),0) FROM spark_persona_migrations")
+        cur.execute(ddl("01_system.sql"))
+        cur.execute(
+            "SELECT coalesce(max(version),0) FROM spark_persona_core_schema_version"
+        )
         version = cur.fetchone()[0]
         if version > SCHEMA_VERSION:
             raise RuntimeError("数据库版本较新，拒绝降级")
-        if version < 1:
-            _baseline(cur)
-            cur.execute(ddl("admin.sql"))
+        if version < SCHEMA_VERSION:
+            # Earlier site tables can lack columns referenced by the new indexes.
+            if version < 1:
+                _patch_legacy_tables(cur)
+            for filename in (
+                "01_auth.sql",
+                "02_source.sql",
+                "03_sync.sql",
+                "04_memory.sql",
+                "05_profile.sql",
+                "06_schedule.sql",
+                "07_auth.sql",
+                "08_audit.sql",
+            ):
+                cur.execute(ddl(filename))
+            if version < 1:
+                backfill(cur)
             dimensions = number("VECTOR_DIMENSION", 1024)
             model = os.getenv("EMBEDDING_MODEL") or "text-embedding-v4"
             create_vector_table(cur, collection_name(model, dimensions), dimensions)
-            backfill(cur)
-            cur.execute("INSERT INTO spark_persona_migrations(version) VALUES(1)")
-        if version < 2:
-            cur.execute(ddl("leases.sql"))
-            cur.execute("INSERT INTO spark_persona_migrations(version) VALUES(2)")
-        if version < 3:
-            cur.execute("INSERT INTO spark_persona_migrations(version) VALUES(3)")
+            for revision in range(version + 1, SCHEMA_VERSION + 1):
+                cur.execute(
+                    "INSERT INTO spark_persona_core_schema_version(version) VALUES(%s)",
+                    (revision,),
+                )
 
 
-def _baseline(cur):
-    cur.execute(ddl("schema.sql"))
-    cur.execute(ddl("memory_compute_state.sql"))
+def _patch_legacy_tables(cur):
+    cur.execute("SELECT tablename FROM pg_tables WHERE schemaname=current_schema()")
+    tables = {row[0] for row in cur}
     cur.execute(
-        "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='spark_site_pending' AND column_name='priority'"
+        "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='spark_persona_core_sync_pending_user' AND column_name='priority'"
     )
-    if not cur.fetchone():
+    if not cur.fetchone() and "spark_persona_core_sync_pending_user" in tables:
         cur.execute(
-            "ALTER TABLE spark_site_pending ADD COLUMN priority integer NOT NULL DEFAULT 1"
+            "ALTER TABLE spark_persona_core_sync_pending_user ADD COLUMN priority integer NOT NULL DEFAULT 1"
         )
+    if "spark_persona_core_sync_task" not in tables:
+        return
     for column in ("created_at", "updated_at"):
         cur.execute(
-            "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='spark_site_jobs' AND column_name=%s",
+            "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='spark_persona_core_sync_task' AND column_name=%s",
             (column,),
         )
         if not cur.fetchone():
-            cur.execute(f"ALTER TABLE spark_site_jobs ADD COLUMN {column} timestamptz")
             cur.execute(
-                f"ALTER TABLE spark_site_jobs ALTER COLUMN {column} SET DEFAULT current_timestamp"
+                f"ALTER TABLE spark_persona_core_sync_task ADD COLUMN {column} timestamptz"
             )
-    cur.execute(ddl("profile_schedule.sql"))
+            cur.execute(
+                f"ALTER TABLE spark_persona_core_sync_task ALTER COLUMN {column} SET DEFAULT current_timestamp"
+            )
 
 
 def owner_id(scope, uid):

@@ -122,12 +122,12 @@ class ToolTests(TestCase):
                     self.assertNotIn(key, site.visible())
                 finally:
                     for table in (
-                        "spark_memory_sync_state",
-                        "spark_site_change_log",
-                        "spark_site_pending",
-                        "spark_site_docs",
-                        "spark_site_settings",
-                        "spark_site_revision",
+                        "spark_persona_core_sync_source_state",
+                        "spark_persona_core_source_change_log",
+                        "spark_persona_core_sync_pending_user",
+                        "spark_persona_core_source_record",
+                        "spark_persona_core_sync_user_state",
+                        "spark_persona_core_source_revision",
                     ):
                         site.execute(
                             f"DELETE FROM {table} WHERE owner_id=%s", (site.owner,)

@@ -12,7 +12,12 @@ from psycopg2.extras import execute_values, register_uuid
 
 from personainsight.core.config import configure
 from personainsight.core.credentials import RUNTIME
-from personainsight.migrations.spark_tables import ADMIN, HISTORY, OLD_NAMES
+from personainsight.migrations.spark_tables import (
+    ADMIN,
+    COLUMN_NAMES,
+    HISTORY,
+    OLD_NAMES,
+)
 from personainsight.providers.memory.mem0.upstream import install_handlers
 from personainsight.repositories.database import (
     initialize,
@@ -60,7 +65,7 @@ def migrate():
     with transaction() as cur:
         for table in HISTORY:
             cur.execute(
-                f"CREATE TABLE IF NOT EXISTS spark_legacy_{table} (scope text, LIKE {OLD_NAMES[table]} EXCLUDING DEFAULTS, PRIMARY KEY(scope,id))"
+                f"CREATE TABLE IF NOT EXISTS spark_persona_core_archive_{table} (scope text, LIKE {OLD_NAMES[table]} EXCLUDING DEFAULTS, PRIMARY KEY(scope,id))"
             )
     for path in files:
         tables = (
@@ -91,13 +96,17 @@ def migrate():
             for table in tables:
                 if table not in names:
                     continue
-                target = "spark_site_" + table if tables is SITE else OLD_NAMES[table]
+                target = (
+                    OLD_NAMES["site_" + table] if tables is SITE else OLD_NAMES[table]
+                )
                 result = copy.execute(f'SELECT * FROM "{table}" ORDER BY rowid')
                 fields = [d[0] for d in result.description]
                 if tables is SITE:
                     fields[0] = "owner_id"
+                    if table == "jobs":
+                        fields = [COLUMN_NAMES.get(key, key) for key in fields]
                 if archived:
-                    target = "spark_legacy_" + table
+                    target = "spark_persona_core_archive_" + table
                     fields = ["scope", *fields, "ordinal"]
                 if columns.setdefault(target, fields) != fields:
                     raise ValueError(target)
@@ -113,7 +122,7 @@ def migrate():
         cur.execute(
             "LOCK TABLE "
             + ",".join(columns)
-            + ",spark_site_revision IN ACCESS EXCLUSIVE MODE"
+            + ",spark_persona_core_source_revision IN ACCESS EXCLUSIVE MODE"
         )
         for table, fields in columns.items():
             cur.execute(f"SELECT 1 FROM {table} LIMIT 1")
@@ -127,9 +136,10 @@ def migrate():
                 return tuple(
                     datetime.fromisoformat(v).isoformat(" ", timespec="microseconds")
                     if k.endswith("_at")
+                    and k != "next_retry_at"
                     and v
                     and table not in {OLD_NAMES[name] for name in HISTORY}
-                    and not table.startswith("spark_legacy_")
+                    and not table.startswith("spark_persona_core_archive_")
                     else v
                     for k, v in zip(fields, row)
                 )
@@ -138,7 +148,7 @@ def migrate():
                 raise ValueError(f"Verification failed: {table}")
             print(table, len(rows[table]), "verified")
         cur.execute(
-            "INSERT INTO spark_site_revision(owner_id) SELECT DISTINCT owner_id FROM spark_site_settings"
+            "INSERT INTO spark_persona_core_source_revision(owner_id) SELECT DISTINCT owner_id FROM spark_persona_core_sync_user_state"
         )
     originals = backup / "originals"
     originals.mkdir()

@@ -66,7 +66,7 @@ def registry():
     with transaction() as cur:
         prefix = digest([tenant, "extended", None]) + ":"
         cur.execute(
-            "SELECT owner_id FROM spark_site_settings WHERE key='spark_keys' AND owner_id LIKE %s",
+            "SELECT owner_id FROM spark_persona_core_sync_user_state WHERE key='spark_keys' AND owner_id LIKE %s",
             (prefix + "%",),
         )
         for (key,) in cur:
@@ -75,7 +75,7 @@ def registry():
         if not records:
             return
         cur.execute(
-            "SELECT owner_id,value FROM spark_site_settings WHERE key='instance' AND owner_id IN %s",
+            "SELECT owner_id,value FROM spark_persona_core_sync_user_state WHERE key='instance' AND owner_id IN %s",
             (tuple(records),),
         )
         for owner, raw in cur.fetchall():
@@ -247,7 +247,7 @@ def expand(site, item, claims):
         ]
         item["history"] = rows(
             site.execute(
-                "SELECT event,created_at,updated_at FROM spark_memory_history WHERE memory_id=%s ORDER BY ordinal DESC LIMIT 100",
+                "SELECT event,created_at,updated_at FROM spark_persona_core_memory_history WHERE memory_id=%s ORDER BY ordinal DESC LIMIT 100",
                 (mid,),
             )
         )
@@ -256,7 +256,7 @@ def expand(site, item, claims):
         item["deadline"] = deadline(docs[mid])
         item["changes"] = rows(
             site.execute(
-                "SELECT operation,source_version,created_at,confirmed_at FROM spark_site_change_log WHERE owner_id=%s AND source_id=%s ORDER BY event_no DESC LIMIT 100",
+                "SELECT operation,source_version,created_at,confirmed_at FROM spark_persona_core_source_change_log WHERE owner_id=%s AND source_id=%s ORDER BY event_no DESC LIMIT 100",
                 (site.owner, mid),
             )
         )
@@ -392,8 +392,8 @@ def records(
             result = rows(cur)
             if view == "requests" and item and result:
                 cur.execute(
-                    """SELECT request_input,response_output FROM spark_site_request_payload
-                    WHERE request_id=%s AND tenant=%s""",
+                    """SELECT request_input,response_output FROM spark_persona_core_audit_request_payload
+                    WHERE request_id=%s AND tenant_id=%s""",
                     (result[0]["id"], os.getenv("MEM0_TENANT", "demo")),
                 )
                 if payload := cur.fetchone():

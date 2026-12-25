@@ -8,7 +8,7 @@
 
 [查看高清 PNG](../assets/storage-flow.png) · [查看矢量图](../assets/storage-flow.svg)
 
-以张三扩展集的 `event:E009` 为例，用户在 2026 年 12 月 21 日收藏文章 A06。spark_site_docs 保存来源记录，向量表中的事实保存可检索文本和状态。结合 3 个浏览日与 3 篇收藏文章，系统生成了 vLLM 技术兴趣观察，并在兴趣画像中标记为“可能关注”。这条收藏没有生成明确关注记忆。可用 `./scripts/run_example.sh document event:E009 --dataset extended` 回查原文。
+以张三扩展集的 `event:E009` 为例，用户在 2026 年 12 月 21 日收藏文章 A06。spark_persona_core_source_record 保存来源记录，向量表中的事实保存可检索文本和状态。结合 3 个浏览日与 3 篇收藏文章，系统生成了 vLLM 技术兴趣观察，并在兴趣画像中标记为“可能关注”。这条收藏没有生成明确关注记忆。可用 `./scripts/run_example.sh document event:E009 --dataset extended` 回查原文。
 
 导入和发布分开执行。单独运行 `events` 或 `message` 只提交来源。整套服务默认启动单进程 `worker-all`，由 [personainsight-api/src/personainsight/workers](../../personainsight-api/src/personainsight/workers) 管理主体并发、摘要优先级与批写上限，也可用 `sync` 立即处理。来源变化使旧清单失效，读取会被拒绝，直至新版本发布。业务发布与向量写入各自提交，发布前需再对账。普通 `ask` 不自动写入本轮对话。
 

@@ -42,7 +42,7 @@ def initialize_admin():
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
         conn.exec_driver_sql(
-            "CREATE UNIQUE INDEX IF NOT EXISTS only_admin ON spark_admin_users(role) WHERE role='admin'"
+            "CREATE UNIQUE INDEX IF NOT EXISTS spark_persona_console_auth_account_single_role_idx ON spark_persona_console_auth_account(role) WHERE role='admin'"
         )
 
 

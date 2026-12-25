@@ -29,21 +29,25 @@ def run(user="zhang"):
         assert settings["history_db_path"] == "opengauss://mem0/history"
         assert not legacy_files()
         with transaction() as cur:
-            cur.execute("SELECT 1 FROM spark_admin_users WHERE role='admin'")
+            cur.execute(
+                "SELECT 1 FROM spark_persona_console_auth_account WHERE role='admin'"
+            )
             assert cur.fetchone()
-            cur.execute("SELECT DISTINCT memory_id FROM spark_memory_history")
+            cur.execute(
+                "SELECT DISTINCT memory_id FROM spark_persona_core_memory_history"
+            )
             history_ids = {row[0] for row in cur}
             for table in (
-                "spark_memory_messages",
-                "spark_admin_api_keys",
-                "spark_admin_request_logs",
-                "spark_admin_settings",
-                "spark_admin_refresh_token_jtis",
-                "spark_site_docs",
-                "spark_site_settings",
-                "spark_site_jobs",
-                "spark_site_pending",
-                "spark_site_revision",
+                "spark_persona_core_memory_message",
+                "spark_persona_core_auth_api_key",
+                "spark_persona_core_audit_request_log",
+                "spark_persona_core_system_config",
+                "spark_persona_console_auth_refresh_token",
+                "spark_persona_core_source_record",
+                "spark_persona_core_sync_user_state",
+                "spark_persona_core_sync_task",
+                "spark_persona_core_sync_pending_user",
+                "spark_persona_core_source_revision",
             ):
                 cur.execute(f"SELECT 1 FROM {table} LIMIT 1")
         print("openGauss admin, history and site tables verified")
@@ -53,7 +57,7 @@ def run(user="zhang"):
         name = config["collection_name"]
         import re
 
-        assert re.fullmatch(r"spark_mem0_site_[a-f0-9]{12}", name)
+        assert re.fullmatch(r"spark_persona_core_memory_vector_[a-f0-9]{12}", name)
         with transaction() as cur:
             cur.execute(
                 f"SELECT count(*), min(vector_dims(embedding)), max(vector_dims(embedding)) FROM {name}"

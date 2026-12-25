@@ -1,12 +1,12 @@
 # PersonaInsight 首次建表
 
-[init.sql](init.sql) 是首次安装的应用建表入口。它通过 gsql 的 `\ir` 按顺序读取 [init/](init/) 下的 SQL。复制到数据库服务器时，请保留整个目录结构。建表不会导入样本或创建控制台登录账号。
+[init.sql](init.sql) 是首次安装的应用建表入口。它通过 gsql 的 `\ir` 按顺序读取 [core/](core/) 和 [console/](console/) 下的 SQL。复制到数据库服务器时，请保留整个目录结构。建表不会导入样本或创建控制台登录账号。
 
 ## 执行步骤
 
 1. 按[安装指南](../docs/deployment/install.md)准备 openGauss 数据库。默认库名为 `mem0`，应用账号与模式同名，均为 `mem0app`。需要 DataVec、BM25 和 PL/pgSQL。可先执行 [GaussDB 兼容性检查](checks/gaussdb_8_218_check.sql)。
-2. 本机启动脚本自动准备两张来源表。外部库启用 Spark 同步且没有来源表时，由 DBA 准备 `spark` 角色并单独执行 [spark.sql](spark.sql)。已有来源表请核对[字段及权限](../docs/api/spark-source.md)，该脚本会调整属主和触发器。
-3. 选择以下一种方式创建应用表。首次安装入口要求当前应用模式为空。已有库使用[升级流程](../docs/deployment/install.md#旧库升级到版本-3)。
+2. 本机启动脚本自动准备两张来源表。外部库启用 Spark 同步且没有来源表时，由 DBA 准备 `spark` 角色并单独执行 [spark.sql](external/spark.sql)。已有来源表请核对[字段及权限](../docs/api/spark-source.md)，该脚本会调整属主和触发器。
+3. 选择以下一种方式创建应用表。首次安装入口要求当前应用模式为空。已有库使用[升级流程](../docs/deployment/install.md#旧库升级到版本-4)。
 
 ### Compose 和自定义模型
 
@@ -27,24 +27,34 @@ gsql -h db.example.internal -p 15432 -U mem0app -d mem0 -v ON_ERROR_STOP=1 -f db
 
 | 文件 | 对象 |
 |---|---|
-| [version.sql](init/version.sql) | 应用结构版本 |
-| [schema.sql](init/schema.sql) | 站点原文、历史消息、同步状态、请求审计等 |
-| [memory_compute_state.sql](init/memory_compute_state.sql) | 增量计算和到期索引 |
-| [profile_schedule.sql](init/profile_schedule.sql) | 画像策略、调度队列、批次和执行记录 |
-| [leases.sql](init/leases.sql) | 后台任务租约 |
-| [admin.sql](init/admin.sql) | 管理员、API 密钥、令牌、请求日志和设置 |
-| [vector.sql](init/vector.sql) | 当前模型的向量表和 BM25 索引，变量由入口提供 |
+| [core/01_system.sql](core/01_system.sql) | 结构版本和系统配置 |
+| [console/01_auth.sql](console/01_auth.sql) | 控制台登录账号、刷新令牌 |
+| [core/02_source.sql](core/02_source.sql) | 来源记录、修订号和变更流水 |
+| [core/03_sync.sql](core/03_sync.sql) | 同步任务、待处理用户、发布进度和审计 |
+| [core/04_memory.sql](core/04_memory.sql) | 记忆历史、短期消息、证据和删除补偿 |
+| [core/05_profile.sql](core/05_profile.sql) | 增量计算和用户活跃信号 |
+| [core/06_schedule.sql](core/06_schedule.sql) | 调度策略、队列、执行记录、批次、模型调用和租约 |
+| [core/07_auth.sql](core/07_auth.sql) | API 密钥，签发人关联控制台账号 |
+| [core/08_audit.sql](core/08_audit.sql) | 请求日志、业务上下文和报文 |
+| [core/09_vector.sql](core/09_vector.sql) | 当前模型的向量表和 BM25 索引 |
+
+## 索引与查询
+
+- 任务历史按租户、状态和执行编号翻页。定时任务统计只索引用户 ID 为空的记录，按时完成率只索引已成功且有结束时间的有效优先级记录。
+- 调度队列支持按租户和用户、租户和截止时间筛选。待同步列表按优先级、变更时间排序。
+- 未确认来源变更使用部分索引。变更和同步审计各有时间索引，支持控制台跨用户统计。
+- 请求日志按时间和编号翻页，API 密钥按前缀查找。使用 `EXPLAIN` 检查真实查询，少量记录时优化器可能选择顺序扫描。
 
 ## 验收
 
 ```sql
-SELECT max(version) FROM spark_persona_migrations;
+SELECT max(version) FROM spark_persona_core_schema_version;
 SELECT schemaname, count(*) FROM pg_tables
 WHERE schemaname IN (current_schema(), 'spark2012')
   AND left(tablename, 6) = 'spark_'
 GROUP BY schemaname;
 ```
 
-当前版本为 3。空库首次安装包含 30 张应用表，启用来源同步后另有 2 张来源表。新增嵌入模型或实体集合后表数可能增加。
+当前版本为 4。空库首次安装包含 28 张核心表和 2 张控制台表，启用来源同步后另有 2 张来源表。新增嵌入模型或实体集合后表数可能增加。
 
 [数据字典](gaussdb-dictionary.md)和[历史快照](snapshots/gaussdb-schema.sql)保留旧版归档表的说明，仅用于对照。请勿将快照用于首次安装。

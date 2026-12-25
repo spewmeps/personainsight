@@ -66,7 +66,10 @@ def conditions(filters, start=None, end=None, logic=None, periods=None):
 
 class OpenGaussStore(VectorStoreBase):
     def __init__(self, collection_name, embedding_model_dims):
-        if not re.fullmatch(r"spark_mem0_site_[a-f0-9]{12}(_entities)?", collection_name):
+        if not re.fullmatch(
+            r"spark_persona_core_memory_vector_[a-f0-9]{12}(_entities)?",
+            collection_name,
+        ):
             raise ValueError("Invalid collection")
         self.collection_name = collection_name
         self.embedding_model_dims = int(embedding_model_dims)

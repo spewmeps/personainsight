@@ -26,7 +26,7 @@
 <text x="798.5" y="416" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">自动任务跳过，下一轮再检查</text>
 <rect x="40" y="470" width="545" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>
 <text x="312.5" y="502" text-anchor="middle" fill="#122f48" font-size="21" font-weight="700">04   计算版本，检查任务和重试时间</text>
-<text x="312.5" y="530" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">按主体和版本查找或创建 spark_site_jobs 任务</text>
+<text x="312.5" y="530" text-anchor="middle" fill="#455f74" font-size="17" font-weight="400">按主体和版本查找或创建 spark_persona_core_sync_task 任务</text>
 <path d="M312 436V468" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
 <path d="M585 510H634" fill="none" stroke="#53718a" stroke-width="2" marker-end="url(#a)"/>
 <rect x="637" y="470" width="323" height="80" rx="12" fill="#ffffff" stroke="#c4d5e2" stroke-width="1.5"/>

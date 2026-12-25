@@ -33,13 +33,13 @@ class Journal:
 
     def watermark(self):
         return self.site.execute(
-            "SELECT coalesce(max(event_no),0) FROM spark_site_change_log WHERE owner_id=%s",
+            "SELECT coalesce(max(event_no),0) FROM spark_persona_core_source_change_log WHERE owner_id=%s",
             (self.site.owner,),
         ).fetchone()[0]
 
     def audit(self, state, error=None):
         self.site.execute(
-            """INSERT INTO spark_memory_sync_audit(owner_id,version,watermark,state,counters,error)
+            """INSERT INTO spark_persona_core_sync_audit_log(owner_id,version,watermark,state,counters,error_message)
           VALUES(%s,%s,%s,%s,%s,%s)""",
             (
                 self.site.owner,
@@ -57,12 +57,12 @@ class Journal:
             with site.db, site.db.cursor() as cur:
                 execute_values(
                     cur,
-                    """INSERT INTO spark_memory_delete_task(owner_id,subject,memory_id)
+                    """INSERT INTO spark_persona_core_memory_delete_task(owner_id,subject,memory_id)
                     VALUES %s ON DUPLICATE KEY UPDATE NOTHING""",
                     [(site.owner, site.subject, mid) for mid in set(ids)],
                 )
         if site.execute(
-            """SELECT 1 FROM spark_memory_delete_task WHERE owner_id=%s AND subject=%s
+            """SELECT 1 FROM spark_persona_core_memory_delete_task WHERE owner_id=%s AND subject=%s
             AND completed_at IS NULL LIMIT 1""",
             (site.owner, site.subject),
         ).fetchone():
@@ -86,7 +86,7 @@ class Journal:
             ids.update(
                 r[0]
                 for r in site.execute(
-                    """SELECT memory_id FROM spark_memory_source_ref
+                    """SELECT memory_id FROM spark_persona_core_memory_source_ref
                 WHERE owner_id=%s AND source_id IN %s""",
                     (site.owner, tuple(removed)),
                 )
@@ -115,7 +115,7 @@ class Journal:
         changed = {
             row[0]
             for row in self.site.execute(
-                "SELECT source_id FROM spark_memory_sync_state WHERE owner_id=%s AND source_version<>synced_version",
+                "SELECT source_id FROM spark_persona_core_sync_source_state WHERE owner_id=%s AND source_version<>synced_version",
                 (self.site.owner,),
             )
         }
@@ -152,12 +152,12 @@ class Journal:
                 },
             )
         site.execute(
-            """UPDATE spark_site_change_log SET confirmed_at=current_timestamp
+            """UPDATE spark_persona_core_source_change_log SET confirmed_at=current_timestamp
             WHERE owner_id=%s AND event_no<=%s AND confirmed_at IS NULL""",
             (site.owner, self.mark),
         )
         site.execute(
-            """UPDATE spark_memory_sync_state SET synced_version=source_version
+            """UPDATE spark_persona_core_sync_source_state SET synced_version=source_version
             WHERE owner_id=%s AND synced_version<>source_version""",
             (site.owner,),
         )

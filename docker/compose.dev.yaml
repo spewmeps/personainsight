@@ -14,8 +14,8 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ../db/init
-        target: /app/db/init
+        source: ../db
+        target: /app/db
         read_only: true
         bind:
           create_host_path: false

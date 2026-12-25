@@ -4,8 +4,10 @@
 !personainsight-api/src/**
 !personainsight-api/requirements.lock
 !db/
-!db/init/
-!db/init/*.sql
+!db/core/
+!db/core/*.sql
+!db/console/
+!db/console/*.sql
 !licenses/
 !licenses/LICENSE.mem0
 !config/

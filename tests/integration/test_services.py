@@ -122,11 +122,15 @@ class LeaseTests(TestCase):
                 (new,) = second.claim(c, later)
                 first.finish(old, {"state": "succeeded"}, later)
                 c.execute(
-                    "SELECT execution_id FROM spark_profile_lease WHERE owner_id=%s", (key,)
+                    "SELECT execution_id FROM spark_persona_core_schedule_lease WHERE owner_id=%s",
+                    (key,),
                 )
                 self.assertEqual(c.fetchone()[0], new.run)
                 second.finish(new, {"state": "succeeded"}, later + 1)
-                c.execute("SELECT 1 FROM spark_profile_queue WHERE owner_id=%s", (key,))
+                c.execute(
+                    "SELECT 1 FROM spark_persona_core_schedule_queue WHERE owner_id=%s",
+                    (key,),
+                )
                 self.assertIsNone(c.fetchone())
             finally:
                 first.pool.shutdown()

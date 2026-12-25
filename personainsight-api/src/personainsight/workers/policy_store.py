@@ -15,8 +15,8 @@ class Conflict(Exception):
 
 def current(cur, tenant):
     cur.execute(
-        """SELECT revision,config_text FROM spark_profile_policy_revision
-        WHERE tenant=%s ORDER BY revision DESC LIMIT 1""",
+        """SELECT revision,config_text FROM spark_persona_core_schedule_policy_revision
+        WHERE tenant_id=%s ORDER BY revision DESC LIMIT 1""",
         (tenant,),
     )
     row = cur.fetchone()
@@ -34,10 +34,10 @@ def read(tenant):
 def report(tenant, revision, active, error=None):
     with transaction() as c:
         c.execute(
-            """INSERT INTO spark_profile_policy_runtime(tenant,revision,config_text,checked_at,error,overrides)
+            """INSERT INTO spark_persona_core_schedule_policy_runtime(tenant_id,revision,config_text,checked_at,error_message,overrides)
             VALUES(%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE
             revision=excluded.revision,config_text=excluded.config_text,
-            checked_at=excluded.checked_at,error=excluded.error,overrides=excluded.overrides""",
+            checked_at=excluded.checked_at,error_message=excluded.error_message,overrides=excluded.overrides""",
             (
                 tenant,
                 revision,
@@ -56,7 +56,7 @@ def snapshot(tenant):
         version, p = current(c, tenant)
         c.execute(
             """SELECT revision,actor,saved_at,restored_from,config_text
-        FROM spark_profile_policy_revision WHERE tenant=%s ORDER BY revision DESC LIMIT 25""",
+        FROM spark_persona_core_schedule_policy_revision WHERE tenant_id=%s ORDER BY revision DESC LIMIT 25""",
             (tenant,),
         )
         history = [
@@ -70,8 +70,8 @@ def snapshot(tenant):
             for v, a, t, r, raw in c
         ]
         c.execute(
-            """SELECT revision,config_text,checked_at,error,overrides
-        FROM spark_profile_policy_runtime WHERE tenant=%s""",
+            """SELECT revision,config_text,checked_at,error_message,overrides
+        FROM spark_persona_core_schedule_policy_runtime WHERE tenant_id=%s""",
             (tenant,),
         )
         row = c.fetchone()
@@ -107,7 +107,7 @@ def publish(tenant, actor, expected, fingerprint, config=None, restore=None):
                 raise Conflict()
             if restore is not None:
                 c.execute(
-                    "SELECT config_text FROM spark_profile_policy_revision WHERE tenant=%s AND revision=%s",
+                    "SELECT config_text FROM spark_persona_core_schedule_policy_revision WHERE tenant_id=%s AND revision=%s",
                     (tenant, restore),
                 )
                 row = c.fetchone()
@@ -131,7 +131,7 @@ def publish(tenant, actor, expected, fingerprint, config=None, restore=None):
             if version and config == old:
                 raise ValueError("配置没有变化")
             policy.effective(config)
-            sql = """INSERT INTO spark_profile_policy_revision(tenant,revision,config_text,actor,saved_at,restored_from)
+            sql = """INSERT INTO spark_persona_core_schedule_policy_revision(tenant_id,revision,config_text,actor,saved_at,restored_from)
             VALUES(%s,%s,%s,%s,%s,%s)"""
             if version == 0:
                 c.execute(

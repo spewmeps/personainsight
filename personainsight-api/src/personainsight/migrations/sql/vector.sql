@@ -1,1 +1,0 @@
-../../../../../db/init/vector.sql

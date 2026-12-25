@@ -64,7 +64,7 @@ def version(site):
     # Source writes and the event log share a transaction. Only future intra-day
     # boundaries need a separate clock check between consecutive publications.
     mark = site.execute(
-        "SELECT coalesce(max(event_no),0) FROM spark_site_change_log WHERE owner_id=%s",
+        "SELECT coalesce(max(event_no),0) FROM spark_persona_core_source_change_log WHERE owner_id=%s",
         (site.owner,),
     ).fetchone()[0]
     if getattr(site, "_edges_mark", None) != mark:
@@ -75,7 +75,7 @@ def version(site):
                 changed = {
                     r[0]
                     for r in site.execute(
-                        "SELECT DISTINCT source_id FROM spark_site_change_log WHERE owner_id=%s AND event_no>%s",
+                        "SELECT DISTINCT source_id FROM spark_persona_core_source_change_log WHERE owner_id=%s AND event_no>%s",
                         (site.owner, clock["mark"]),
                     )
                 }
@@ -146,7 +146,7 @@ class Work:
             and timestamp(self.old["as_of"]) <= self.now
         )
         for kind, key, token, output, due, dirty in site.execute(
-            "SELECT object_type,object_code,input_hash,output_hash,next_compute_at,dirty FROM spark_memory_compute_state WHERE owner_id=%s",
+            "SELECT object_type,object_code,input_hash,output_hash,next_compute_at,dirty FROM spark_persona_core_profile_compute_state WHERE owner_id=%s",
             (site.owner,),
         ):
             if not dirty:
@@ -156,7 +156,7 @@ class Work:
             self.changed = {
                 r[0]
                 for r in site.execute(
-                    "SELECT source_id FROM spark_site_change_log WHERE owner_id=%s AND confirmed_at IS NULL AND event_no<=%s",
+                    "SELECT source_id FROM spark_persona_core_source_change_log WHERE owner_id=%s AND confirmed_at IS NULL AND event_no<=%s",
                     (site.owner, mark),
                 )
             }
@@ -322,7 +322,7 @@ class Work:
         site = self.site
         for (kind, code), (rev, token, out, due) in self.updates.items():
             site.execute(
-                """INSERT INTO spark_memory_compute_state(owner_id,object_type,object_code,rule_version,input_hash,output_hash,last_event_no,next_compute_at,status)
+                """INSERT INTO spark_persona_core_profile_compute_state(owner_id,object_type,object_code,rule_version,input_hash,output_hash,last_event_no,next_compute_at,status)
             VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'succeeded')
             ON DUPLICATE KEY UPDATE rule_version=excluded.rule_version,input_hash=excluded.input_hash,
             output_hash=excluded.output_hash,last_event_no=excluded.last_event_no,last_compute_at=current_timestamp,
@@ -331,7 +331,7 @@ class Work:
             )
         for kind, definitions in (("profile", PROFILES), ("observation", OBSERVATIONS)):
             site.execute(
-                "DELETE FROM spark_memory_compute_state WHERE owner_id=%s AND object_type=%s AND object_code NOT IN %s",
+                "DELETE FROM spark_persona_core_profile_compute_state WHERE owner_id=%s AND object_type=%s AND object_code NOT IN %s",
                 (
                     site.owner,
                     kind,

@@ -228,13 +228,14 @@ def stage(tenant, uid, *, initial=False):
                 raise ValueError("重复的来源编号")
             keys = tuple(touched | docs.keys()) or ("",)
             rows = site.execute(
-                "SELECT id,body FROM spark_site_docs WHERE owner_id=%s AND id IN %s",
+                "SELECT id,body FROM spark_persona_core_source_record WHERE owner_id=%s AND id IN %s",
                 (site.owner, keys),
             )
         else:
             touched = managed
             rows = site.execute(
-                "SELECT id,body FROM spark_site_docs WHERE owner_id=%s", (site.owner,)
+                "SELECT id,body FROM spark_persona_core_source_record WHERE owner_id=%s",
+                (site.owner,),
             )
         old = {k: json.loads(v) for k, v in rows}
         withdrawn = set(site.get("withdrawn", []))
@@ -250,7 +251,7 @@ def stage(tenant, uid, *, initial=False):
             site.set("spark_removed", sorted((removed - restore) | drop))
         if drop:
             site.execute(
-                "DELETE FROM spark_site_docs WHERE owner_id=%s AND id IN %s",
+                "DELETE FROM spark_persona_core_source_record WHERE owner_id=%s AND id IN %s",
                 (site.owner, tuple(drop)),
             )
             for key in sorted(drop):
@@ -259,7 +260,7 @@ def stage(tenant, uid, *, initial=False):
             if old.get(key) == item:
                 continue
             site.execute(
-                """INSERT INTO spark_site_docs(owner_id,id,body) VALUES(%s,%s,%s)
+                """INSERT INTO spark_persona_core_source_record(owner_id,id,body) VALUES(%s,%s,%s)
                 ON DUPLICATE KEY UPDATE body=excluded.body""",
                 (site.owner, key, encode(item)),
             )
@@ -276,7 +277,7 @@ def stage(tenant, uid, *, initial=False):
                     if fresh[f][1] in affected
                 ]
                 rows = site.execute(
-                    "SELECT id,body FROM spark_site_docs WHERE owner_id=%s AND id IN %s",
+                    "SELECT id,body FROM spark_persona_core_source_record WHERE owner_id=%s AND id IN %s",
                     (site.owner, tuple(keys) or ("",)),
                 )
                 index = {k: json.loads(v) for k, v in rows}

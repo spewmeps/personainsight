@@ -22,8 +22,11 @@ class PolicyStoreTests(TestCase):
 
     def tearDown(self):
         with transaction() as cur:
-            for t in ("spark_profile_policy_runtime", "spark_profile_policy_revision"):
-                cur.execute(f"DELETE FROM {t} WHERE tenant=%s", (self.tenant,))
+            for t in (
+                "spark_persona_core_schedule_policy_runtime",
+                "spark_persona_core_schedule_policy_revision",
+            ):
+                cur.execute(f"DELETE FROM {t} WHERE tenant_id=%s", (self.tenant,))
 
     def test_race(self):
         s = store.snapshot(self.tenant)

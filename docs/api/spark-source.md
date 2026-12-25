@@ -12,7 +12,7 @@
 ./scripts/dev/run_stack.sh
 ```
 
-建表脚本见 [spark.sql](../../db/spark.sql)。导入器一次事务读取 `example/datasets/user_data/*.json`，跳过已有 uid，包含已删除用户。迁移中断时事务回滚。原文件保留供演示和恢复，后续修改以源表为准。未提供的 w3id 和姓名用空字符串，未提供的登录时间留空。负数行为 ID 留给样本，业务写入建议使用正数。主键已包含 uid 索引。
+建表脚本见 [spark.sql](../../db/external/spark.sql)。导入器一次事务读取 `example/datasets/user_data/*.json`，跳过已有 uid，包含已删除用户。迁移中断时事务回滚。原文件保留供演示和恢复，后续修改以源表为准。未提供的 w3id 和姓名用空字符串，未提供的登录时间留空。负数行为 ID 留给样本，业务写入建议使用正数。主键已包含 uid 索引。
 
 ## 写入约定
 
@@ -48,7 +48,7 @@ SET del_flag=1, is_flash=0 WHERE id=90000101;
 
 ## 发布与核查
 
-统一 Worker 启动即扫描，以后每 600 秒发现待处理 uid。默认仅租户 demo 的 extended 接入，其他租户需显式配置 MEM0_SOURCE_TENANT 与 MEM0_TENANT 一致。内部待办轮询仍为 3 秒。首次或缺少行为映射时读取用户快照。后续只读取待处理行为，画像行有变化时单独比较完整画像 JSON。使用 `spark_site_settings` 的 `spark_feed_keys` 映射识别旧记录，未出现在增量中的其他行为保持不变。详见[增量设计](../design/memory-extension-design.md)。不同用户共用现有并发和模型限流。删除优先。实际完成时间还取决于排队和模型耗时。
+统一 Worker 启动即扫描，以后每 600 秒发现待处理 uid。默认仅租户 demo 的 extended 接入，其他租户需显式配置 MEM0_SOURCE_TENANT 与 MEM0_TENANT 一致。内部待办轮询仍为 3 秒。首次或缺少行为映射时读取用户快照。后续只读取待处理行为，画像行有变化时单独比较完整画像 JSON。使用 `spark_persona_core_sync_user_state` 的 `spark_feed_keys` 映射识别旧记录，未出现在增量中的其他行为保持不变。详见[增量设计](../design/memory-extension-design.md)。不同用户共用现有并发和模型限流。删除优先。实际完成时间还取决于排队和模型耗时。
 
 同一用户的源数据转换失败会保留待同步状态，修正后下轮重试。发布失败按原队列重试，重试耗尽后下一轮源表扫描可重新调度。核验 Mem0 成功后，发布、变更日志确认和 is_flash=1 在同一事务提交。通过 openGauss 行版本 xmin 校验，期间再修改的行保留 0。该标记表示该版已按权限、撤回与时效规则处理，不能直接等同于向量数量。若改为跨库部署，需要另行设计跨库确认。
 

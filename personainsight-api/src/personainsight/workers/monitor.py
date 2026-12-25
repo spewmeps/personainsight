@@ -31,7 +31,7 @@ def summary(tenant, days):
     scope = "(owner_id LIKE %s OR owner_id LIKE %s) AND created_at BETWEEN %s AND %s"
     with transaction() as c:
         c.execute(
-            f"""SELECT {day},count(*),count(confirmed_at) FROM spark_site_change_log
+            f"""SELECT {day},count(*),count(confirmed_at) FROM spark_persona_core_source_change_log
             WHERE {scope} GROUP BY 1""",
             bounds,
         )
@@ -41,7 +41,7 @@ def summary(tenant, days):
             f"""SELECT {day},count(CASE WHEN state='succeeded' THEN 1 END),
             count(DISTINCT CASE WHEN state='succeeded' THEN split_part(owner_id,':',2) END),
             count(CASE WHEN state<>'succeeded' THEN 1 END)
-            FROM spark_memory_sync_audit WHERE {scope}
+            FROM spark_persona_core_sync_audit_log WHERE {scope}
             AND state IN ('succeeded','failed','retry_wait','error') GROUP BY 1""",
             bounds,
         )
@@ -49,31 +49,31 @@ def summary(tenant, days):
             series[key].update(published=published, users=users, failures=failures)
         window = (tenant, start.timestamp(), now.timestamp())
         c.execute(
-            """SELECT source_kind,state,count(*),max(started)
-            FROM spark_profile_execution WHERE tenant=%s AND started BETWEEN %s AND %s
-            AND uid IS NULL GROUP BY source_kind,state ORDER BY 4 DESC""",
+            """SELECT source_kind,state,count(*),max(started_at)
+            FROM spark_persona_core_schedule_execution WHERE tenant_id=%s AND started_at BETWEEN %s AND %s
+            AND user_id IS NULL GROUP BY source_kind,state ORDER BY 4 DESC""",
             window,
         )
         timers = [dict(kind=k, state=s, count=n, last=t) for k, s, n, t in c]
         c.execute(
-            """SELECT to_char(to_timestamp(started) AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'),
+            """SELECT to_char(to_timestamp(started_at) AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'),
             count(CASE WHEN state='succeeded' THEN 1 END),
             count(CASE WHEN state IN ('error','failed','interrupted') THEN 1 END)
-            FROM spark_profile_execution WHERE tenant=%s AND started BETWEEN %s AND %s
-            AND uid IS NULL GROUP BY 1""",
+            FROM spark_persona_core_schedule_execution WHERE tenant_id=%s AND started_at BETWEEN %s AND %s
+            AND user_id IS NULL GROUP BY 1""",
             window,
         )
         for key, ok, errors in c:
             series[key].update(timer_ok=ok, timer_errors=errors)
         # Only final successes and outstanding tasks count. A retry is not another deadline.
         c.execute(
-            """SELECT level_no,count(*),sum(on_time),sum(outstanding) FROM (
-            SELECT level_no, CASE WHEN finished<=due THEN 1 ELSE 0 END AS on_time,
-            0 AS outstanding FROM spark_profile_execution WHERE tenant=%s AND due BETWEEN %s AND %s
-            AND state='succeeded' AND level_no>=0 AND finished IS NOT NULL
-            UNION ALL SELECT level_no,0,1 FROM spark_profile_queue WHERE tenant=%s
-            AND due BETWEEN %s AND %s AND level_no>=0
-            ) AS events GROUP BY level_no ORDER BY level_no""",
+            """SELECT priority_level,count(*),sum(on_time),sum(outstanding) FROM (
+            SELECT priority_level, CASE WHEN finished_at<=due_at THEN 1 ELSE 0 END AS on_time,
+            0 AS outstanding FROM spark_persona_core_schedule_execution WHERE tenant_id=%s AND due_at BETWEEN %s AND %s
+            AND state='succeeded' AND priority_level>=0 AND finished_at IS NOT NULL
+            UNION ALL SELECT priority_level,0,1 FROM spark_persona_core_schedule_queue WHERE tenant_id=%s
+            AND due_at BETWEEN %s AND %s AND priority_level>=0
+            ) AS events GROUP BY priority_level ORDER BY priority_level""",
             window * 2,
         )
         deadlines = [dict(level=k, total=n, timely=t, pending=p) for k, n, t, p in c]

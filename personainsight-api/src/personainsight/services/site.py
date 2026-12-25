@@ -46,10 +46,10 @@ class Site(LocalStore):
 
     def sync_status(self, version):
         state, attempt, retry, error, priority, unconfirmed = self.execute(
-            """SELECT j.state,j.attempt,j.next_retry,j.error,p.priority,
-            (SELECT count(*) FROM spark_site_change_log WHERE owner_id=r.owner_id AND confirmed_at IS NULL)
-            FROM spark_site_revision r LEFT JOIN spark_site_pending p ON p.owner_id=r.owner_id
-            LEFT JOIN spark_site_jobs j ON j.owner_id=r.owner_id AND j.version=%s
+            """SELECT j.state,j.attempt_count,j.next_retry_at,j.error_message,p.priority,
+            (SELECT count(*) FROM spark_persona_core_source_change_log WHERE owner_id=r.owner_id AND confirmed_at IS NULL)
+            FROM spark_persona_core_source_revision r LEFT JOIN spark_persona_core_sync_pending_user p ON p.owner_id=r.owner_id
+            LEFT JOIN spark_persona_core_sync_task j ON j.owner_id=r.owner_id AND j.version=%s
             WHERE r.owner_id=%s""",
             (version, self.owner),
         ).fetchone()
@@ -99,11 +99,11 @@ class Site(LocalStore):
         v = self.version()
         with self.write():
             self.execute(
-                "INSERT INTO spark_site_jobs(owner_id,version,state,attempt,next_retry,error) VALUES(%s,%s,'queued',0,0,NULL) ON DUPLICATE KEY UPDATE NOTHING",
+                "INSERT INTO spark_persona_core_sync_task(owner_id,version,state,attempt_count,next_retry_at,error_message) VALUES(%s,%s,'queued',0,0,NULL) ON DUPLICATE KEY UPDATE NOTHING",
                 (self.owner, v),
             )
         row = self.execute(
-            "SELECT state,attempt,next_retry,error FROM spark_site_jobs WHERE owner_id=%s AND version=%s",
+            "SELECT state,attempt_count,next_retry_at,error_message FROM spark_persona_core_sync_task WHERE owner_id=%s AND version=%s",
             (self.owner, v),
         ).fetchone()
         return {
@@ -130,7 +130,8 @@ class Site(LocalStore):
             self.engine.task_id = v
             journal = Journal(self, v)
             pending = self.execute(
-                "SELECT 1 FROM spark_site_pending WHERE owner_id=%s", (self.owner,)
+                "SELECT 1 FROM spark_persona_core_sync_pending_user WHERE owner_id=%s",
+                (self.owner,),
             ).fetchone()
             if (
                 not pending
@@ -166,7 +167,7 @@ class Site(LocalStore):
 
             def update(state, retry=0, error=None):
                 self.execute(
-                    "UPDATE spark_site_jobs SET updated_at=current_timestamp,state=%s,attempt=%s,next_retry=%s,error=%s WHERE owner_id=%s AND version=%s",
+                    "UPDATE spark_persona_core_sync_task SET updated_at=current_timestamp,state=%s,attempt_count=%s,next_retry_at=%s,error_message=%s WHERE owner_id=%s AND version=%s",
                     (state, attempt + 1, retry, error, self.owner, v),
                 )
 
@@ -178,7 +179,7 @@ class Site(LocalStore):
                 update("running")
                 # Also recover interrupted maintenance/manual jobs without new events.
                 self.execute(
-                    """INSERT INTO spark_site_pending(owner_id,changed_at,priority)
+                    """INSERT INTO spark_persona_core_sync_pending_user(owner_id,changed_at,priority)
                     VALUES(%s,clock_timestamp() AT TIME ZONE 'UTC',%s)
                     ON DUPLICATE KEY UPDATE NOTHING""",
                     (self.owner, priority),
@@ -234,7 +235,7 @@ class Site(LocalStore):
                 with self.write():
                     if work.updates:
                         self.execute(
-                            """UPDATE spark_memory_compute_state SET dirty=true,status='running'
+                            """UPDATE spark_persona_core_profile_compute_state SET dirty=true,status='running'
                             WHERE owner_id=%s AND (object_type,object_code) IN %s""",
                             (self.owner, tuple(work.updates)),
                         )
@@ -278,7 +279,7 @@ class Site(LocalStore):
                         raise RuntimeError("过时任务禁止发布")
                     if lease_id := getattr(resources, "lease_id", None):
                         if not self.execute(
-                            "SELECT 1 FROM spark_profile_lease WHERE execution_id=%s AND owner_id=%s AND expires>extract(epoch FROM clock_timestamp()) FOR UPDATE",
+                            "SELECT 1 FROM spark_persona_core_schedule_lease WHERE execution_id=%s AND owner_id=%s AND expires_at>extract(epoch FROM clock_timestamp()) FOR UPDATE",
                             (lease_id, self.owner),
                         ).fetchone():
                             raise DeferredCall()
@@ -299,7 +300,8 @@ class Site(LocalStore):
                         },
                     )
                     self.execute(
-                        "DELETE FROM spark_site_pending WHERE owner_id=%s", (self.owner,)
+                        "DELETE FROM spark_persona_core_sync_pending_user WHERE owner_id=%s",
+                        (self.owner,),
                     )
                     acknowledge(self)
                     update("succeeded")
@@ -325,11 +327,11 @@ class Site(LocalStore):
             except DeferredCall:
                 with self.write():
                     self.execute(
-                        "UPDATE spark_memory_compute_state SET status='pending' WHERE owner_id=%s AND status='running'",
+                        "UPDATE spark_persona_core_profile_compute_state SET status='pending' WHERE owner_id=%s AND status='running'",
                         (self.owner,),
                     )
                     self.execute(
-                        "UPDATE spark_site_jobs SET state='queued',attempt=%s,next_retry=0 WHERE owner_id=%s AND version=%s",
+                        "UPDATE spark_persona_core_sync_task SET state='queued',attempt_count=%s,next_retry_at=0 WHERE owner_id=%s AND version=%s",
                         (attempt, self.owner, v),
                     )
                 raise
@@ -337,7 +339,7 @@ class Site(LocalStore):
                 n = attempt
                 with self.write():
                     self.execute(
-                        "UPDATE spark_memory_compute_state SET status='failed' WHERE owner_id=%s AND status='running'",
+                        "UPDATE spark_persona_core_profile_compute_state SET status='failed' WHERE owner_id=%s AND status='running'",
                         (self.owner,),
                     )
                     if self.version() != v or journal.watermark() != journal.mark:
