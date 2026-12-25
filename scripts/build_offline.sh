@@ -5,17 +5,16 @@ cd "$(dirname "$0")/.."
 base=${OFFLINE_BASE:-profile-python:cp313}
 docker image inspect "$base" >/dev/null
 uv pip check
-diff -u requirements.lock <(uv pip freeze)
-.venv/bin/python test_upstream.py
+diff -u backend/requirements.lock <(uv pip freeze)
+.venv/bin/python -m tests.test_upstream
 mkdir -p .runtime
 work=$(mktemp -d "$PWD/.runtime/images.XXXXXXXX")
 trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$work"' EXIT
-mkdir -p "$work"/{backend/app/doc,backend/cache/mem0-demo,console,ui}
-archive=$(.venv/bin/python -c 'from src.server.upstream import server_archive; print(server_archive())')
+mkdir -p "$work"/{backend/app,backend/cache/mem0-demo,console,ui}
+archive=$(.venv/bin/python -c 'from backend.server.upstream import server_archive; print(server_archive())')
 cp "$archive" "$work/backend/cache/mem0-demo/"
 cp -a .venv/lib/python3.13/site-packages "$work/backend/packages"
-cp doc/mem0-upstream.json "$work/backend/app/doc/"
-tar -cf - src fixtures config/*.yaml config/memory/*.yaml user_data/*.json *.py LICENSE.mem0 | tar -C "$work/backend/app" -xf -
+tar --exclude=__pycache__ -cf - backend data/fixtures config/*.yaml config/memory/*.yaml data/user_data/*.json LICENSE.mem0 | tar -C "$work/backend/app" -xf -
 chmod -R a+rX "$work/backend"
 cat > "$work/backend/Dockerfile" <<'EOF'
 ARG BASE=python:3.13-slim
@@ -27,9 +26,9 @@ COPY cache /opt/cache
 COPY app/ ./
 RUN mkdir -p .runtime .demo-data && chown -R 10001:10001 .runtime .demo-data
 USER 10001:10001
-CMD ["python","-m","src.backend"]
+CMD ["python","-m","backend"]
 EOF
-version=$(.venv/bin/python -c 'from src.common.config import os; print(os.getenv("PERSONA_VERSION","local"))')
+version=$(.venv/bin/python -c 'from backend.common.config import os; print(os.getenv("PERSONA_VERSION","local"))')
 docker build --build-arg BASE="$base" -t "personainsight-backend:$version" "$work/backend"
 [[ ${1:-} == backend ]] && exit 0
 tar -C dashboard --exclude=node_modules --exclude=.next --exclude='.env*' -cf - . | tar -C "$work/ui" -xf -

@@ -16,7 +16,9 @@ services:
   backend:
     <<: *service
     image: personainsight-backend:${PERSONA_VERSION:-local}
-    build: .
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     env_file: .env
     environment:
       MEM0_API_HOST: 0.0.0.0

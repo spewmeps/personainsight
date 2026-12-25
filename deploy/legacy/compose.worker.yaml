@@ -1,0 +1,51 @@
+services:
+  profile-worker:
+    build:
+      context: ../..
+      dockerfile: deploy/legacy/Dockerfile.worker
+      args:
+        PYTHON_IMAGE: ${WORKER_PYTHON_IMAGE:-python:3.13-slim}
+    image: mem0-profile-worker:local
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 10m
+    environment:
+      MEM0_DB_DSN: ${MEM0_DB_DSN:?请在根目录 .env 配置 MEM0_DB_DSN}
+      MEM0_SERVER_URL: ${MEM0_SERVER_URL:?请在根目录 .env 配置 MEM0_SERVER_URL}
+      MEM0_SERVER_KEY: ${MEM0_SERVER_KEY:?请在根目录 .env 配置 MEM0_SERVER_KEY}
+      LLM_API_KEY: ${LLM_API_KEY:?请在根目录 .env 配置 LLM_API_KEY}
+      LLM_BASE_URL: ${LLM_BASE_URL:?请在根目录 .env 配置 LLM_BASE_URL}
+      LLM_MODEL: ${LLM_MODEL:?请在根目录 .env 配置 LLM_MODEL}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:?请在根目录 .env 配置 EMBEDDING_MODEL}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-180}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      VECTOR_DIMENSION: ${VECTOR_DIMENSION:-1024}
+      MEM0_DB_TIMEOUT: ${MEM0_DB_TIMEOUT:-5}
+      MEM0_API_TIMEOUT: ${MEM0_API_TIMEOUT:-180}
+      MEM0_TENANT: ${MEM0_TENANT:-demo}
+      MEM0_SOURCE_TENANT: ${MEM0_SOURCE_TENANT:-demo}
+      MEM0_SYNC_SUBJECTS: ${MEM0_SYNC_SUBJECTS:-4}
+      MEM0_SYNC_LLM: ${MEM0_SYNC_LLM:-1}
+      MEM0_SYNC_BATCHES: ${MEM0_SYNC_BATCHES:-3}
+      MEM0_SYNC_FOCUS: ${MEM0_SYNC_FOCUS:-10}
+      MEM0_SYNC_PREFERENCES: ${MEM0_SYNC_PREFERENCES:-30}
+      SCHEDULE_CONFIG_FILE: ${SCHEDULE_CONFIG_FILE:-config/schedule.yaml}
+      MODEL_HOURLY_LIMIT: ${MODEL_HOURLY_LIMIT:-720}
+      MODEL_MAX_CONCURRENCY:
+      INIT_ENABLED:
+      INIT_SCHEDULE_MODE:
+      INIT_BATCH:
+      DAILY_ENABLED:
+      DAILY_SCHEDULE_MODE:
+      SCAN_INTERVAL_MINUTES:
+      CONFIG_RELOAD_SECONDS:
+    volumes:
+      - ../../config:/app/config:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.demo-data:uid=10001,gid=10001,mode=0700
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]

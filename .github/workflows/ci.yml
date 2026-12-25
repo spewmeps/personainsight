@@ -10,10 +10,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -r requirements.txt -c requirements.lock && pip check
-      - run: python -m unittest discover && python test_upstream.py
+      - run: pip install -r backend/requirements.txt -c backend/requirements.lock && pip check
+      - run: python -m unittest discover && python -m tests.test_upstream
       - run: |
           cp .env.example .env
           test "$(docker compose config --services | sort | xargs)" = "backend dashboard"
           docker compose build
-          docker compose run --rm --no-deps backend python -m unittest discover
+          docker compose run --rm --no-deps backend python -m backend.demo list

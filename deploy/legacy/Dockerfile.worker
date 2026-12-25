@@ -1,0 +1,14 @@
+ARG PYTHON_IMAGE=python:3.13-slim
+FROM ${PYTHON_IMAGE}
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY deploy/legacy/requirements-worker.txt .
+ARG PREINSTALLED=false
+RUN if [ "$PREINSTALLED" != true ]; then python -m pip install --no-cache-dir -r requirements-worker.txt || exit 1; fi && useradd --create-home -u 10001 worker && mkdir .runtime .demo-data && chown worker .runtime .demo-data
+COPY --chown=worker:worker backend/ backend/
+COPY --chown=worker:worker data/fixtures/ data/fixtures/
+COPY --chown=worker:worker config/schedule.yaml config/schedule.yaml
+COPY --chown=worker:worker config/memory/ config/memory/
+RUN chmod -R a+rX /app/backend /app/config /app/data
+USER worker
+CMD ["python","-m","backend.sync.dispatch"]

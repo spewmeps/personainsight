@@ -1,0 +1,326 @@
+"""Website evidence routing and bounded, evidence-backed observations."""
+
+from collections import defaultdict
+
+from backend.common.config import timestamp
+from backend.lifecycle.policy import DAYS, category
+from backend.storage.registry import BY_NAME, GROUP_DEFS, OBSERVATIONS, PROFILES
+
+CATEGORIES = {s.name: tuple(s.groups) for s in BY_NAME.values() if s.enabled}
+GROUPS = {k: v["name"] for k, v in GROUP_DEFS.items()}
+RULES = {k: v["rule"] for k, v in GROUP_DEFS.items()}
+DIRECTIONS = {
+    k: tuple(o.name for o in OBSERVATIONS.values() if o.enabled and o.group == k)
+    for k in GROUPS
+}
+MODELS = {k: (p.name, p.rule) for k, p in PROFILES.items() if p.enabled}
+DIRECTION_GROUP = {o.name: o.group for o in OBSERVATIONS.values() if o.enabled}
+
+
+def catalog():
+    return {
+        "groups": [
+            {"key": k, "name": name, "directions": DIRECTIONS[k], "rule": RULES[k]}
+            for k, name in GROUPS.items()
+        ],
+        "models": [
+            {"key": k, "name": name, "rule": rule} for k, (name, rule) in MODELS.items()
+        ],
+        "sources": [
+            {
+                "id": BY_NAME[name].id,
+                "name": name,
+                "groups": groups,
+                "ttl": f"{DAYS[name]} 天"
+                if DAYS[name]
+                else "长期保留"
+                if name in ("火花奖", "创新先锋")
+                else "按状态",
+            }
+            for name, groups in CATEGORIES.items()
+        ],
+    }
+
+
+def observations(site, docs, topics, parts, review_history, blocked, *, rule):
+    by = defaultdict(list)
+    for key in sorted(docs, key=lambda k: docs[k].get("occurred_at", ""), reverse=True):
+        by[category(docs[key])].append(key)
+    # Superseded reviews may support a dated comparison only, never a current skill.
+    docs = {**docs, **review_history}
+    result = []
+    params = rule.parameters
+
+    def emit(text, refs, topic=None):
+        direction = rule.name
+        refs = list(dict.fromkeys(refs))
+        if not refs or blocked(text):
+            return
+        group = DIRECTION_GROUP[direction]
+        if any(group not in CATEGORIES.get(category(docs[k]), ()) for k in refs):
+            raise ValueError("观察引用了范围以外的来源")
+        articles = {docs[k]["article_id"] for k in refs if docs[k].get("article_id")}
+        item = {
+            "kind": "observation",
+            "field": direction,
+            "text": text,
+            "refs": refs,
+            "group": group,
+            "article_count": len(articles),
+        }
+        if topic:
+            item["topic"] = topic
+        result.append(item)
+
+    def day(k):
+        return timestamp(docs[k]["occurred_at"]).date()
+
+    def unique(keys, field):
+        return {docs[k][field] for k in keys}
+
+    def most(keys, field):
+        groups = defaultdict(list)
+        for k in keys:
+            if docs[k].get(field):
+                groups[docs[k][field]].append(k)
+        return max(groups.items(), key=lambda pair: len(pair[1]), default=(None, []))
+
+    views = by["浏览内容"]
+    calc = rule.calculator
+    if calc == "technical_interest":
+        for topic, refs, explicit in topics:
+            if explicit:
+                continue
+            days = len({day(k) for k in refs if docs[k].get("action") == "view"})
+            count = len(
+                {
+                    docs[k]["article_id"]
+                    for k in refs
+                    if docs[k].get("action") == "favorite"
+                }
+            )
+            emit(
+                f"近期在 {days} 天浏览过{topic}相关内容，收藏了 {count} 篇相关文章，可能关注该方向。",
+                refs,
+                topic,
+            )
+    if calc == "evolution":
+        # Compare two equal spans. Keep all observations distinct from explicit follows.
+        periods = defaultdict(lambda: [[], []])
+        for key in views:
+            for topic in set(site.articles[docs[key]["article_id"]]["topics"]):
+                if not blocked(topic):
+                    periods[topic][
+                        int((site.today.date() - day(key)).days < 15)
+                    ].append(key)
+        changes = [
+            (abs(len(b) - len(a)), t, a, b)
+            for t, (a, b) in periods.items()
+            if a and b and len(unique(a + b, "article_id")) > 1 and len(a) != len(b)
+        ]
+        if changes:
+            _, topic, a, b = max(changes)
+            emit(
+                f"{topic}相关浏览从前 15 天的 {len(a)} 次变为近 15 天的 {len(b)} 次。",
+                a + b,
+                topic,
+            )
+    if calc == "focus":
+        topic, searches = most(by["搜索"], "topic")
+        if len(searches) >= params["min_events"]:
+            emit(
+                f"近 {DAYS['搜索']} 天曾 {len(searches)} 次检索{topic}，反复查找该主题的资料。",
+                searches,
+                topic,
+            )
+
+    if calc == "reading_behavior" and (
+        len(unique(views, "article_id")) >= params["min_articles"]
+        and len({day(k) for k in views}) >= params["min_active_days"]
+    ):
+        emit(
+            f"近 {DAYS['浏览内容']} 天有 {len({day(k) for k in views})} 天浏览记录，共 {len(views)} 次，涉及 {len(unique(views, 'article_id'))} 篇文章。",
+            views,
+        )
+    if calc == "content_preference":
+        fmt, reads = most(views, "format")
+        if (
+            len(unique(reads, "article_id")) >= params["min_articles"]
+            and len({day(k) for k in reads}) >= params["min_active_days"]
+        ):
+            emit(
+                f"近 {DAYS['浏览内容']} 天反复阅读「{fmt}」类内容，涉及 {len(unique(reads, 'article_id'))} 篇文章。这是行为线索。",
+                reads,
+            )
+    if calc == "interaction_preference" and "preferences" in parts:
+        part = parts["preferences"]
+        emit(part["text"], part["refs"])
+    if calc == "ability":
+        skills = [
+            k
+            for k in by["擅长领域"]
+            if docs[k].get("reviewer") and docs[k].get("evidence")
+        ]
+        if skills:
+            refs = skills[:3]
+            emit(
+                "近期技能评审记录显示，"
+                + "、".join(f"{docs[k]['skill']}（{docs[k]['level']}）" for k in refs)
+                + "。",
+                refs,
+            )
+    if calc == "experience":
+        skills = [
+            k
+            for k in by["擅长领域"]
+            if docs[k].get("reviewer") and docs[k].get("evidence")
+        ]
+        if skills:
+            r = docs[skills[0]]
+            emit(
+                f"在{r['project']}的{r['skill']}实践中，{r['evidence']}",
+                skills[:1],
+            )
+    if calc == "growth":
+        skills = [
+            k
+            for k in by["擅长领域"]
+            if docs[k].get("reviewer") and docs[k].get("evidence")
+        ]
+        if skills:
+            for k in skills:
+                prior = next(
+                    (
+                        j
+                        for j in sorted(review_history, key=day, reverse=True)
+                        if docs[j]["skill"] == docs[k]["skill"]
+                        and day(j) < day(k)
+                        and docs[j]["level"] != docs[k]["level"]
+                    ),
+                    None,
+                )
+                if prior:
+                    emit(
+                        f"{docs[k]['skill']}的评审记录从{docs[prior]['level']}变为{docs[k]['level']}。",
+                        [prior, k],
+                    )
+                    break
+    if calc == "responsibility":
+        owners = [
+            k
+            for k in by["技术要素Owner"]
+            if docs[k].get("scope") and docs[k].get("element")
+        ][:2]
+        if owners:
+            emit(
+                "职责记录包括"
+                + "、".join(f"{docs[k]['element']}的{docs[k]['scope']}" for k in owners)
+                + "。",
+                owners,
+            )
+    if calc == "task":
+        if "current_focus" in parts:
+            part = parts["current_focus"]
+            emit(part["text"], part["refs"])
+        tasks = [
+            k
+            for k in by["难题揭榜"]
+            if all(
+                docs[k].get(f)
+                for f in ("project", "topic", "contribution", "task_id", "challenge")
+            )
+            and docs[k].get("status") in ("已揭榜", "方案复核", "联合攻关", "待验收")
+        ]
+        if tasks:
+            k = tasks[0]
+            r = docs[k]
+            emit(
+                f"{r['project']}的{r['topic']}处于{r['status']}阶段，本人分工为{r['contribution']}。",
+                [k],
+            )
+    if calc == "difficulty":
+        tasks = [
+            k
+            for k in by["难题揭榜"]
+            if all(
+                docs[k].get(f)
+                for f in ("project", "topic", "contribution", "task_id", "challenge")
+            )
+            and docs[k].get("status") in ("已揭榜", "方案复核", "联合攻关", "待验收")
+        ]
+        if tasks:
+            for k in tasks:
+                r = docs[k]
+                linked = [
+                    j
+                    for j in by["接口专家领域"]
+                    if docs[j].get("task_id") == r["task_id"]
+                    and r["challenge"] in docs[j].get("request", "")
+                ]
+                if linked:
+                    emit(
+                        f"{r['project']}尚需处理「{r['challenge']}」，该问题也出现在同一任务的技术咨询中。",
+                        [k, linked[0]],
+                    )
+                    break
+    if calc == "cooperation":
+        name, contacts = most(
+            [k for k in by["接口专家领域"] if docs[k].get("response")], "requester"
+        )
+        if len(contacts) > 1:
+            emit(
+                f"针对{name}发起的 {len(contacts)} 次咨询提供了技术答复，涉及"
+                + "、".join(sorted(unique(contacts, "domain")))
+                + "。",
+                contacts,
+            )
+    if calc == "team_role":
+        roles = [
+            k
+            for k in by["加入的会战/突击队"]
+            if all(docs[k].get(f) for f in ("team", "role", "action"))
+        ][:2]
+        if roles:
+            emit(
+                "；".join(
+                    f"在{docs[k]['team']}中以{docs[k]['role']}身份参与{docs[k]['action']}"
+                    for k in roles
+                )
+                + "。",
+                roles,
+            )
+        roots = [
+            k
+            for k in by["根技术领军/成员"]
+            if all(docs[k].get(f) for f in ("root", "role", "activity", "contribution"))
+        ]
+        if roots:
+            k = roots[0]
+            r = docs[k]
+            # Root-technology roles support expertise and collaboration, not award attribution.
+            emit(
+                f"在{r['root']}方向记录的角色为{r['role']}，参与{r['activity']}。",
+                [k],
+            )
+    if calc == "achievement":
+        for kind in ("火花奖", "创新先锋"):
+            if by[kind]:
+                k = by[kind][0]
+                r = docs[k]
+                if r.get("participation") and r.get("outcome"):
+                    emit(
+                        f"{kind}团队项目「{r['subject']}」记录为{r['outcome']}，本人参与{r['participation']}。",
+                        [k],
+                    )
+    if calc == "active_days":
+        refs = [
+            k
+            for ids in by.values()
+            for k in ids
+            if docs[k].get("occurred_at")
+            and (site.now.date() - day(k)).days < params["window_days"]
+        ]
+        days = len({day(k) for k in refs})
+        if days >= params["min_active_days"]:
+            emit(f"近{params['window_days']}天内有{days}个活跃日。", refs)
+    return result
