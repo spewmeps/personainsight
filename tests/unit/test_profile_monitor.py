@@ -23,12 +23,12 @@ class MonitorTests(TestCase):
                 for dataset in ("baseline", "extended"):
                     owner = prefix(tenant, dataset) + "42"
                     c.execute(
-                        """INSERT INTO memory_sync_audit(owner_id,version,watermark,state,counters)
+                        """INSERT INTO spark_memory_sync_audit(owner_id,version,watermark,state,counters)
                         VALUES(%s,'1',0,'succeeded','{}')""",
                         (owner,),
                     )
                     c.execute(
-                        """INSERT INTO site_change_log(owner_id,source_id,source_version,operation,checksum,confirmed_at)
+                        """INSERT INTO spark_site_change_log(owner_id,source_id,source_version,operation,checksum,confirmed_at)
                         VALUES(%s,'a',1,'INSERT','1',%s)""",
                         (owner, now if dataset == "extended" else None),
                     )
@@ -39,7 +39,7 @@ class MonitorTests(TestCase):
                     ("succeeded", "42"),
                 ):
                     c.execute(
-                        """INSERT INTO profile_execution(tenant,uid,source_kind,state,started,finished,due,level_no)
+                        """INSERT INTO spark_profile_execution(tenant,uid,source_kind,state,started,finished,due,level_no)
                         VALUES(%s,%s,%s,%s,%s,%s,%s,2)""",
                         (
                             tenant,
@@ -52,7 +52,7 @@ class MonitorTests(TestCase):
                         ),
                     )
                 c.execute(
-                    """INSERT INTO profile_queue(owner_id,tenant,uid,dataset,level_no,source_kind,first_seen,last_seen,due,ready)
+                    """INSERT INTO spark_profile_queue(owner_id,tenant,uid,dataset,level_no,source_kind,first_seen,last_seen,due,ready)
                     VALUES(%s,%s,'42','extended',2,'local',%s,%s,%s,%s)""",
                     (owner, tenant, t, t, t, t),
                 )

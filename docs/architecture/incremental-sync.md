@@ -26,7 +26,7 @@
 - [通用调度器](../../personainsight-api/src/personainsight/workers/runner.py) 负责分配空闲线程、按到期时间唤醒、隔离异常和停机排空。[共享资源池](../../personainsight-api/src/personainsight/workers/pools.py) 控制摘要和索引写入的并发。两者仅依赖 Python 标准库。
 - [同步适配器](../../personainsight-api/src/personainsight/workers/scheduler.py) 从 openGauss 读取轻量待办，每个在途主体独立使用数据库连接和 HTTP 客户端。[同步实现](../../personainsight-api/src/personainsight/services/site.py) 继续负责恢复、版本校验和发布。手动 sync 等待主体锁，自动任务拿不到锁时返回 busy。
 - 同一主体多次写入合并为一行。撤回、权限变更、纠正为 0，普通变更为 1，维护对账为 2，合并保留较高优先级。同级按最近变更时间排序。每个空位重新选取任务，不提前向线程池塞入整轮任务。成功后仅在有新待办或对账到期时加载原文。演示使用固定业务时钟，写入 clock 也会触发同步。
-- 版本失败的下次重试时间保存在 site_jobs。新变更会绕过旧的调度等待，再由版本检查判断是否可执行。旧快照不能确认新增事件。退出后会话锁自动释放，重启时重新审计，未完成任务从待办、变更日志及同步计划恢复。
+- 版本失败的下次重试时间保存在 spark_site_jobs。新变更会绕过旧的调度等待，再由版本检查判断是否可执行。旧快照不能确认新增事件。退出后会话锁自动释放，重启时重新审计，未完成任务从待办、变更日志及同步计划恢复。
 
 ### 私有模型与大批量写入
 
@@ -68,12 +68,12 @@ flowchart TD
 
 | 表 | 责任 |
 |---|---|
-| site_change_log | 按主体、来源、版本记录操作和摘要，不保存原文。未确认记录可重放 |
-| memory_sync_state | 每个来源的最新业务版本、已同步版本及删除标记 |
-| memory_source_ref | 来源到受管记忆的反向引用。保留同一 ID 历史版本的引用，便于撤回时清理历史 |
-| memory_delete_task | 先记录删除意图，再按主体验证并清理向量及历史。中断后按 ID 补偿 |
-| memory_sync_audit | 每次同步的状态、变更水位、增改删和复用数量、错误类型 |
-| site_jobs、site_pending | 用户级调度、失败退避和待处理提示 |
+| spark_site_change_log | 按主体、来源、版本记录操作和摘要，不保存原文。未确认记录可重放 |
+| spark_memory_sync_state | 每个来源的最新业务版本、已同步版本及删除标记 |
+| spark_memory_source_ref | 来源到受管记忆的反向引用。保留同一 ID 历史版本的引用，便于撤回时清理历史 |
+| spark_memory_delete_task | 先记录删除意图，再按主体验证并清理向量及历史。中断后按 ID 补偿 |
+| spark_memory_sync_audit | 每次同步的状态、变更水位、增改删和复用数量、错误类型 |
+| spark_site_jobs、spark_site_pending | 用户级调度、失败退避和待处理提示 |
 
 ## 写入约定
 

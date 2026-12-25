@@ -9,7 +9,13 @@ from mem0 import Memory
 from models import Settings
 
 from personainsight.core.resources import flag
+from personainsight.migrations.spark_tables import ADMIN, OLD_NAMES
 from personainsight.providers.memory.mem0.site_config import configuration
+
+# Keep the upstream metadata keys for ForeignKey("users.id") resolution.
+# SQLAlchemy renders Table.name for DDL and ORM queries.
+for logical_name in ADMIN:
+    Base.metadata.tables[logical_name].name = OLD_NAMES[logical_name]
 
 EDITABLE_SETTINGS = {"version", "custom_instructions"}
 if flag("MEM0_ALLOW_MODEL_OVERRIDES", False):
@@ -36,7 +42,7 @@ def initialize_admin():
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
         conn.exec_driver_sql(
-            "CREATE UNIQUE INDEX IF NOT EXISTS only_admin ON users(role) WHERE role='admin'"
+            "CREATE UNIQUE INDEX IF NOT EXISTS only_admin ON spark_admin_users(role) WHERE role='admin'"
         )
 
 

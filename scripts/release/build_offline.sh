@@ -14,7 +14,7 @@ mkdir -p "$work"/{backend/app,backend/cache/mem0-demo,console,ui}
 archive=$(.venv/bin/python -c 'from personainsight.providers.memory.mem0.upstream import server_archive; print(server_archive())')
 cp "$archive" "$work/backend/cache/mem0-demo"
 .venv/bin/python scripts/release/export_runtime.py "$work/backend/packages"
-tar --exclude=__pycache__ --exclude=.ruff_cache --exclude=".env*" -cf - personainsight-api/src licenses config/*.yaml config/memory/*.yaml | tar -C "$work/backend/app" -xf -
+tar --exclude=__pycache__ --exclude=.ruff_cache --exclude=".env*" -cf - personainsight-api/src db/init licenses config/*.yaml config/memory/*.yaml | tar -C "$work/backend/app" -xf -
 chmod -R a+rX "$work/backend"
 cat > "$work/backend/Dockerfile" <<'EOF'
 ARG BASE=python:3.13-slim

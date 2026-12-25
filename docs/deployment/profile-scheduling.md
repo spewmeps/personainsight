@@ -6,7 +6,7 @@
 
 ## 上线步骤
 
-1. 使用原项目的 openGauss 业务库、Spark 来源表和 Mem0 服务。API 和 Worker 必须使用相同租户、模型标识及向量维度。更新依赖后重启 API，其初始化过程会创建新增表。已有库也可先以业务库账户执行 `personainsight-api/src/personainsight/migrations/profile_schedule.sql`。该脚本可重复执行。
+1. 使用原项目的 openGauss 业务库、Spark 来源表和 Mem0 服务。API 和 Worker 必须使用相同租户、模型标识及向量维度。更新依赖后重启 API，其初始化过程会创建新增表。已有库也可先以业务库账户执行 `db/init/profile_schedule.sql`。该脚本可重复执行。
 2. 停止原租户的旧版 worker-all 和其他定时全量同步。旧进程没有新版本数据库锁。保留原 API 和 Dashboard。切换容器时用 `MEM0_AUTO_WORKER=0` 启动主服务，避免启动本地 Worker。
 3. 检查 `config/schedule.yaml`。建议先在测试租户压测。默认每小时最多 720 次画像摘要调用、最多 30 个并行主体。手工同步、外部在线推理和向量服务使用各自资源。按模型实际分配给本 Worker 的额度调整。单个主体串行调用摘要模型，多个主体并行。
 4. 在项目根目录按以下方式启动。生产由进程管理器负责重启。首次发布前使用 YAML，首次发布后使用数据库版本。环境变量优先，变量变更需重启进程。调度器默认每 60 秒重新加载，非法配置保留上一有效版本。时区变更需重启。
@@ -25,7 +25,7 @@ MEM0_PROFILE_SCHEDULER=1 .venv/bin/python -m personainsight.workers.scheduler
 ## 日常定时维护
 
 - 每秒处理已认证 Agent 本人发起的 profile 工具查询及本地高优先级撤回。Dashboard 浏览不提权。缺失画像 P0，旧画像有变化 P1，近期使用 Agent 的变化 P2，重要行为 P3，Spark 浏览 P4，初始化 P5/P6。没有有效变化时查询不触发模型。保留原发布校验，未发布或失效的画像不会被直接返回。
-- 默认每 10 分钟检查 site_pending 和 Spark 的 is_flash 标记。按租户、数据集、用户合并，跟踪最早时限。浏览默认合并 2 小时，最长 4 小时。时限使用首次待处理时间或检索时间，取最早期限。发布后原有版本校验和条件确认保护并发新增的数据。
+- 默认每 10 分钟检查 spark_site_pending 和 Spark 的 is_flash 标记。按租户、数据集、用户合并，跟踪最早时限。浏览默认合并 2 小时，最长 4 小时。时限使用首次待处理时间或检索时间，取最早期限。发布后原有版本校验和条件确认保护并发新增的数据。
 - 内置 fast、balanced、offpeak、bootstrap，选择 custom 时按星期 1–7 和起止时间自定义，跨天拆段，未覆盖或并发 0 暂停。工作高峰仅在有实时需求且触发条件满足时提高日常并发，上限受全局约束。严格限制自定义并发时将 peak_emergency_cap 设为 0。
 - 初始化窗口内实时、常规、补偿、初始化按 10/5/5/80 分配，平时按 50/30/10/10。每次调度至少记一份，额外模型调用完成后扣减权重。份额用于公平排队，不提供严格吞吐保证。任务进入时限的 90% 后优先补偿，失败重试受原版本重试保护和调度退避共同约束。最终失败留在队列，排查后用原项目单用户同步工具修复并确认版本。变更产生新版本时重新入队。
 - 每分钟写入到期人数及小时用量，在有历史数据时估算未来 15 分钟 P0 容量。00:00、05:00、07:00 核对未确认变更并生成快照。当前只记录 2 小时和 24 小时的到期数。时效取决于实测吞吐量。
@@ -37,7 +37,7 @@ MEM0_PROFILE_SCHEDULER=1 .venv/bin/python -m personainsight.workers.scheduler
 
 - 首次发布前各实例读取本地 YAML。可以原样发布，系统在同一事务保留文件快照 v0 并写入 v1。发布后同一租户以 openGauss 中最高版本为准，回滚生成新版本。还原 v0 仅恢复当时的值，不切换回文件管理。页面提供最近 25 个版本。
 - GET /site/console/profile-policy 返回当前配置、版本、指纹、历史、环境覆盖字段及调度器上次回执。PUT 同一路径提交 revision、fingerprint 和 config 或 restore。由服务端确定租户与操作者。版本或指纹过期返回 409，需重新加载。数据库主键 (tenant, revision) 防止并发覆盖。
-- 多个 API 实例应共享业务库和租户。修改前统一升级 API 和 Worker，检查各实例的环境覆盖。环境变量仍优先于数据库；建议仅保留部署所需的硬限制。调度器每轮加载后将版本、实际值及错误写入 profile_policy_runtime。保存成功仅表示持久化，需结合加载回执、心跳和执行记录判断上线情况。
+- 多个 API 实例应共享业务库和租户。修改前统一升级 API 和 Worker，检查各实例的环境覆盖。环境变量仍优先于数据库；建议仅保留部署所需的硬限制。调度器每轮加载后将版本、实际值及错误写入 spark_profile_policy_runtime。保存成功仅表示持久化，需结合加载回执、心跳和执行记录判断上线情况。
 - 每租户仍由一个调度器持有数据库会话锁。旧版 worker-all 不读取此策略，不得与新调度器同时消费同一来源。启用策略前按上文步骤切换进程。数据库不可用时禁止静默切回本地文件。
 
 ## 管理接口
@@ -53,7 +53,7 @@ MEM0_PROFILE_SCHEDULER=1 .venv/bin/python -m personainsight.workers.scheduler
 | queue | 实时待办数、最早入队时间、逾期数，按状态和等级分组，可按 uid 过滤 |
 | batches | 本租户最近 20 个批次的总量、剩余和失败人数，失败包含在剩余中 |
 
-执行表 profile_execution 每次尝试一行，调用明细 profile_call 保留约两小时，累计调用数保留在执行表。profile_queue 保存当前状态，profile_batch 保存批次，profile_activity 保存 Agent 最近访问时间。执行历史未自动删除，上线前按留存要求规划归档。该接口仅包含新调度器产生的执行数据。
+执行表 spark_profile_execution 每次尝试一行，调用明细 spark_profile_call 保留约两小时，累计调用数保留在执行表。spark_profile_queue 保存当前状态，spark_profile_batch 保存批次，spark_profile_activity 保存 Agent 最近访问时间。执行历史未自动删除，上线前按留存要求规划归档。该接口仅包含新调度器产生的执行数据。
 
 ## 双服务容器
 

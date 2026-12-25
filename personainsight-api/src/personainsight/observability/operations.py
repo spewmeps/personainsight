@@ -15,7 +15,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from personainsight.core.config import encode
 from personainsight.core.credentials import secret
 from personainsight.observability.telemetry import propagation, tracer
-from personainsight.repositories.database import transaction
+from personainsight.repositories.database import SCHEMA_VERSION, transaction
 
 counts = Counter()
 
@@ -101,8 +101,8 @@ def install(app):
             return JSONResponse({"status": "starting"}, 503)
         try:
             with transaction() as c:
-                c.execute("SELECT max(version) FROM persona_migrations")
-                if c.fetchone()[0] == 2:
+                c.execute("SELECT max(version) FROM spark_persona_migrations")
+                if c.fetchone()[0] == SCHEMA_VERSION:
                     return {"status": "ready"}
         except Exception:  # noqa: BLE001 - probes disclose no database details
             return JSONResponse({"status": "unavailable"}, 503)
@@ -118,7 +118,7 @@ def install(app):
             raise HTTPException(401)
         with transaction() as c:
             c.execute(
-                "SELECT state,count(*) FROM profile_queue WHERE tenant=%s GROUP BY state",
+                "SELECT state,count(*) FROM spark_profile_queue WHERE tenant=%s GROUP BY state",
                 (os.getenv("MEM0_TENANT", "demo"),),
             )
             queued = dict(c)

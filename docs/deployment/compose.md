@@ -56,7 +56,7 @@ docker compose --env-file .env -f docker/compose.yaml -f docker/compose.dev.yaml
 
 ## 独立数据库和构建
 
-在外部 openGauss 上准备业务库、业务账号及同名 Schema，启用 DataVec 和 BM25。启用 Spark 时预先准备 [来源表](../../personainsight-api/src/personainsight/migrations/spark.sql) 并按实际角色授予权限。设置 MEM0_DB_DSN 后可直接使用以下命令，不要求宿主 Python。首次启动会在目标库创建表，升级前请先备份。
+在外部 openGauss 上准备业务库、业务账号及同名 Schema，启用 DataVec 和 BM25。启用 Spark 时预先准备 [来源表](../../db/spark.sql) 并按实际角色授予权限。设置 MEM0_DB_DSN 后可直接使用以下命令，不要求宿主 Python。首次启动会在目标库创建表，升级前请先备份。
 
 ```bash
 docker compose --env-file .env -f docker/compose.yaml config --quiet
@@ -89,6 +89,6 @@ Compose 的端口映射采用根目录 MEM0_API_HOST、MEM0_API_PORT、MEM0_DASH
 
 - /health 检查 API 进程，/ready 检查数据库版本及后端启动状态。Dashboard 通过 /api/health 探活。容器健康状态无法证明真实模型额度或外部数据库高可用。
 - /metrics 要求独立 Bearer 凭据 METRICS_TOKEN，留空则自动生成 .runtime/metrics.key。可接入已有 [Prometheus](../../monitoring/prometheus/prometheus.yml) 和 [Grafana](../../monitoring/grafana/grafana.json)。指标按状态码、队列状态汇总。HTTP 日志含路由、请求 ID 和延迟。填写 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT 后导出 OTLP HTTP 追踪。管理端审计记录可能包含用户内容，请限制访问及保留时间。
-- API 启动时通过数据库锁和 persona_migrations 顺序执行结构升级。可在部署前单独运行 `./compose.sh run --rm --no-deps backend python -c 'from personainsight.repositories.database import initialize; initialize()'`。版本 1 建立业务基线，版本 2 新增任务租约。Mem0 管理表和模型向量表仍由适配器按需初始化。
+- API 启动时通过数据库锁和 spark_persona_migrations 顺序执行结构升级。可在部署前单独运行 `./compose.sh run --rm --no-deps backend python -c 'from personainsight.repositories.database import initialize; initialize()'`。版本 1 建立业务基线，版本 2 新增任务租约，版本 3 [统一表名](install.md#旧库升级到版本-3)。首次建表使用 [db/init/](../../db/init) 下的 SQL，管理表和当前模型向量表一并创建。新增模型的向量表按需创建。
 - 本机备份使用 `./scripts/database/run_opengauss.sh backup`，归档位于 .runtime/backups，自动检验归档目录并输出 SHA-256。另行安全备份 .env、运行密钥和配置。恢复时使用同版本 gs_restore 在隔离空库中还原，先准备角色与扩展，再核对表、画像、索引和鉴权后切换 DSN。外部库使用其自身的备份工具。
 - [CI](../../.github/workflows/ci.yml) 运行测试并构建两个镜像。发布时为两张镜像使用相同不可变标签，执行 `PERSONA_VERSION=v1 ./compose.sh build` 和 `./scripts/release/release.sh v1`。健康检查失败时回到上次由脚本记录的成功标签。该脚本只回退应用镜像。数据库降级需要另行恢复已验证的备份。发布成功后在 .env 中同步 PERSONA_VERSION。

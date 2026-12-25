@@ -2,7 +2,7 @@
 
 import os
 
-from personainsight.core.config import digest
+from personainsight.migrations import collection_name
 from personainsight.providers.llm import endpoint
 from personainsight.providers.memory.mem0.history import HISTORY_URI
 
@@ -32,8 +32,7 @@ def configuration():
         "vector_store": {
             "provider": "opengauss",
             "config": {
-                "collection_name": "mem0_site_"
-                + digest([env["EMBEDDING_MODEL"], dim])[:12],
+                "collection_name": collection_name(env["EMBEDDING_MODEL"], dim),
                 "embedding_model_dims": dim,
             },
         },

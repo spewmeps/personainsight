@@ -43,7 +43,7 @@ class OpenGaussHistory:
         with transaction() as cur:
             execute_values(
                 cur,
-                f"INSERT INTO history(id,{','.join(FIELDS)}) VALUES %s",
+                f"INSERT INTO spark_memory_history(id,{','.join(FIELDS)}) VALUES %s",
                 [
                     (
                         str(uuid4()),
@@ -59,7 +59,7 @@ class OpenGaussHistory:
     def get_history(self, memory_id):
         with transaction() as cur:
             cur.execute(
-                f"""SELECT id,{",".join(FIELDS)} FROM history WHERE memory_id=%s
+                f"""SELECT id,{",".join(FIELDS)} FROM spark_memory_history WHERE memory_id=%s
                 ORDER BY created_at NULLS FIRST, updated_at NULLS FIRST, ordinal""",
                 (memory_id,),
             )
@@ -77,7 +77,7 @@ class OpenGaussHistory:
             now = datetime.now(UTC).isoformat()
             execute_values(
                 cur,
-                "INSERT INTO messages(id,session_scope,role,content,name,created_at) VALUES %s",
+                "INSERT INTO spark_memory_messages(id,session_scope,role,content,name,created_at) VALUES %s",
                 [
                     (
                         str(uuid4()),
@@ -91,15 +91,15 @@ class OpenGaussHistory:
                 ],
             )
             cur.execute(
-                """DELETE FROM messages WHERE session_scope=%s AND id NOT IN
-                (SELECT id FROM messages WHERE session_scope=%s ORDER BY ordinal DESC LIMIT 10)""",
+                """DELETE FROM spark_memory_messages WHERE session_scope=%s AND id NOT IN
+                (SELECT id FROM spark_memory_messages WHERE session_scope=%s ORDER BY ordinal DESC LIMIT 10)""",
                 (session_scope, session_scope),
             )
 
     def get_last_messages(self, session_scope, limit=10):
         with transaction() as cur:
             cur.execute(
-                """SELECT role,content,name,created_at FROM messages
+                """SELECT role,content,name,created_at FROM spark_memory_messages
                 WHERE session_scope=%s ORDER BY ordinal DESC LIMIT %s""",
                 (session_scope, limit),
             )
@@ -110,17 +110,17 @@ class OpenGaussHistory:
 
     def purge_history(self, memory_id):
         with transaction() as cur:
-            cur.execute("DELETE FROM history WHERE memory_id=%s", (memory_id,))
+            cur.execute("DELETE FROM spark_memory_history WHERE memory_id=%s", (memory_id,))
 
     def clear_session(self, scope):
         with transaction() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(2012, hashtext(%s))", (scope,))
-            cur.execute("DELETE FROM messages WHERE session_scope=%s", (scope,))
+            cur.execute("DELETE FROM spark_memory_messages WHERE session_scope=%s", (scope,))
 
     def reset(self):
         with transaction() as cur:
-            cur.execute("DELETE FROM history")
-            cur.execute("DELETE FROM messages")
+            cur.execute("DELETE FROM spark_memory_history")
+            cur.execute("DELETE FROM spark_memory_messages")
 
     def close(self):
         # Connections are scoped to individual transactions.

@@ -54,7 +54,7 @@ def execute(site, a):
         version = site.version()
         job = {"version": version, **site.sync_status(version)}
         job["deletions_pending"] = site.execute(
-            "SELECT count(*) FROM memory_delete_task WHERE owner_id=%s AND completed_at IS NULL",
+            "SELECT count(*) FROM spark_memory_delete_task WHERE owner_id=%s AND completed_at IS NULL",
             (site.owner,),
         ).fetchone()[0]
         return job

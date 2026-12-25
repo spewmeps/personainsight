@@ -104,7 +104,7 @@ def check(site, other):
     }
     assert stable <= second.keys()
     print(
-        "PASS native UPDATE, retained fact ID and verified ADD/UPDATE history",
+        "PASS native UPDATE, retained fact ID and verified ADD/UPDATE spark_memory_history",
         flush=True,
     )
     verify_native_rollback(site, mid)
@@ -126,7 +126,7 @@ def check(site, other):
     assert site.get("published") is None and site.job()["state"] == "retry_wait"
     assert (
         site.execute(
-            "SELECT count(*) FROM memory_delete_task WHERE owner_id=%s AND completed_at IS NULL",
+            "SELECT count(*) FROM spark_memory_delete_task WHERE owner_id=%s AND completed_at IS NULL",
             (site.owner,),
         ).fetchone()[0]
         >= 1
@@ -140,7 +140,7 @@ def check(site, other):
         and key not in site.visible()
     )
     assert site.execute(
-        "SELECT synced_version,deleted FROM memory_sync_state WHERE owner_id=%s AND source_id=%s",
+        "SELECT synced_version,deleted FROM spark_memory_sync_state WHERE owner_id=%s AND source_id=%s",
         (site.owner, key),
     ).fetchone() == (3, True)
     print(
@@ -170,7 +170,7 @@ def check(site, other):
         "event:later" in c["refs"] for c in site.publication()["memories"].values()
     )
     assert not site.execute(
-        "SELECT 1 FROM site_change_log WHERE owner_id=%s AND confirmed_at IS NULL",
+        "SELECT 1 FROM spark_site_change_log WHERE owner_id=%s AND confirmed_at IS NULL",
         (site.owner,),
     ).fetchone()
     print(
@@ -256,16 +256,16 @@ def run():
             site.db.close()
             with transaction() as cur:
                 for table in (
-                    "site_change_log",
-                    "memory_sync_state",
-                    "memory_delete_task",
-                    "memory_source_ref",
-                    "memory_sync_audit",
-                    "site_jobs",
-                    "site_docs",
-                    "site_settings",
-                    "site_revision",
-                    "site_pending",
+                    "spark_site_change_log",
+                    "spark_memory_sync_state",
+                    "spark_memory_delete_task",
+                    "spark_memory_source_ref",
+                    "spark_memory_sync_audit",
+                    "spark_site_jobs",
+                    "spark_site_docs",
+                    "spark_site_settings",
+                    "spark_site_revision",
+                    "spark_site_pending",
                 ):
                     cur.execute(f"DELETE FROM {table} WHERE owner_id=%s", (site.owner,))
 

@@ -78,17 +78,17 @@ def recover(cur, tenant, now=None):
     admission(cur, tenant)
     cutoff = now if now is not None else 1e30
     cur.execute(
-        """UPDATE profile_execution SET state='interrupted',finished=%s
+        """UPDATE spark_profile_execution SET state='interrupted',finished=%s
       WHERE tenant=%s AND state='running' AND NOT EXISTS
-      (SELECT 1 FROM profile_lease l WHERE l.execution_id=profile_execution.id AND l.expires>%s)""",
+      (SELECT 1 FROM spark_profile_lease l WHERE l.execution_id=spark_profile_execution.id AND l.expires>%s)""",
         (time(), tenant, cutoff),
     )
     cur.execute(
-        "DELETE FROM profile_lease WHERE tenant=%s AND expires<=%s", (tenant, cutoff)
+        "DELETE FROM spark_profile_lease WHERE tenant=%s AND expires<=%s", (tenant, cutoff)
     )
     cur.execute(
-        """UPDATE profile_queue SET state='queued' WHERE tenant=%s AND state='running'
-        AND NOT EXISTS (SELECT 1 FROM profile_lease l WHERE l.owner_id=profile_queue.owner_id)""",
+        """UPDATE spark_profile_queue SET state='queued' WHERE tenant=%s AND state='running'
+        AND NOT EXISTS (SELECT 1 FROM spark_profile_lease l WHERE l.owner_id=spark_profile_queue.owner_id)""",
         (tenant,),
     )
 
@@ -128,23 +128,23 @@ class Dispatcher:
                 raise DeferredCall()
             admission(c, self.tenant)
             c.execute(
-                "SELECT 1 FROM profile_lease WHERE execution_id=%s AND expires>%s",
+                "SELECT 1 FROM spark_profile_lease WHERE execution_id=%s AND expires>%s",
                 (w.run, now),
             )
             if not c.fetchone():
                 raise DeferredCall()
             if p.model.hourly_limit:
                 c.execute(
-                    "SELECT count(*) FROM profile_call WHERE tenant=%s AND started>%s",
+                    "SELECT count(*) FROM spark_profile_call WHERE tenant=%s AND started>%s",
                     (self.tenant, now - 3600),
                 )
                 if c.fetchone()[0] >= p.model.hourly_limit:
                     raise DeferredCall()
             c.execute(
-                "INSERT INTO profile_call VALUES(%s,%s,%s)", (self.tenant, w.run, now)
+                "INSERT INTO spark_profile_call VALUES(%s,%s,%s)", (self.tenant, w.run, now)
             )
             c.execute(
-                "UPDATE profile_execution SET calls=calls+1 WHERE id=%s AND state='running'",
+                "UPDATE spark_profile_execution SET calls=calls+1 WHERE id=%s AND state='running'",
                 (w.run,),
             )
             if not c.rowcount:
@@ -193,13 +193,13 @@ class Dispatcher:
         with transaction() as c:
             admission(c, self.tenant)
             c.execute(
-                "DELETE FROM profile_lease WHERE execution_id=%s AND tenant=%s AND expires>%s",
+                "DELETE FROM spark_profile_lease WHERE execution_id=%s AND tenant=%s AND expires>%s",
                 (w.run, self.tenant, now),
             )
             if not c.rowcount:
                 return
             c.execute(
-                """UPDATE profile_execution SET finished=%s,state=%s,version=%s,error=%s,details=%s WHERE id=%s""",
+                """UPDATE spark_profile_execution SET finished=%s,state=%s,version=%s,error=%s,details=%s WHERE id=%s""",
                 (
                     now,
                     state,
@@ -217,12 +217,12 @@ class Dispatcher:
             )
             if state == "succeeded":
                 c.execute(
-                    "DELETE FROM profile_queue WHERE owner_id=%s AND state='running'",
+                    "DELETE FROM spark_profile_queue WHERE owner_id=%s AND state='running'",
                     (w.owner,),
                 )
             else:
                 c.execute(
-                    "UPDATE profile_queue SET state=%s,retry_at=%s,failures=%s WHERE owner_id=%s AND state='running'",
+                    "UPDATE spark_profile_queue SET state=%s,retry_at=%s,failures=%s WHERE owner_id=%s AND state='running'",
                     (
                         "failed" if state == "failed" else "queued",
                         retry,
@@ -268,7 +268,7 @@ class Dispatcher:
             args = (now, soon) if lane in ("normal", "compensation") else ()
             c.execute(
                 f"""SELECT owner_id,uid,dataset,level_no,batch,first_seen,due,failures,source_kind
-                FROM profile_queue WHERE tenant=%s AND state='queued' AND ready<=%s AND retry_at<=%s AND {condition}
+                FROM spark_profile_queue WHERE tenant=%s AND state='queued' AND ready<=%s AND retry_at<=%s AND {condition}
                 ORDER BY due NULLS LAST,group_no,activity DESC,first_seen,owner_id LIMIT 64""",
                 (self.tenant, now, now, *args),
             )
@@ -280,7 +280,7 @@ class Dispatcher:
         daily, init, _ = limits(p, now)
         admission(c, self.tenant)
         c.execute(
-            """SELECT e.level_no FROM profile_execution e JOIN profile_lease l
+            """SELECT e.level_no FROM spark_profile_execution e JOIN spark_profile_lease l
             ON l.execution_id=e.id WHERE l.tenant=%s""",
             (self.tenant,),
         )
@@ -330,14 +330,14 @@ class Dispatcher:
             if w.owner in self.active:
                 continue
             c.execute(
-                "UPDATE profile_queue SET state='running' WHERE owner_id=%s AND state='queued'",
+                "UPDATE spark_profile_queue SET state='running' WHERE owner_id=%s AND state='queued'",
                 (w.owner,),
             )
             if not c.rowcount:
                 continue
             mode = (p.initialization if w.init else p.daily).mode
             c.execute(
-                """INSERT INTO profile_execution(tenant,owner_id,uid,dataset,batch,lane,level_no,source_kind,mode,state,first_seen,due,started,attempt)
+                """INSERT INTO spark_profile_execution(tenant,owner_id,uid,dataset,batch,lane,level_no,source_kind,mode,state,first_seen,due,started,attempt)
               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'running',%s,%s,%s,%s) RETURNING id""",
                 (
                     self.tenant,
@@ -357,7 +357,7 @@ class Dispatcher:
             )
             w.run = c.fetchone()[0]
             c.execute(
-                "INSERT INTO profile_lease VALUES(%s,%s,%s,%s)",
+                "INSERT INTO spark_profile_lease VALUES(%s,%s,%s,%s)",
                 (w.run, self.tenant, w.owner, now + self.ttl),
             )
             used[w.init] += 1
@@ -370,7 +370,7 @@ class Dispatcher:
             with transaction() as c:
                 now = time()
                 c.execute(
-                    "UPDATE profile_lease SET expires=%s WHERE tenant=%s AND execution_id IN %s AND expires>%s",
+                    "UPDATE spark_profile_lease SET expires=%s WHERE tenant=%s AND execution_id IN %s AND expires>%s",
                     (now + self.ttl, self.tenant, tuple(ids), now),
                 )
 
@@ -420,12 +420,12 @@ class Dispatcher:
             started = time()
             backlog.scan(c, self.tenant, self.p, started)
             c.execute(
-                """INSERT INTO profile_execution(tenant,source_kind,state,started,finished)
+                """INSERT INTO spark_profile_execution(tenant,source_kind,state,started,finished)
               VALUES(%s,'scan','succeeded',%s,%s)""",
                 (self.tenant, started, time()),
             )
             c.execute(
-                "DELETE FROM profile_call WHERE tenant=%s AND started<%s",
+                "DELETE FROM spark_profile_call WHERE tenant=%s AND started<%s",
                 (self.tenant, time() - 7200),
             )
         self.next_scan = monotonic() + self.p.daily.scan_minutes * 60
@@ -437,18 +437,18 @@ class Dispatcher:
                 backlog.reconcile(c, self.tenant, self.p, now)
             c.execute(
                 """SELECT count(*),sum(CASE WHEN due<%s THEN 1 ELSE 0 END),min(first_seen)
-              FROM profile_queue WHERE tenant=%s""",
+              FROM spark_profile_queue WHERE tenant=%s""",
                 (now, self.tenant),
             )
             total, late, oldest = c.fetchone()
             summary = {"pending": total, "overdue": late or 0, "oldest": oldest}
             c.execute(
-                "SELECT count(*) FROM profile_queue WHERE tenant=%s AND level_no=0 AND due<=%s AND state='queued'",
+                "SELECT count(*) FROM spark_profile_queue WHERE tenant=%s AND level_no=0 AND due<=%s AND state='queued'",
                 (self.tenant, now + 900),
             )
             urgent = c.fetchone()[0]
             c.execute(
-                "SELECT avg(finished-started) FROM profile_execution WHERE tenant=%s AND state='succeeded' AND level_no=0 AND finished>%s",
+                "SELECT avg(finished-started) FROM spark_profile_execution WHERE tenant=%s AND state='succeeded' AND level_no=0 AND finished>%s",
                 (self.tenant, now - 86400),
             )
             elapsed = c.fetchone()[0]
@@ -467,17 +467,17 @@ class Dispatcher:
                     )
             for m in self.p.scheduler.forecast_minutes:
                 c.execute(
-                    "SELECT count(*) FROM profile_queue WHERE tenant=%s AND due<=%s",
+                    "SELECT count(*) FROM spark_profile_queue WHERE tenant=%s AND due<=%s",
                     (self.tenant, now + m * 60),
                 )
                 summary[f"due_{m}m"] = c.fetchone()[0]
             c.execute(
-                "SELECT count(*) FROM profile_call WHERE tenant=%s AND started>%s",
+                "SELECT count(*) FROM spark_profile_call WHERE tenant=%s AND started>%s",
                 (self.tenant, now - 3600),
             )
             summary["calls_last_hour"] = c.fetchone()[0]
             c.execute(
-                """INSERT INTO profile_execution(tenant,source_kind,state,started,finished,details)
+                """INSERT INTO spark_profile_execution(tenant,source_kind,state,started,finished,details)
             VALUES(%s,%s,'succeeded',%s,%s,%s)""",
                 (self.tenant, kind, now, time(), encode(summary)),
             )
@@ -537,7 +537,7 @@ def serve(role="all"):
         def failed(event):
             with transaction() as c:
                 c.execute(
-                    """INSERT INTO profile_execution(tenant,source_kind,state,started,finished,error)
+                    """INSERT INTO spark_profile_execution(tenant,source_kind,state,started,finished,error)
                   VALUES(%s,%s,'failed',%s,%s,%s)""",
                     (
                         tenant,

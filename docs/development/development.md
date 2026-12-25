@@ -259,14 +259,14 @@ export MEM0_TENANT=walkthrough
 .venv/bin/python -m tests.e2e.test_stack --user yi
 ```
 
-迁移脚本对旧文件做快照，在一个事务内导入并逐表比较全部字段。目标表已有数据时拒绝覆盖。成功后旧文件移至 `.runtime/sqlite-backup-*/originals/`，其中含原文、账号和令牌信息，应限制访问并按保留策略清理。早期实验的独立历史存入 `legacy_history` 和 `legacy_messages`，不参与在线查询。迁移不重算向量。切换后如需回退，先停写并核对新增数据，旧快照只覆盖切换前的数据。
+迁移脚本对旧文件做快照，在一个事务内导入并逐表比较全部字段。目标表已有数据时拒绝覆盖。成功后旧文件移至 `.runtime/sqlite-backup-*/originals/`，其中含原文、账号和令牌信息，应限制访问并按保留策略清理。早期实验的独立历史存入 `spark_legacy_history` 和 `spark_legacy_messages`，不参与在线查询。迁移不重算向量。切换后如需回退，先停写并核对新增数据，旧快照只覆盖切换前的数据。
 
 | 数据 | openGauss 表 |
 |---|---|
-| 原始记录、策略、发布清单 | `site_docs`、`site_settings` |
-| 同步任务、待处理标记、并发控制 | `site_jobs`、`site_pending`、`site_revision` |
-| 记忆历史、每个作用域最近 10 条消息 | `history`、`messages` |
-| 管理账号、密钥、刷新令牌、请求日志、配置 | `users`、`api_keys`、`refresh_token_jtis`、`request_logs`、`settings` |
-| 正文、元数据、向量和全文索引 | `mem0_site_<模型与维度摘要>` |
+| 原始记录、策略、发布清单 | `spark_site_docs`、`spark_site_settings` |
+| 同步任务、待处理标记、并发控制 | `spark_site_jobs`、`spark_site_pending`、`spark_site_revision` |
+| 记忆历史、每个作用域最近 10 条消息 | `spark_memory_history`、`spark_memory_messages` |
+| 管理账号、密钥、刷新令牌、请求日志、配置 | `spark_admin_users`、`spark_admin_api_keys`、`spark_admin_refresh_token_jtis`、`spark_admin_request_logs`、`spark_admin_settings` |
+| 正文、元数据、向量和全文索引 | `spark_mem0_site_<模型与维度摘要>` |
 
 [存储流程图](../assets/storage-flow.svg)展示从导入到发布的过程。站点按租户、数据集、用户锁定对应的版本行。原文与待处理标记一起提交，受管记忆的向量与历史同事务提交，业务清单另行提交，发布前仍需对账。Worker 通过 openGauss 会话锁串行处理同一主体。测试隔离请设置不同的 `MEM0_TENANT`。

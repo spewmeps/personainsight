@@ -82,7 +82,7 @@ MEM0_AUTO_DB=1
 
 ## 外部数据库
 
-选用支持 PG 兼容模式、DataVec 向量、BM25 和 PL/pgSQL 的 openGauss 实例。可先参考 [GaussDB 8.218 只读检查](../architecture/gaussdb_8_218_check.sql)筛查能力，再在测试库验证建索引和检索。容器必须能访问数据库地址，容器里的 `127.0.0.1` 指向容器自己。
+选用支持 PG 兼容模式、DataVec 向量、BM25 和 PL/pgSQL 的 openGauss 实例。可先参考 [GaussDB 8.218 只读检查](../../db/checks/gaussdb_8_218_check.sql)筛查能力，再在测试库验证建索引和检索。容器必须能访问数据库地址，容器里的 `127.0.0.1` 指向容器自己。
 
 1. 由 DBA 准备数据库和应用账号。以下 SQL 仅用于全新实例，按环境替换密码。用管理账号连接维护库，逐条执行，建库语句单独提交。已有库先备份并核对属主和权限。
 
@@ -97,14 +97,14 @@ MEM0_AUTO_DB=1
    CREATE SCHEMA IF NOT EXISTS mem0app AUTHORIZATION mem0app;
    ```
 
-3. 启用 Spark 时，在同一库准备 `spark2012` 模式。全新环境先创建 `spark` 角色，再由有权限的 DBA 运行 [spark.sql](../../personainsight-api/src/personainsight/migrations/spark.sql)。未启用时可跳过这一步。
+3. 启用 Spark 时，在同一库准备 `spark2012` 模式。全新环境先创建 `spark` 角色，再由有权限的 DBA 运行 [spark.sql](../../db/spark.sql)。未启用时可跳过这一步。
 
    ```sql
    CREATE ROLE spark NOLOGIN PASSWORD '<替换为独立强密码>';
    ```
 
    ```bash
-   gsql -h db.example.internal -p 15432 -U db_admin -d mem0 -v ON_ERROR_STOP=1 -f personainsight-api/src/personainsight/migrations/spark.sql
+   gsql -h db.example.internal -p 15432 -U db_admin -d mem0 -v ON_ERROR_STOP=1 -f db/spark.sql
    ```
 
    已有来源表请按[字段和写入约定](../api/spark-source.md)核对。脚本会调整属主、重建触发器并授权，不要直接在已有业务表上重放。同步账号需能访问模式、读取两表并更新 `is_flash`。业务方变更数据时维护 `update_time` 并置 `is_flash=0`，删除时使用 `del_flag=1`。
@@ -118,19 +118,34 @@ MEM0_AUTO_DB=1
 
 5. 以应用账号连接目标库，执行 `SELECT current_database(), current_user, current_schema();`。示例配置应返回 `mem0 / mem0app / mem0app`。如果模式不一致，先核对账号的 `search_path` 再启动应用。
 
-## 建表和升级顺序
+## 首次安装建表
+
+所有 SQL 都在 [db/](../../db/README.md)。先按上文准备本机或外部数据库，选择以下一种方式创建应用表。
+
+- **自动建表**　按下文启动后端，空库会自动初始化。
+- **提前建表**　已执行 `make install`、`make build` 时，执行 `make init-db`，按根目录 `.env` 的模型和维度创建应用表。完成后正常启动即可。
+- **DBA 手动建表**　默认嵌入模型和维度可用 gsql 执行 [db/init.sql](../../db/init.sql)。保留同级 `init/` 目录，按[执行说明](../../db/README.md)使用应用账号运行。手工执行不会创建登录账号或导入样本。
+
+### 建表文件
 
 | 文件 | 执行时机与用途 |
 |---|---|
-| [spark.sql](../../personainsight-api/src/personainsight/migrations/spark.sql) | 来源系统准备用户画像表 `spark_ai_assistant_user_portrait` 和行为表 `spark_ai_assistant_user_portrait_feed`。本机脚本自动处理 |
-| [schema.sql](../../personainsight-api/src/personainsight/migrations/schema.sql) | 应用迁移版本 1，站点内容、任务、版本、历史和审计 |
-| [memory_compute_state.sql](../../personainsight-api/src/personainsight/migrations/memory_compute_state.sql) | 版本 1，增量计算状态和到期索引 |
-| [profile_schedule.sql](../../personainsight-api/src/personainsight/migrations/profile_schedule.sql) | 版本 1，画像策略、任务队列和执行记录 |
-| [leases.sql](../../personainsight-api/src/personainsight/migrations/leases.sql) | 版本 2，任务租约 |
-| [管理表适配器](../../personainsight-api/src/personainsight/providers/memory/mem0/adapters/server_state.py) · [向量存储](../../personainsight-api/src/personainsight/providers/vector_store.py) | 运行时按需创建 Mem0 管理表及对应模型的向量表、检索索引 |
-| [历史 SQL 快照](../architecture/gaussdb-schema.sql) · [字段字典](../architecture/gaussdb-dictionary.md) | 查阅旧库结构或在隔离库复现历史版本。快照包含旧归档表，表数不作为安装验收条件 |
+| [spark.sql](../../db/spark.sql) | 来源系统准备用户画像表 `spark_ai_assistant_user_portrait` 和行为表 `spark_ai_assistant_user_portrait_feed`。本机脚本自动处理 |
+| [schema.sql](../../db/init/schema.sql) | 应用迁移版本 1，站点内容、任务、版本、历史和审计 |
+| [memory_compute_state.sql](../../db/init/memory_compute_state.sql) | 版本 1，增量计算状态和到期索引 |
+| [profile_schedule.sql](../../db/init/profile_schedule.sql) | 版本 1，画像策略、任务队列和执行记录 |
+| [leases.sql](../../db/init/leases.sql) | 版本 2，任务租约 |
+| [spark_tables.py](../../personainsight-api/src/personainsight/migrations/spark_tables.py) | 版本 3，按当前模式中的旧表清单执行 `ALTER TABLE … RENAME TO`，包括各模型的向量和实体表 |
+| [admin.sql](../../db/init/admin.sql) · [vector.sql](../../db/init/vector.sql) · [version.sql](../../db/init/version.sql) | 后台管理表、向量表及其索引、版本记录表 |
+| [历史 SQL 快照](../../db/snapshots/gaussdb-schema.sql) · [字段字典](../../db/gaussdb-dictionary.md) | 查阅旧库结构或在隔离库复现历史版本。快照包含旧归档表，表数不作为安装验收条件 |
 
-后端启动时由 [initialize()](../../personainsight-api/src/personainsight/repositories/database.py) 加锁，检查 `persona_migrations`，按版本执行缺失的迁移、字段补丁和回填。通常无需逐个执行 SQL。已安装宿主机依赖并构建镜像时，可用 `make migrate` 提前执行应用迁移。外部库仍须提前建库、授权和准备所需来源表。[旧 SQLite 和 OpenSearch 迁移](../development/development.md)仅供旧系统升级。
+后端启动时由 [initialize()](../../personainsight-api/src/personainsight/repositories/database.py) 加锁，检查 `spark_persona_migrations`，按版本执行缺失的迁移、字段补丁和回填。通常无需逐个执行 SQL。已有库可用 `make migrate` 提前执行应用升级。外部库仍须提前建库、授权和准备所需来源表。[旧 SQLite 和 OpenSearch 迁移](../development/development.md)仅供旧系统升级。
+
+### 旧库升级到版本 3
+
+应用表统一采用 `spark_业务模块_表名`。站点、记忆、调度、后台管理、迁移记录分别使用 `spark_site_`、`spark_memory_`、`spark_profile_`、`spark_admin_`、`spark_persona_`。向量表使用 `spark_mem0_site_<模型与维度摘要>`，旧 SQLite 归档使用 `spark_legacy_`。已有 `spark` 前缀的来源表保持原名。
+
+升级前停止所有旧版 API 和 Worker，备份数据库，再构建新镜像并运行 `make migrate` 或启动新版后端。应用账号需要有权改名。迁移在事务锁内先重命名旧表，再检查版本并补齐结构。若新旧同名目标同时存在，先核对数据归属，程序会终止迁移以防覆盖。索引、序列和约束可保留原名。直接访问旧表的外部 SQL 也要同步调整。回退到旧版时需配套恢复升级前备份。
 
 ## 标准双服务
 
@@ -184,7 +199,7 @@ curl -fsS http://127.0.0.1:28999/api/health
 
 - 打开[控制台登录页](http://127.0.0.1:28999/login)和 [API 文档](http://127.0.0.1:28888/docs)。默认自动初始化账号为 `admin@example.com`。本机 Compose 首次生成的密码保存在 `.runtime/compose/state/dashboard.password`，复用宿主机旧库时查看 `.runtime/dashboard.password`。已改密则使用新密码。
 - 外部库使用基础编排且已自动初始化管理员时，可在私密终端运行 `docker compose --env-file .env -f docker/compose.yaml exec -T backend cat .runtime/dashboard.password`。生产模式使用自行注册的管理员。
-- 用应用账号执行 `SELECT max(version) FROM persona_migrations;`，当前代码应返回 `2`。启用 Spark 时还可检查下列查询是否返回两行。
+- 用应用账号执行 `SELECT max(version) FROM spark_persona_migrations;`，当前代码应返回 `3`。启用 Spark 时还可检查下列查询是否返回两行。
 
 ```sql
 SELECT tablename FROM pg_tables

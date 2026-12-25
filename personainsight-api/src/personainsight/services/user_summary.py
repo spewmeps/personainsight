@@ -22,7 +22,7 @@ def user_row(site, now):
 
     # The change log records ingestion, not the upstream registration time.
     first = site.execute(
-        "SELECT min(created_at) FROM site_change_log WHERE owner_id=%s",
+        "SELECT min(created_at) FROM spark_site_change_log WHERE owner_id=%s",
         (site.owner,),
     ).fetchone()[0]
     blocked = block_filter(site.get("blocked", []))

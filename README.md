@@ -1,6 +1,6 @@
 # PersonaInsight
 
-[安装指南](docs/deployment/install.md) · [统一配置模板](.env.example) · [双服务部署](docs/deployment/compose.md) · [工具清单](docs/api/tools.md) · [本地 Agent 调试](example/README.md)
+[安装指南](docs/deployment/install.md) · [首次建表 SQL](db/init.sql) · [统一配置模板](.env.example) · [双服务部署](docs/deployment/compose.md) · [工具清单](docs/api/tools.md) · [本地 Agent 调试](example/README.md)
 
 PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画像。外部应用通过 MCP 或 HTTP 调用工具。Docker Compose 只启动两个应用服务。
 
@@ -9,16 +9,18 @@ PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画�
 | [backend](personainsight-api/README.md) | [接口文档](http://127.0.0.1:28888/docs) | Mem0、定时调度、画像加工、MCP 和 HTTP 工具 |
 | [dashboard](personainsight-console/README.md) | [控制台](http://127.0.0.1:28999/) | 管理、展示、审计与工具调试 |
 
-## 数据库表文件在哪里
+## 首次安装与建表
 
-两个服务共用一套 openGauss，只有后端直连数据库。Compose 不包含数据库容器。**新安装不用手工导入整库快照。**
+数据库文件集中在根目录 [db/](db/README.md)。**首次建表入口为 [db/init.sql](db/init.sql)**，使用 openGauss 的 gsql 执行。通过 Compose 安装时，后端第一次启动会按 `.env` 配置自动建表，通常只需 `make build` 和 `make up`。
 
-| 要做的事 | 文件与入口 |
+| 用途 | 入口 |
 |---|---|
-| 查表名、字段、索引和历史结构 | [数据字典](docs/architecture/gaussdb-dictionary.md) · [历史建表快照](docs/architecture/gaussdb-schema.sql)，仅供对照或隔离复现 |
-| 初始化或升级 `mem0app` 应用表 | [迁移目录](personainsight-api/src/personainsight/migrations) · [后端启动入口](personainsight-api/src/personainsight/repositories/database.py)，按 `persona_migrations` 记录的版本执行 |
-| 对接 `spark2012` 用户画像、行为流水两张来源表 | [spark.sql](personainsight-api/src/personainsight/migrations/spark.sql) · [字段与同步约定](docs/api/spark-source.md)，外部库启用同步前须先准备 |
-| 检查外部库能力 | [GaussDB 8.218 只读检查](docs/architecture/gaussdb_8_218_check.sql) · [安装与验收](docs/deployment/install.md) |
+| 提前在空的应用模式建表 | 构建镜像后执行 `make init-db`。手工安装默认模型可执行 [init.sql](db/init.sql)，详见[建表步骤](db/README.md) |
+| 查各模块建表语句 | [db/init/](db/init) 中的站点、记忆、画像、调度、管理和向量表 SQL |
+| 创建两张 Spark 来源表 | [db/spark.sql](db/spark.sql)，本机脚本自动准备，已有来源表按[同步约定](docs/api/spark-source.md)核对 |
+| 查字段、历史结构和外部库能力 | [数据字典](db/gaussdb-dictionary.md) · [历史快照](db/snapshots/gaussdb-schema.sql) · [兼容性检查](db/checks/gaussdb_8_218_check.sql) |
+
+Compose 管理两个应用服务，数据库独立运行。应用表按 `spark_业务模块_表名` 命名。已有库请看[版本 3 升级说明](docs/deployment/install.md#旧库升级到版本-3)，不要重复执行首次建表脚本。
 
 ## 配置环境变量和数据库
 
@@ -63,6 +65,7 @@ PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画�
 | [personainsight-api](personainsight-api/src/personainsight) | Python 包、工具、业务引擎、适配器、任务与迁移 |
 | [personainsight-console](personainsight-console) | Next.js 控制台 |
 | [example](example/README.md) | 本地 Agent 调试、[MCP 和 HTTP 调用示例](example/clients/README.md)、[演示数据](example/datasets)和推理实验 |
+| [db](db/README.md) | 首次建表 SQL、来源表、数据字典、历史快照和检查脚本 |
 | [config](config) | 观察规则、画像模型和调度策略 |
 | [docker](docker) | 基础、本机数据库、开发和生产 Compose 配置 |
 | [scripts](scripts) | 开发、数据库及发布脚本 |

@@ -73,6 +73,8 @@ class ComposeTests(TestCase):
         source = volumes["/app/personainsight-api/src"]
         self.assertEqual(source["source"], str(root / "personainsight-api/src"))
         self.assertTrue(source["read_only"])
+        self.assertEqual(volumes["/app/db/init"]["source"], str(root / "db/init"))
+        self.assertTrue(volumes["/app/db/init"]["read_only"])
         self.assertIn("/app/.runtime", volumes)
         self.assertEqual(backend["environment"]["PERSONA_DEV_RELOAD"], "0")
         self.assertEqual(backend["command"], ["python", "/app/dev_reload.py"])

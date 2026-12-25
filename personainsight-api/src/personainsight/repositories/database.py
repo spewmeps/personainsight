@@ -12,6 +12,10 @@ from sqlalchemy.pool import QueuePool
 from personainsight.core.config import number
 from personainsight.core.credentials import RUNTIME
 from personainsight.core.resources import DB_PORT
+from personainsight.migrations import collection_name, create_vector_table, ddl
+from personainsight.migrations.spark_tables import rename_tables
+
+SCHEMA_VERSION = 3
 
 
 def connect():
@@ -67,53 +71,60 @@ def transaction():
             raise
 
 
-def initialize():
+def initialize(*, fresh_only=False):
     from personainsight.repositories.changes import backfill
 
     with transaction() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(2026, 1)")
-        cur.execute("""CREATE TABLE IF NOT EXISTS persona_migrations (
-          version integer PRIMARY KEY, applied_at timestamptz DEFAULT current_timestamp)""")
-        cur.execute("SELECT coalesce(max(version),0) FROM persona_migrations")
+        if fresh_only:
+            cur.execute(
+                "SELECT 1 FROM pg_tables WHERE schemaname=current_schema() LIMIT 1"
+            )
+            if cur.fetchone():
+                raise RuntimeError("首次建表需要空的应用模式，已有库请使用正常启动流程")
+        else:
+            rename_tables(cur)
+        cur.execute(ddl("version.sql"))
+        cur.execute("SELECT coalesce(max(version),0) FROM spark_persona_migrations")
         version = cur.fetchone()[0]
-        if version > 2:
+        if version > SCHEMA_VERSION:
             raise RuntimeError("数据库版本较新，拒绝降级")
         if version < 1:
             _baseline(cur)
+            cur.execute(ddl("admin.sql"))
+            dimensions = number("VECTOR_DIMENSION", 1024)
+            model = os.getenv("EMBEDDING_MODEL") or "text-embedding-v4"
+            create_vector_table(cur, collection_name(model, dimensions), dimensions)
             backfill(cur)
-            cur.execute("INSERT INTO persona_migrations(version) VALUES(1)")
+            cur.execute("INSERT INTO spark_persona_migrations(version) VALUES(1)")
         if version < 2:
-            cur.execute(
-                (Path(__file__).parents[1] / "migrations/leases.sql").read_text()
-            )
-            cur.execute("INSERT INTO persona_migrations(version) VALUES(2)")
+            cur.execute(ddl("leases.sql"))
+            cur.execute("INSERT INTO spark_persona_migrations(version) VALUES(2)")
+        if version < 3:
+            cur.execute("INSERT INTO spark_persona_migrations(version) VALUES(3)")
 
 
 def _baseline(cur):
-    cur.execute((Path(__file__).parents[1] / "migrations/schema.sql").read_text())
+    cur.execute(ddl("schema.sql"))
+    cur.execute(ddl("memory_compute_state.sql"))
     cur.execute(
-        (Path(__file__).parents[1] / "migrations/memory_compute_state.sql").read_text()
-    )
-    cur.execute(
-        "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='site_pending' AND column_name='priority'"
+        "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='spark_site_pending' AND column_name='priority'"
     )
     if not cur.fetchone():
         cur.execute(
-            "ALTER TABLE site_pending ADD COLUMN priority integer NOT NULL DEFAULT 1"
+            "ALTER TABLE spark_site_pending ADD COLUMN priority integer NOT NULL DEFAULT 1"
         )
     for column in ("created_at", "updated_at"):
         cur.execute(
-            "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='site_jobs' AND column_name=%s",
+            "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='spark_site_jobs' AND column_name=%s",
             (column,),
         )
         if not cur.fetchone():
-            cur.execute(f"ALTER TABLE site_jobs ADD COLUMN {column} timestamptz")
+            cur.execute(f"ALTER TABLE spark_site_jobs ADD COLUMN {column} timestamptz")
             cur.execute(
-                f"ALTER TABLE site_jobs ALTER COLUMN {column} SET DEFAULT current_timestamp"
+                f"ALTER TABLE spark_site_jobs ALTER COLUMN {column} SET DEFAULT current_timestamp"
             )
-    cur.execute(
-        (Path(__file__).parents[1] / "migrations/profile_schedule.sql").read_text()
-    )
+    cur.execute(ddl("profile_schedule.sql"))
 
 
 def owner_id(scope, uid):

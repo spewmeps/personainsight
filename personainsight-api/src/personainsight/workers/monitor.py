@@ -31,7 +31,7 @@ def summary(tenant, days):
     scope = "(owner_id LIKE %s OR owner_id LIKE %s) AND created_at BETWEEN %s AND %s"
     with transaction() as c:
         c.execute(
-            f"""SELECT {day},count(*),count(confirmed_at) FROM site_change_log
+            f"""SELECT {day},count(*),count(confirmed_at) FROM spark_site_change_log
             WHERE {scope} GROUP BY 1""",
             bounds,
         )
@@ -41,7 +41,7 @@ def summary(tenant, days):
             f"""SELECT {day},count(CASE WHEN state='succeeded' THEN 1 END),
             count(DISTINCT CASE WHEN state='succeeded' THEN split_part(owner_id,':',2) END),
             count(CASE WHEN state<>'succeeded' THEN 1 END)
-            FROM memory_sync_audit WHERE {scope}
+            FROM spark_memory_sync_audit WHERE {scope}
             AND state IN ('succeeded','failed','retry_wait','error') GROUP BY 1""",
             bounds,
         )
@@ -50,7 +50,7 @@ def summary(tenant, days):
         window = (tenant, start.timestamp(), now.timestamp())
         c.execute(
             """SELECT source_kind,state,count(*),max(started)
-            FROM profile_execution WHERE tenant=%s AND started BETWEEN %s AND %s
+            FROM spark_profile_execution WHERE tenant=%s AND started BETWEEN %s AND %s
             AND uid IS NULL GROUP BY source_kind,state ORDER BY 4 DESC""",
             window,
         )
@@ -59,7 +59,7 @@ def summary(tenant, days):
             """SELECT to_char(to_timestamp(started) AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'),
             count(CASE WHEN state='succeeded' THEN 1 END),
             count(CASE WHEN state IN ('error','failed','interrupted') THEN 1 END)
-            FROM profile_execution WHERE tenant=%s AND started BETWEEN %s AND %s
+            FROM spark_profile_execution WHERE tenant=%s AND started BETWEEN %s AND %s
             AND uid IS NULL GROUP BY 1""",
             window,
         )
@@ -69,9 +69,9 @@ def summary(tenant, days):
         c.execute(
             """SELECT level_no,count(*),sum(on_time),sum(outstanding) FROM (
             SELECT level_no, CASE WHEN finished<=due THEN 1 ELSE 0 END AS on_time,
-            0 AS outstanding FROM profile_execution WHERE tenant=%s AND due BETWEEN %s AND %s
+            0 AS outstanding FROM spark_profile_execution WHERE tenant=%s AND due BETWEEN %s AND %s
             AND state='succeeded' AND level_no>=0 AND finished IS NOT NULL
-            UNION ALL SELECT level_no,0,1 FROM profile_queue WHERE tenant=%s
+            UNION ALL SELECT level_no,0,1 FROM spark_profile_queue WHERE tenant=%s
             AND due BETWEEN %s AND %s AND level_no>=0
             ) AS events GROUP BY level_no ORDER BY level_no""",
             window * 2,

@@ -15,14 +15,14 @@
 | 页面 | 查看内容 | 存储与口径 |
 |---|---|---|
 | 用户中心 | 用户总览、行为时间线 | 总览展示用户统计和列表，详情整合基本资料、档案和画像，时间线按业务发生时间倒序。 |
-| 原始数据 | 22 类记录、生命周期状态、同步版本及变更历史 | site_docs、site_change_log、memory_sync_state。基本资料单列，隐藏撤回、不可见及纠正屏蔽的记录 |
+| 原始数据 | 22 类记录、生命周期状态、同步版本及变更历史 | spark_site_docs、spark_site_change_log、spark_memory_sync_state。基本资料单列，隐藏撤回、不可见及纠正屏蔽的记录 |
 | 事实记录 | 已发生且符合索引条件的来源，包括基本资料 | fact 可包含过期历史，状态决定是否可用作当前画像证据 |
 | 用户记忆 | 明确关注等独立记忆 | memory |
 | 行为观察 | 从记录中归纳出的结论 | observation，方向数与实际结论数分开 |
 | 用户画像 | 身份能力、技术兴趣、当前工作、交互偏好 | profile，受可用证据限制 |
 | 记忆索引 | 四种知识的合并视图 | 当前发布清单与 Mem0 索引逐条核验。其他客户端直接写入的非站点记录单独管理 |
-| 同步与治理 | 任务、待办、变更、删除补偿、审计 | site_jobs、site_pending、site_change_log、memory_delete_task、memory_sync_audit |
-| 系统管理 | 实体、请求、密钥、模型与设置 | 管理员权限。请求记录与 site_request_context 以请求 UUID 关联 |
+| 同步与治理 | 任务、待办、变更、删除补偿、审计 | spark_site_jobs、spark_site_pending、spark_site_change_log、spark_memory_delete_task、spark_memory_sync_audit |
+| 系统管理 | 实体、请求、密钥、模型与设置 | 管理员权限。请求记录与 spark_site_request_context 以请求 UUID 关联 |
 
 用户 100001 扩展集的初始示例共有 1,391 条网站记录。加上基本资料后有 1,392 条事实索引，再加 5 条记忆、22 条观察和 4 条画像，共 1,423 条。原始数据和索引不能相加。总览卡片按发布快照统计，日期及关键字仅筛选下方明细。
 

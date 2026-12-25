@@ -235,7 +235,7 @@ def purge(batch: Purge, request: Request):
     memory = get_memory_instance()
     with transaction() as cur:
         cur.execute(
-            """SELECT memory_id FROM memory_delete_task WHERE owner_id=%s
+            """SELECT memory_id FROM spark_memory_delete_task WHERE owner_id=%s
             AND subject=%s AND completed_at IS NULL ORDER BY memory_id FOR UPDATE""",
             (batch.owner, batch.subject),
         )
@@ -256,11 +256,11 @@ def purge(batch: Purge, request: Request):
             # must also erase history, including orphan history after a retry.
             memory.db.purge_history(mid)
         cur.execute(
-            "DELETE FROM memory_source_ref WHERE owner_id=%s AND memory_id IN %s",
+            "DELETE FROM spark_memory_source_ref WHERE owner_id=%s AND memory_id IN %s",
             (batch.owner, ids),
         )
         cur.execute(
-            """UPDATE memory_delete_task SET completed_at=current_timestamp
+            """UPDATE spark_memory_delete_task SET completed_at=current_timestamp
             WHERE owner_id=%s AND subject=%s AND memory_id IN %s""",
             (batch.owner, batch.subject, ids),
         )

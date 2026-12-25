@@ -11,6 +11,7 @@ from mem0.vector_stores.base import VectorStoreBase
 from psycopg2.extras import Json, execute_values
 from pydantic import BaseModel
 
+from personainsight.migrations import create_vector_table
 from personainsight.repositories.analytics import aggregate, predicates
 from personainsight.repositories.database import transaction
 
@@ -65,7 +66,7 @@ def conditions(filters, start=None, end=None, logic=None, periods=None):
 
 class OpenGaussStore(VectorStoreBase):
     def __init__(self, collection_name, embedding_model_dims):
-        if not re.fullmatch(r"mem0_site_[a-f0-9]{12}(_entities)?", collection_name):
+        if not re.fullmatch(r"spark_mem0_site_[a-f0-9]{12}(_entities)?", collection_name):
             raise ValueError("Invalid collection")
         self.collection_name = collection_name
         self.embedding_model_dims = int(embedding_model_dims)
@@ -79,19 +80,7 @@ class OpenGaussStore(VectorStoreBase):
         ):
             raise ValueError("Invalid collection configuration")
         with transaction() as cur:
-            cur.execute(
-                "SELECT 1 FROM pg_tables WHERE schemaname=current_user AND tablename=%s",
-                (name,),
-            )
-            if cur.fetchone():
-                return
-            cur.execute(f"""CREATE TABLE {name} (
-                id varchar(128) PRIMARY KEY, subject text, day_key integer,
-                event_ms bigint NOT NULL, payload jsonb NOT NULL,
-                embedding vector({self.embedding_model_dims}) NOT NULL, body text NOT NULL
-            ) WITH (storage_type=astore)""")
-            cur.execute(f"CREATE INDEX {name}_scope ON {name}(subject,day_key)")
-            cur.execute(f"CREATE INDEX {name}_bm ON {name} USING bm25(body)")
+            create_vector_table(cur, name, self.embedding_model_dims)
 
     def vector(self, values):
         if len(values) != self.embedding_model_dims:

@@ -74,7 +74,7 @@ class DatabaseTests(TestCase):
                 push(4, now - 3600)
                 push(4, now)
                 c.execute(
-                    "SELECT first_seen,due,ready FROM profile_queue WHERE owner_id=%s",
+                    "SELECT first_seen,due,ready FROM spark_profile_queue WHERE owner_id=%s",
                     (key,),
                 )
                 first, due, ready = c.fetchone()
@@ -82,7 +82,7 @@ class DatabaseTests(TestCase):
                 self.assertLessEqual(ready, first + 14400)
                 self.assertFalse(d.claim(c, now))
                 c.execute(
-                    "INSERT INTO profile_activity(owner_id,accessed) VALUES(%s,%s)",
+                    "INSERT INTO spark_profile_activity(owner_id,accessed) VALUES(%s,%s)",
                     (key, now),
                 )
                 backlog.signals(c, tenant, p, now)
@@ -130,7 +130,7 @@ class DatabaseTests(TestCase):
                 backlog.scan(c, tenant, p, now + 2)
                 backlog.scan(c, tenant, p, now + 3)
                 c.execute(
-                    "SELECT level_no FROM profile_queue WHERE uid=%s AND tenant=%s",
+                    "SELECT level_no FROM spark_profile_queue WHERE uid=%s AND tenant=%s",
                     (str(uid), tenant),
                 )
                 self.assertEqual(c.fetchall(), [(5,)])
@@ -144,7 +144,7 @@ class DatabaseTests(TestCase):
                 )
                 backlog.scan(c, tenant, p, now + 15)
                 c.execute(
-                    "SELECT level_no FROM profile_queue WHERE uid=%s AND tenant=%s",
+                    "SELECT level_no FROM spark_profile_queue WHERE uid=%s AND tenant=%s",
                     (str(uid), tenant),
                 )
                 self.assertEqual(c.fetchone()[0], 3)
@@ -198,23 +198,23 @@ class DatabaseTests(TestCase):
                     d.pool.shutdown()
                     with transaction() as c:
                         for table in (
-                            "profile_call",
-                            "profile_execution",
-                            "profile_queue",
+                            "spark_profile_call",
+                            "spark_profile_execution",
+                            "spark_profile_queue",
                         ):
                             c.execute(f"DELETE FROM {table} WHERE tenant=%s", (tenant,))
                         for table in (
-                            "profile_activity",
-                            "site_change_log",
-                            "memory_sync_state",
-                            "memory_delete_task",
-                            "memory_source_ref",
-                            "memory_sync_audit",
-                            "site_jobs",
-                            "site_docs",
-                            "site_settings",
-                            "site_revision",
-                            "site_pending",
+                            "spark_profile_activity",
+                            "spark_site_change_log",
+                            "spark_memory_sync_state",
+                            "spark_memory_delete_task",
+                            "spark_memory_source_ref",
+                            "spark_memory_sync_audit",
+                            "spark_site_jobs",
+                            "spark_site_docs",
+                            "spark_site_settings",
+                            "spark_site_revision",
+                            "spark_site_pending",
                         ):
                             c.execute(
                                 f"DELETE FROM {table} WHERE owner_id=%s", (s.owner,)

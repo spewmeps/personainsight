@@ -19,12 +19,12 @@ def record(site, key, op, body=None, version=None):
     if version is None:
         version = 1 if op == "INSERT" else current(site, key) + 1
     site.execute(
-        """INSERT INTO site_change_log(owner_id,source_id,source_version,operation,checksum)
+        """INSERT INTO spark_site_change_log(owner_id,source_id,source_version,operation,checksum)
         VALUES(%s,%s,%s,%s,%s)""",
         (site.owner, key, version, op, digest(body)),
     )
     site.execute(
-        """INSERT INTO memory_sync_state(owner_id,source_id,source_version,deleted)
+        """INSERT INTO spark_memory_sync_state(owner_id,source_id,source_version,deleted)
         VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE
         source_version=excluded.source_version,deleted=excluded.deleted""",
         (site.owner, key, version, op == "DELETE"),
@@ -33,7 +33,7 @@ def record(site, key, op, body=None, version=None):
 
 def current(site, key):
     row = site.execute(
-        "SELECT source_version FROM memory_sync_state WHERE owner_id=%s AND source_id=%s",
+        "SELECT source_version FROM spark_memory_sync_state WHERE owner_id=%s AND source_id=%s",
         (site.owner, key),
     ).fetchone()
     return row[0] if row else 0
@@ -50,7 +50,7 @@ def apply(site, items):
             if (op == "DELETE") != (body is None):
                 raise ValueError("新增与更新必须包含 body，删除不传 body")
             prior = site.execute(
-                """SELECT operation,checksum FROM site_change_log
+                """SELECT operation,checksum FROM spark_site_change_log
               WHERE owner_id=%s AND source_id=%s AND source_version=%s""",
                 (site.owner, key, version),
             ).fetchone()
@@ -76,7 +76,7 @@ def apply(site, items):
                     site.document(key)
                     if (
                         site.execute(
-                            "UPDATE site_docs SET body=%s WHERE owner_id=%s AND id=%s",
+                            "UPDATE spark_site_docs SET body=%s WHERE owner_id=%s AND id=%s",
                             (encode(normalized), site.owner, key),
                         ).rowcount
                         != 1
@@ -94,23 +94,23 @@ def backfill(cur):
 
     from psycopg2.extras import execute_values
 
-    cur.execute("""SELECT d.owner_id,d.id,d.body FROM site_docs d
-        LEFT JOIN memory_sync_state s ON s.owner_id=d.owner_id AND s.source_id=d.id
+    cur.execute("""SELECT d.owner_id,d.id,d.body FROM spark_site_docs d
+        LEFT JOIN spark_memory_sync_state s ON s.owner_id=d.owner_id AND s.source_id=d.id
         WHERE s.source_id IS NULL""")
     rows = cur.fetchall()
     if not rows:
         return
-    cur.execute("SELECT owner_id FROM site_pending")
+    cur.execute("SELECT owner_id FROM spark_site_pending")
     pending = {r[0] for r in cur}
     execute_values(
         cur,
-        """INSERT INTO memory_sync_state(owner_id,source_id,source_version,synced_version)
+        """INSERT INTO spark_memory_sync_state(owner_id,source_id,source_version,synced_version)
         VALUES %s ON DUPLICATE KEY UPDATE NOTHING""",
         [(owner, key, 1, int(owner not in pending)) for owner, key, _ in rows],
     )
     execute_values(
         cur,
-        """INSERT INTO site_change_log(owner_id,source_id,source_version,operation,checksum,confirmed_at)
+        """INSERT INTO spark_site_change_log(owner_id,source_id,source_version,operation,checksum,confirmed_at)
         VALUES %s ON DUPLICATE KEY UPDATE NOTHING""",
         [
             (owner, key, 1, "INSERT", digest(json.loads(raw)), owner in pending)
@@ -118,7 +118,7 @@ def backfill(cur):
         ],
         template="(%s,%s,%s,%s,%s,CASE WHEN %s THEN NULL ELSE current_timestamp END)",
     )
-    cur.execute("SELECT owner_id,value FROM site_settings WHERE key='published'")
+    cur.execute("SELECT owner_id,value FROM spark_site_settings WHERE key='published'")
     for owner, raw in cur.fetchall():
         published = json.loads(raw) or {}
         remember(cur, owner, published.get("memories", {}))
@@ -129,7 +129,7 @@ def remember(cur, owner, mapping):
 
     execute_values(
         cur,
-        """INSERT INTO memory_source_ref(owner_id,source_id,memory_id,knowledge_level)
+        """INSERT INTO spark_memory_source_ref(owner_id,source_id,memory_id,knowledge_level)
         VALUES %s ON DUPLICATE KEY UPDATE NOTHING""",
         [
             (owner, ref, mid, c["kind"])

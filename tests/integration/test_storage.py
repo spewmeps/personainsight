@@ -76,13 +76,13 @@ def run():
         history.purge_history(token)
         with transaction() as cur:
             for table in (
-                "site_change_log",
-                "memory_sync_state",
-                "site_jobs",
-                "site_docs",
-                "site_pending",
-                "site_settings",
-                "site_revision",
+                "spark_site_change_log",
+                "spark_memory_sync_state",
+                "spark_site_jobs",
+                "spark_site_docs",
+                "spark_site_pending",
+                "spark_site_settings",
+                "spark_site_revision",
             ):
                 cur.execute(f"DELETE FROM {table} WHERE owner_id=%s", (site.owner,))
     assert not history.get_history(token) and not history.get_last_messages(token)

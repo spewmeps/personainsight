@@ -32,8 +32,9 @@ def transfer(client, config):
     name = config["collection_name"]
     store = OpenGaussStore(**config)
     dim = store.embedding_model_dims
-    records = list(source(client, name))
-    total = client.get(f"/{name}/_count").raise_for_status().json()["count"]
+    index = name.removeprefix("spark_")
+    records = list(source(client, index))
+    total = client.get(f"/{index}/_count").raise_for_status().json()["count"]
     if not total or len(records) != total:
         raise RuntimeError("Empty or changing source")
 
@@ -70,12 +71,9 @@ if __name__ == "__main__":
     ) as client:
         transfer(client, config)
         config["collection_name"] += "_entities"
-        response = client.head("/" + config["collection_name"])
+        index = config["collection_name"].removeprefix("spark_")
+        response = client.head("/" + index)
         if response.status_code != 404:
             response.raise_for_status()
-            if (
-                client.get("/" + config["collection_name"] + "/_count")
-                .raise_for_status()
-                .json()["count"]
-            ):
+            if client.get("/" + index + "/_count").raise_for_status().json()["count"]:
                 transfer(client, config)

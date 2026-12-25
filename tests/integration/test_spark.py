@@ -138,16 +138,16 @@ def run():
             with transaction() as c:
                 c.execute(f"DROP TABLE {profile},{feed}")
                 for table in (
-                    "site_change_log",
-                    "memory_sync_state",
-                    "memory_delete_task",
-                    "memory_source_ref",
-                    "memory_sync_audit",
-                    "site_jobs",
-                    "site_docs",
-                    "site_settings",
-                    "site_revision",
-                    "site_pending",
+                    "spark_site_change_log",
+                    "spark_memory_sync_state",
+                    "spark_memory_delete_task",
+                    "spark_memory_source_ref",
+                    "spark_memory_sync_audit",
+                    "spark_site_jobs",
+                    "spark_site_docs",
+                    "spark_site_settings",
+                    "spark_site_revision",
+                    "spark_site_pending",
                 ):
                     c.execute(f"DELETE FROM {table} WHERE owner_id=%s", (owner,))
 

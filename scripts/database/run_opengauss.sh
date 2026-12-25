@@ -114,5 +114,5 @@ if [[ $(source_query "SELECT count(*) FROM pg_tables WHERE schemaname='spark2012
   if [[ $(source_query "SELECT count(*) FROM pg_roles WHERE rolname='spark'") == 0 ]]; then
     printf "CREATE ROLE spark NOLOGIN PASSWORD 'Sp!9%s';\n" "$(openssl rand -hex 12)" | sql mem0
   fi
-  sql mem0 < ../../personainsight-api/src/personainsight/migrations/spark.sql
+  sql mem0 < ../../db/spark.sql
 fi

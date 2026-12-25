@@ -7,7 +7,7 @@ from personainsight.providers.vector_store import OpenGaussStore, window
 
 
 def run():
-    store = OpenGaussStore("mem0_site_" + uuid4().hex[:12], 1024)
+    store = OpenGaussStore("spark_mem0_site_" + uuid4().hex[:12], 1024)
     x = [1.0] + [0.0] * 1023
     y = [0.0, 1.0] + [0.0] * 1022
     filters = {"user_id": "alice", "knowledge_level": "fact"}
