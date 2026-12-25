@@ -103,3 +103,60 @@ class BackendCredentialTests(unittest.TestCase):
         with patch.dict(os.environ, MEM0_DB_DSN="host=other"):
             backend.configure_backend()
         self.docker.assert_not_called()
+
+
+class DiagnosticTests(unittest.TestCase):
+    def test_sasl_error_does_not_expose_dsn(self):
+        from io import StringIO
+
+        import psycopg2
+
+        from example.cli import run
+
+        for dsn in (
+            "postgresql://app:secret-value@db.example:8000/demo",
+            "host=db.example port=8000 user=app password=secret-value",
+            "malformed secret-value",
+        ):
+            with (
+                self.subTest(dsn=dsn),
+                patch.dict(os.environ, MEM0_DB_DSN=dsn),
+                patch.object(sys, "argv", ["example", "check-db", "--debug"]),
+                patch("sys.stderr", new_callable=StringIO) as log,
+                patch("example.cli.configure") as models,
+                patch(
+                    "example.diagnostics.connect",
+                    side_effect=psycopg2.OperationalError(
+                        "none of the server's SASL authentication mechanisms are supported "
+                        + dsn
+                    ),
+                ),
+                self.assertRaises(SystemExit) as failure,
+            ):
+                run({"MEM0_DB_DSN"})
+            self.assertEqual(failure.exception.code, 1)
+            text = log.getvalue()
+            models.assert_not_called()
+            self.assertIn("进程环境变量", text)
+            self.assertIn("SASL 认证协商失败", text)
+            self.assertIn("diagnostics.py", text)
+            self.assertNotIn("secret-value", text)
+            if "db.example" in dsn:
+                self.assertIn("db.example", text)
+                self.assertIn("8000", text)
+
+    def test_debug_flag_precedence(self):
+        from io import StringIO
+
+        from example.cli import run
+
+        for args, enabled in [([], True), (["--no-debug"], False)]:
+            with (
+                patch.dict(os.environ, MEM0_DEMO_DEBUG="1"),
+                patch.object(sys, "argv", ["example", "list", *args]),
+                patch("sys.stderr", new_callable=StringIO) as log,
+                patch("sys.stdout", new_callable=StringIO) as output,
+            ):
+                run()
+            self.assertEqual("[debug" in log.getvalue(), enabled)
+            self.assertNotIn("[debug", output.getvalue())

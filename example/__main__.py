@@ -5,6 +5,7 @@ from pathlib import Path
 
 os.environ["PERSONA_DEMO"] = "1"
 if __name__ == "__main__":
+    inherited = set(os.environ)
     try:
         from example.cli import run
     except ModuleNotFoundError as exc:
@@ -19,4 +20,4 @@ if __name__ == "__main__":
             f"请使用 Python 3.13，并在该环境安装示例依赖。\n{command}"
         ) from None
 
-    run()
+    run(inherited)

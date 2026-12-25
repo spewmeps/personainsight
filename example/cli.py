@@ -9,8 +9,9 @@ from datetime import date
 from pathlib import Path
 
 import httpx
+import psycopg2
 from personainsight.core.config import ACCOUNTS, DEMO_DATASETS, ROOT, configure, encode
-from personainsight.core.resources import DASHBOARD_PORT
+from personainsight.core.resources import DASHBOARD_PORT, flag
 from personainsight.engine.knowledge import LEVELS, PROFILE_TYPES
 from personainsight.engine.retrieval import Filters, retrieve
 from personainsight.engine.retrieval.temporal import DEFAULTS
@@ -21,6 +22,7 @@ from personainsight.services.site import Site
 from example.agent.runtime import ask, guide
 from example.backend import configure_backend
 from example.console import Console, terminal
+from example.diagnostics import Diagnostics, check_db, database_error
 from example.question_agent.agent import articles_from
 
 QUESTIONS = [
@@ -151,7 +153,7 @@ def execute(site, a):
     raise ValueError("未知命令")
 
 
-def main():
+def main(debug):
     p = argparse.ArgumentParser(description="2012 Mem0 用户记忆与画像")
     p.add_argument(
         "command",
@@ -178,6 +180,7 @@ def main():
             "ask",
             "list",
             "preview",
+            "check-db",
             "ui",
         ]
         + [f"{i:02}" for i in range(1, 11)]
@@ -237,7 +240,17 @@ def main():
     p.add_argument(
         "--details", action="store_true", help="额外打印完整工具返回及证据 ID"
     )
+    p.add_argument(
+        "--debug",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="在标准错误输出启动阶段、数据库连接参数和调用位置",
+    )
     a = p.parse_args()
+    debug.enabled = flag("MEM0_DEMO_DEBUG", False) if a.debug is None else a.debug
+    debug.describe(a.command)
+    if a.command == "check-db":
+        return check_db(debug)
     ranking = (
         a.temporal_mode is not None
         or a.time_weight is not None
@@ -280,6 +293,7 @@ def main():
         )
     if a.command == "ui":
         os.execl(str(ROOT / "scripts/dev/run_stack.sh"), "run_stack.sh", str(a.port))
+    debug.log("校验模型配置和后端配置")
     configure()
     configure_backend()
     if a.command in ("worker", "worker-all"):
@@ -296,10 +310,12 @@ def main():
         from example.experiment import evaluate_native
 
         return output(evaluate_native())
+    debug.log("初始化 Site，直连数据库并读取用户状态")
     site = Site(
         a.user, a.dataset or ("extended" if a.command.isdigit() else "baseline")
     )
     try:
+        debug.log("用户状态已就绪，开始执行业务命令")
         result = execute(site, a)
         if a.json or not (
             a.command.isdigit() or a.command in ("ask", "demo", "questions")
@@ -312,15 +328,24 @@ def main():
         site.db.close()
 
 
-def run():
+def run(inherited=()):
+    debug = Diagnostics(inherited)
     try:
-        main()
+        main(debug)
     except KeyboardInterrupt:
         raise SystemExit(130)
     except Exception as exc:  # noqa: BLE001 - report nested MCP failures at CLI boundary
         while isinstance(exc, BaseExceptionGroup):
             exc = exc.exceptions[0]
-        if (
+        debug.failure(exc)
+        if isinstance(exc, psycopg2.Error):
+            print(type(exc).__name__, database_error(exc), file=sys.stderr)
+            if not debug.enabled:
+                print(
+                    "运行 bash run_demo.sh check-db --debug 查看连接配置和驱动版本。",
+                    file=sys.stderr,
+                )
+        elif (
             isinstance(exc, httpx.HTTPStatusError)
             and exc.response.status_code == 401
             and exc.request.url.path.startswith("/site/")

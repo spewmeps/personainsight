@@ -24,6 +24,15 @@ bash run_demo.sh list
 bash run_demo.sh 01
 ```
 
+### 排查数据库连接
+
+在 `example/` 下先执行 `bash run_demo.sh check-db --debug`。这条命令使用与场景相同的连接函数，仅执行 `SELECT 1`，不初始化用户数据，也不调用 HTTP API、MCP 或模型。通过后再执行 `bash run_demo.sh 01 --debug`。
+
+调试日志写入标准错误，包含解释器、项目配置文件、数据库配置来源、连接目标、驱动版本、耗时和失败调用位置。日志不输出完整 DSN 或密码。分享前请检查主机、库名、账号和本地路径。可在根目录 `.env` 设置 `MEM0_DEMO_DEBUG=1`，单次关闭用 `--no-debug`。
+
+- 进程环境变量优先于根目录 `.env`。非空 `MEM0_DB_DSN` 使用外部数据库地址和端口，`MEM0_DB_PORT` 用于本地套接字。HTTP 服务地址由 `MEM0_SERVER_URL` 单独配置。
+- 若提示 SASL 认证协商失败，先确认数据库端口、产品版本、账号认证策略以及该环境中 psycopg2 加载的 libpq 版本。可用厂商客户端在同一台机器、同一地址和账号下对照验证。不要将密码写入调试命令或发到聊天中。
+
 ### 沿用 mem0_demo 命令
 
 完成根目录的 [安装配置](../docs/deployment/install.md) 后，可进入本目录继续使用原来的 `./run_demo.sh`。根目录下的 `make demo` 和 `./scripts/run_demo.sh` 也继续可用。所有入口都运行同一份 `example` 代码。
