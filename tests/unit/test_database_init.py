@@ -55,6 +55,18 @@ class DatabaseInitTests(TestCase):
         self.assertNotIn("CREATE OR REPLACE", bundle)
         self.assertEqual(bundle.count("COMMIT;"), 1)
 
+    def test_navicat_vector_sql(self):
+        from scripts.database.build_init_sql import DB, build_navicat
+
+        sql = (DB / "09_vector_navicat.sql").read_text()
+        self.assertEqual(sql, build_navicat())
+        self.assertNotRegex(sql, r"(?m)^\\|:\w+")
+        self.assertEqual(sql.count("CREATE TABLE "), 1)
+        self.assertEqual(sql.count("CREATE INDEX "), 2)
+        self.assertTrue(sql.endswith("COMMIT;\n"))
+        body = sql.split("BEGIN;\n")[1].removesuffix("COMMIT;\n")
+        self.assertIn(body, (DB / "init_all.sql").read_text())
+
     def test_service_ownership(self):
         from personainsight.migrations.spark_tables import V4_NAMES
 

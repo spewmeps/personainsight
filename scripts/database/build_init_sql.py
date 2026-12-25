@@ -34,18 +34,30 @@ END $sources$;
 """
 
 
+def vector_sql(entry):
+    values = dict(re.findall(r"^\\set (\w+) (\w+)$", entry, re.M))
+    text = (DB / "core/09_vector.sql").read_text().strip()
+    if text.startswith("-- gsql "):
+        text = text.partition("\n")[2]
+    for key, value in values.items():
+        text = text.replace(":" + key, value)
+    return text
+
+
+def build_navicat():
+    sql = vector_sql((DB / "init.sql").read_text())
+    return (
+        "-- PersonaInsight / text-embedding-v4 / 1024 维。请在与 01 至 08 相同的应用模式下整份执行。\n"
+        f"BEGIN;\n{sql}\nCOMMIT;\n"
+    )
+
+
 def build():
     entry = (DB / "init.sql").read_text()
-    values = dict(re.findall(r"^\\set (\w+) (\w+)$", entry, re.M))
 
     def include(match):
         path = match[1]
-        text = (DB / path).read_text().strip()
-        if path == "core/09_vector.sql":
-            if text.startswith("-- gsql "):
-                text = text.partition("\n")[2]
-            for key, value in values.items():
-                text = text.replace(":" + key, value)
+        text = vector_sql(entry) if path == "core/09_vector.sql" else (DB / path).read_text()
         return f"\n-- {path}\n{text.strip()}"
 
     app = entry[entry.index("DO $$") :].strip().removesuffix("COMMIT;")
@@ -74,3 +86,4 @@ def build():
 
 if __name__ == "__main__":
     (DB / "init_all.sql").write_text(build(), encoding="utf-8")
+    (DB / "09_vector_navicat.sql").write_text(build_navicat(), encoding="utf-8")

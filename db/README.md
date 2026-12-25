@@ -10,7 +10,13 @@ gsql -h db.example.internal -p 15432 -U db_admin -d mem0 -v ON_ERROR_STOP=1 -f d
 
 也可用支持 openGauss 和 PL/pgSQL 的客户端执行完整脚本。脚本在一个事务中创建 `mem0app` 下的 28 张核心表和 2 张控制台表，以及 `spark2012` 下的 2 张外部来源表。两张来源表都存在时跳过整个来源模块，保留原数据、权限、注释和触发器。仅存在一张时回滚并提示检查。应用模式已有表时拒绝执行。
 
-维护模块 SQL 后，在项目根目录运行 `python3 scripts/database/build_init_sql.py` 更新合集。执行合集不需要 Python 或其他 SQL 文件。
+维护模块 SQL 后，在项目根目录运行 `python3 scripts/database/build_init_sql.py` 更新合集和 Navicat 向量表脚本。执行合集不需要 Python 或其他 SQL 文件。
+
+## 在 Navicat 中单独执行第 09 步
+
+如果 01 至 08 已成功执行，且使用默认模型 `text-embedding-v4` 和 1024 维向量，请用同一应用账号连接原数据库，执行 `SELECT current_schema();` 确认当前模式与前面一致（默认 `mem0app`）。在「运行 SQL 文件」中选择 [09_vector_navicat.sql](09_vector_navicat.sql)，整份执行。脚本在一个事务中创建向量表和两个索引，需要 DataVec 和 BM25。
+
+`core/09_vector.sql` 依赖 gsql 变量，直接在 Navicat 执行会在 `:collection` 处报错。已有应用表时请勿重跑首次安装合集。自定义模型或维度请参照下方的自定义模型说明。
 
 ## 仅创建应用表
 
