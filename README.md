@@ -34,6 +34,18 @@ Compose 管理两个应用服务，数据库独立运行。应用表按 `spark_p
 | 端口和任务 | `MEM0_API_PORT=28888`、`MEM0_DASHBOARD_PORT=28999`。`MEM0_AUTO_WORKER=0` 可暂停后台任务。核对 `MEM0_TENANT` 和 `MEM0_SOURCE_TENANT`，相同会启用当前租户的 Spark 来源 |
 | 外部工具 | 在 `MCP_CLIENTS` 绑定调用方令牌和已同步的数字用户 ID，留空或 `[]` 时生产工具拒绝访问。详见[授权配置](docs/deployment/compose.md#外部-mcp-和-http-工具) |
 
+## 仅安装 Python 依赖
+
+在项目根目录使用 Python 3.13 创建虚拟环境，安装后端包和本地 Agent 示例所需的依赖。
+
+```bash
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip check
+```
+
+[requirements.txt](requirements.txt) 以可编辑模式安装本地包，依赖版本范围由 [pyproject.toml](personainsight-api/pyproject.toml) 管理。已有 uv 虚拟环境或需要按锁定版本安装时，在根目录运行 `UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --project personainsight-api --locked --extra demo`。
+
 ## 如何启动
 
 本机开发需要 Python 3.13、uv、Node 22、pnpm 10 和 Docker Compose。自建测试库另需满足[本机数据库条件](docs/deployment/install.md#本机数据库)。首次执行 `make install` 和 `make build`，再按用途选择一种启动方式。

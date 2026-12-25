@@ -1,0 +1,2 @@
+# Python 3.13. Run from the repository root to include the local demo.
+-e ./personainsight-api[demo]
