@@ -124,6 +124,7 @@ MEM0_AUTO_DB=1
 
 - **自动建表**　按下文启动后端，空库会自动初始化。
 - **提前建表**　已执行 `make install`、`make build` 时，执行 `make init-db`，按根目录 `.env` 的模型和维度创建应用表。完成后正常启动即可。
+- **DBA 单文件建表**　使用 [db/init_all.sql](../../db/init_all.sql) 一次创建 30 张应用表和 2 张来源表。预先准备数据库及 `mem0app`、`spark` 角色，按[执行说明](../../db/README.md)整体运行，已有的两张来源表会完整跳过。
 - **DBA 手动建表**　默认嵌入模型和维度可用 gsql 执行 [db/init.sql](../../db/init.sql)。保留同级 `core/` 和 `console/` 目录，按[执行说明](../../db/README.md)使用应用账号运行。手工执行不会创建登录账号或导入样本。
 
 ### 建表文件

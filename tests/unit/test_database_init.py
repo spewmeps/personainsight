@@ -39,6 +39,22 @@ class DatabaseInitTests(TestCase):
         self.assertEqual(settings["scope_index"], collection + "_scope")
         self.assertEqual(settings["bm_index"], collection + "_bm")
 
+    def test_standalone_bundle(self):
+        from scripts.database.build_init_sql import DB, build
+
+        bundle = (DB / "init_all.sql").read_text()
+        self.assertEqual(
+            bundle, build(), "Run python3 scripts/database/build_init_sql.py"
+        )
+        self.assertNotRegex(
+            bundle, r"(?m)^\\|:(collection|dimensions|scope_index|bm_index)\b"
+        )
+        self.assertEqual(bundle.count("CREATE TABLE "), 32)
+        self.assertEqual(bundle.count(" OWNER TO mem0app;"), 30)
+        self.assertNotIn("DROP TRIGGER", bundle)
+        self.assertNotIn("CREATE OR REPLACE", bundle)
+        self.assertEqual(bundle.count("COMMIT;"), 1)
+
     def test_service_ownership(self):
         from personainsight.migrations.spark_tables import V4_NAMES
 

@@ -11,7 +11,7 @@ PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画�
 
 ## 首次安装与建表
 
-数据库文件集中在根目录 [db/](db/README.md)。**首次建表入口为 [db/init.sql](db/init.sql)**，使用 openGauss 的 gsql 执行。通过 Compose 安装时，后端第一次启动会按 `.env` 配置自动建表，通常只需 `make build` 和 `make up`。
+数据库文件集中在根目录 [db/](db/README.md)。**一次创建全部 32 张表用 [db/init_all.sql](db/init_all.sql)**，DBA 可单独复制执行。仅安装 30 张应用表时使用 [db/init.sql](db/init.sql)。通过 Compose 安装时，后端第一次启动会按 `.env` 配置自动建表，通常只需 `make build` 和 `make up`。
 
 | 用途 | 入口 |
 |---|---|
