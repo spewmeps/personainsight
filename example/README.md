@@ -15,6 +15,15 @@
 
 启动脚本优先使用 `PYTHON` 指定的解释器，其次依次查找已激活的 venv、非 base 的 Conda 环境、项目 `.venv`、PATH 中的 `python` 或 `python3`。使用自己的环境时，请确保已安装 Python 3.13 和 demo 依赖。可在项目根目录执行 `python -m pip install -e './personainsight-api[demo]'`，再运行 `./scripts/run_example.sh list` 验证。
 
+脚本会将本仓库的 `personainsight-api/src` 加入当前进程及 MCP 子进程的 `PYTHONPATH`。切换 Conda 环境后，第三方依赖仍需在新环境中安装。在 `example/` 下可执行以下命令。
+
+```bash
+python -V  # 需要 Python 3.13
+python -m pip install -e '../personainsight-api[demo]'
+bash run_demo.sh list
+bash run_demo.sh 01
+```
+
 ### 沿用 mem0_demo 命令
 
 完成根目录的 [安装配置](../docs/deployment/install.md) 后，可进入本目录继续使用原来的 `./run_demo.sh`。根目录下的 `make demo` 和 `./scripts/run_demo.sh` 也继续可用。所有入口都运行同一份 `example` 代码。

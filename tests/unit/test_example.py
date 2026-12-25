@@ -2,6 +2,9 @@
 
 import json
 import os
+import subprocess
+import sys
+import sysconfig
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,6 +18,30 @@ from example.question_agent.agent import articles_from
 
 
 class ExampleTests(unittest.TestCase):
+    def test_conda_launcher_without_editable_install(self):
+        # -S skips editable .pth files. Supply only third-party packages.
+        with TemporaryDirectory() as prefix:
+            python = Path(prefix) / "bin/python"
+            python.parent.mkdir()
+            python.write_text('#!/bin/sh\nexec "$TEST_PYTHON" -S "$@"\n')
+            python.chmod(0o755)
+            env = dict(
+                os.environ,
+                PYTHON="",
+                VIRTUAL_ENV="",
+                CONDA_PREFIX=prefix,
+                CONDA_DEFAULT_ENV="deepinsight",
+                TEST_PYTHON=sys.executable,
+                PYTHONPATH=sysconfig.get_path("purelib"),
+            )
+            menu = subprocess.check_output(
+                ["bash", "run_demo.sh", "list"],
+                cwd=Path(__file__).resolve().parents[2] / "example",
+                env=env,
+                text=True,
+            )
+            self.assertIn("01 " + MENU[0], menu)
+
     def test_original_inputs(self):
         self.assertEqual(len(MENU), 10)
         for name in ("events.json", "message.json", "question_articles.json"):

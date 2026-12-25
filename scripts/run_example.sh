@@ -16,4 +16,6 @@ elif ! python_bin=$(command -v python || command -v python3); then
   exit 127
 fi
 
+# Both the CLI and its stdio MCP child must import this checkout.
+export PYTHONPATH="$PWD/personainsight-api/src${PYTHONPATH:+:$PYTHONPATH}"
 exec "$python_bin" -m example "$@"
