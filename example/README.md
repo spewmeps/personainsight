@@ -9,6 +9,31 @@
 
 生产镜像不包含本目录。客户端示例直接调用已部署的接口，样本导入和 Agent 联调仅用于测试环境。
 
+## 定时写入 Spark 来源数据
+
+在项目根目录激活已安装依赖的 Python 环境，确认 `.env` 中的 `MEM0_DB_DSN` 指向测试库。账号需要对 `spark2012.spark_ai_assistant_user_portrait` 和 `spark2012.spark_ai_assistant_user_portrait_feed` 有查询、插入及画像更新权限。脚本不建表，不依赖 API、模型或前端。
+
+```bash
+python example/spark_simulator.py --dry-run  # 离线预览首次写入的 5 人
+python example/spark_simulator.py --once     # 立即写一批后退出
+python example/spark_simulator.py            # 立即执行，之后每 120 秒一批，Ctrl+C 停止
+```
+
+后台运行可用以下命令，调整 `--interval` 可修改间隔秒数。前台和后台选一种即可。
+
+```bash
+mkdir -p .runtime
+nohup python -u example/spark_simulator.py --interval 120 > .runtime/spark-writer.log 2>&1 </dev/null &
+echo $! > .runtime/spark-writer.pid
+tail -f .runtime/spark-writer.log
+# 退出日志后，按需停止写入
+kill "$(cat .runtime/spark-writer.pid)"
+```
+
+[数据文件](datasets/spark_llm_users.json)内置 100 人和 24 篇论文。姓名取自公开人物，链接指向论文原文。工号、内部组织、奖项、访问和对话按研究方向生成，仅供联调。每轮随机抽取 5 个不同用户，每人的 UID 和工号固定。首次写入 11 类行为，再次抽中时刷新画像并追加 6 类内容互动。画像中的发布评论与行为表中的评论内容分别计入 22 个维度。预览和实际执行各自独立抽样。
+
+每批在一个事务中写入，遇到用户冲突或数据库错误整批回滚，定时模式打印异常并在下一轮重新抽样。写入后 `is_flash=0`，需要另行启动 [Worker](../start_worker.sh) 才会同步到应用。停止脚本会保留已提交的数据。
+
 ## 首次运行、注入进度和清理
 
 在项目根目录运行。执行 `bash example/run_demo.sh 01 --debug` 时，程序先检查目标库当前模式下的应用表，缺表时按项目 DDL 补建，默认直接调用本地记忆服务，准备默认用户 `zhang` 的 `extended` 样本。完整的首次安装包含 27 张应用表，需要建表权限和向量类型，GaussDB 的 floatvector 路径使用应用端 BM25。不会创建数据库、账号或两张 Spark 业务来源表。旧版库请先按安装指南升级。补建表结构不能恢复丢失的历史数据。

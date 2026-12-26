@@ -54,7 +54,8 @@ def profile_rows(data, updated, groups):
     for kind, values in data.items():
         if kind in ("identity", "messages", "follows", "events"):
             continue
-        if kind not in DAYS or kind in TYPES:
+        # 类型 2 同时对应评论内容和发布评论，画像可显式区分后者。
+        if kind not in DAYS or (kind in TYPES and kind != "发布评论"):
             raise ValueError("未知画像分类")
         counts = defaultdict(int)
         for value in values if isinstance(values, list) else [values]:
