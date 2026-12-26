@@ -19,6 +19,8 @@ services:
     build:
       context: ..
       dockerfile: personainsight-api/Dockerfile
+      args:
+        PERSONA_VERSION: ${PERSONA_VERSION:-local}
     # Load the complete application environment when the container is created.
     env_file:
       - path: ../.env
@@ -50,7 +52,10 @@ services:
   dashboard:
     <<: *service
     image: personainsight-dashboard:${PERSONA_VERSION:-local}
-    build: ../personainsight-console
+    build:
+      context: ../personainsight-console
+      args:
+        PERSONA_VERSION: ${PERSONA_VERSION:-local}
     depends_on:
       backend:
         condition: service_healthy

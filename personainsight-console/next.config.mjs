@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  ...(process.env.CONTAINER_BUILD === "1" ? { output: "standalone" } : {}),
+  ...(process.env.CONTAINER_BUILD === "1" ? { output: "standalone", outputFileTracingRoot: process.cwd() } : {}),
   async rewrites() {
     return [
       {

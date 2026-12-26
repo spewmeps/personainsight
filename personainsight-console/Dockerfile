@@ -14,5 +14,8 @@ COPY --from=build --chown=node:node /app/.next/static/ ./.next/static/
 COPY --from=build --chown=node:node /app/public/ ./public/
 COPY --from=build --chown=node:node /app/LICENSE ./LICENSE
 USER node
+ARG PERSONA_VERSION=local
+LABEL org.opencontainers.image.title="personainsight-dashboard" org.opencontainers.image.version="${PERSONA_VERSION}"
+RUN node --check server.js && test -f .next/server/app/api/auth/refresh/route.js
 EXPOSE 3000
 CMD ["node", "server.js"]

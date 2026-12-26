@@ -16,5 +16,8 @@ COPY db/core/ db/core/
 COPY db/console/ db/console/
 RUN mkdir -p .runtime .demo-data && chown -R 10001:10001 .runtime .demo-data
 USER 10001:10001
+ARG PERSONA_VERSION=local
+LABEL org.opencontainers.image.title="personainsight-backend" org.opencontainers.image.version="${PERSONA_VERSION}"
+RUN python -c "from mem0 import Memory; from personainsight.api.application import build_app; from personainsight.cli.bootstrap_admin import bootstrap_admin; from personainsight.mcp.server import create_server; build_app()"
 EXPOSE 8000
 CMD ["python","-m","personainsight"]

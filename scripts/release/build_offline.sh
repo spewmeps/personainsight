@@ -22,10 +22,14 @@ COPY packages /opt/packages
 COPY app/ ./
 RUN mkdir -p .runtime .demo-data && chown -R 10001:10001 .runtime .demo-data
 USER 10001:10001
+ARG PERSONA_VERSION=local
+LABEL org.opencontainers.image.title="personainsight-backend" org.opencontainers.image.version="${PERSONA_VERSION}"
+RUN python -c "from mem0 import Memory; from personainsight.api.application import build_app; from personainsight.cli.bootstrap_admin import bootstrap_admin; from personainsight.mcp.server import create_server; build_app()"
+EXPOSE 8000
 CMD ["python","-m","personainsight"]
 EOF
 version=$(.venv/bin/python -c 'from personainsight.core.config import os; print(os.getenv("PERSONA_VERSION","local"))')
-docker build --build-arg BASE="$base" -t "personainsight-backend:$version" "$work/backend"
+docker build --network=none --build-arg BASE="$base" --build-arg PERSONA_VERSION="$version" -t "personainsight-backend:$version" "$work/backend"
 [[ ${1:-} == backend ]] && exit 0
 tar -C personainsight-console --exclude=node_modules --exclude=.next --exclude='.env*' -cf - . | tar -C "$work/ui" -xf -
 cp -a personainsight-console/node_modules "$work/ui/"
@@ -42,6 +46,10 @@ COPY app /app
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 API_INTERNAL_URL=http://backend:8000
 USER 10001:10001
+ARG PERSONA_VERSION=local
+LABEL org.opencontainers.image.title="personainsight-dashboard" org.opencontainers.image.version="${PERSONA_VERSION}"
+RUN node --check server.js && test -f .next/server/app/api/auth/refresh/route.js
+EXPOSE 3000
 CMD ["/usr/local/bin/node","server.js"]
 EOF
-docker build --build-arg BASE="$base" -t "personainsight-dashboard:$version" "$work/console"
+docker build --network=none --build-arg BASE="$base" --build-arg PERSONA_VERSION="$version" -t "personainsight-dashboard:$version" "$work/console"
