@@ -118,12 +118,24 @@ class Site(LocalStore):
         }
 
     def sync(
-        self, force=False, automatic=False, audit=False, *, resources=None, priority=1
+        self,
+        force=False,
+        automatic=False,
+        audit=False,
+        *,
+        resources=None,
+        priority=1,
+        report=None,
     ):
         if resources is None:
             with Resources() as shared:
                 return self.sync(
-                    force, automatic, audit, resources=shared, priority=priority
+                    force,
+                    automatic,
+                    audit,
+                    resources=shared,
+                    priority=priority,
+                    report=report,
                 )
         with exclusive(self, automatic) as acquired:
             if not acquired:
@@ -191,6 +203,8 @@ class Site(LocalStore):
                 self.set("sync_base", previous)
                 self.set("published", None)
             try:
+                if report:
+                    report(f"准备版本 {v}，核对已有记忆")
                 journal.recover(previous)
                 # Keep the target metadata stable across a lost HTTP response.
                 plan = self.get("sync_plan") or {}
@@ -219,6 +233,8 @@ class Site(LocalStore):
                     if force
                     else journal.cached_facts(previous, existing, source_hashes)
                 )
+                if report:
+                    report(f"开始计算画像，读取 {len(docs)} 个来源对象")
                 summary_inputs, claims = build(
                     self,
                     docs,
@@ -264,6 +280,8 @@ class Site(LocalStore):
                     read_index=len(existing),
                     computed=len(work.updates),
                 )
+                if report:
+                    report(f"写入并核对记忆，候选 {len(claims)} 条")
                 mapping = self.engine.reconcile(
                     claims,
                     partial=work.partial,
@@ -272,6 +290,8 @@ class Site(LocalStore):
                     existing=existing,
                     resources=resources,
                 )
+                if report:
+                    report("准备发布画像并按来源版本回写 is_flash")
                 fields = profile_fields(
                     {mid: c for mid, c in mapping.items() if c["kind"] == "profile"}
                 )

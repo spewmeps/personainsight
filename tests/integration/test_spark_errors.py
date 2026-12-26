@@ -120,6 +120,13 @@ class SparkErrors(TestCase):
             self.assertEqual(spark_sync.run("", False, messages.append, True), 1)
             self.assertEqual(sync.call_count, 2)
         self.assertNotIn("secret", str(messages))
+        self.assertNotIn("private body", str(messages))
+        self.assertIn("共 2 个用户，6 条记录", messages[1])
+        self.assertIn("uid=41 画像 1 条，行为 4 条，合计 5 条", messages[2])
+        self.assertIn("uid=42 画像 0 条，行为 1 条，合计 1 条", messages[3])
+        self.assertIn("[1/2] uid=41 读取", messages[4])
+        self.assertIn("用户进度 2/2（100.0%）", messages)
+        self.assertIn("成功 1 个", messages[-1])
         rows = backlog.history(self.tenant)["items"]
         self.assertEqual([r["state"] for r in rows], ["succeeded", "failed"])
         self.assertEqual(rows[1]["details"]["skipped"], 3)

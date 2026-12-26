@@ -4,6 +4,25 @@
 
 多副本部署前请先阅读[架构演进](../architecture/production-architecture.md#4-架构演进)。当前启动恢复会重置同租户的运行中任务，不能通过移除租户锁或直接增加副本数来扩容。
 
+## 独立启动和手动同步
+
+在 Linux 或 WSL 项目根目录激活已安装项目依赖的 Python 环境。检查根目录 `.env` 中的数据库、模型及租户配置。同步 Spark 时 `MEM0_TENANT` 与 `MEM0_SOURCE_TENANT` 必须一致。启动时会补建缺失的应用表并检查已启用的 Spark 来源表。
+
+```bash
+bash start_worker.sh                     # 后台运行，首次扫描完成后返回
+bash start_worker.sh --debug             # 后台启动并显示启动过程
+bash start_worker.sh --status            # 查看 PID、策略和预计下次扫描时间
+bash start_worker.sh --logs              # 持续查看后台日志，Ctrl+C 退出查看
+bash start_worker.sh --restart           # 等待在途任务结束后重启
+bash start_worker.sh --stop              # 停止本地 Worker
+bash start_worker.sh --foreground --debug  # 前台调试定时调度
+bash start_worker.sh --once              # 前台执行一轮 Spark 同步
+```
+
+各命令按需单独运行。后台日志位于 `.runtime/worker.log`，与整套启动脚本共用 `.runtime/worker.pid`。独立启动使用画像调度器，扫描频率由生效的调度策略决定。运行中请勿重复启动同租户的调度器。执行 `--once` 前先停止该租户的调度器。
+
+`--once` 先按 UID 列出扫描时两张来源表中 `is_flash=0` 或为空的行数（含删除标记），随后自动执行，会调用已配置的模型并写库。首次同步可能读取历史行，来源对象数与待同步行数可能不同。终端显示读取、暂存、计算、发布、跳过原因和用户完成比例。异常记录保留待修复，继续处理后续用户。失败或部分完成返回非零退出码。加 `--debug` 可查看更详细的异常调用位置。
+
 ## 上线步骤
 
 1. 使用原项目的 openGauss 业务库、Spark 来源表和 Mem0 服务。API 和 Worker 必须使用相同租户、模型标识及向量维度。更新依赖后重启 API，其初始化过程会创建新增表。已有库先按[升级流程](install.md#旧库升级到版本-4)更新。调度建表定义见 [06_schedule.sql](../../db/core/06_schedule.sql)。

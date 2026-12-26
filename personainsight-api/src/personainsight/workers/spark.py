@@ -31,12 +31,16 @@ def enabled(tenant):
     return tenant == os.getenv("MEM0_SOURCE_TENANT", "demo")
 
 
-def pending(cur):
-    cur.execute(f"""SELECT uid,min(priority) FROM (
-        SELECT uid,1-coalesce(del_flag,0) priority FROM {PROFILE} WHERE is_flash=0 OR is_flash IS NULL
-        UNION ALL SELECT uid,1-coalesce(del_flag,0) FROM {FEED} WHERE is_flash=0 OR is_flash IS NULL
+def pending_counts(cur):
+    cur.execute(f"""SELECT uid,min(priority),sum(profile_row),count(*)-sum(profile_row) FROM (
+        SELECT uid,1-coalesce(del_flag,0) priority,1 profile_row FROM {PROFILE} WHERE is_flash=0 OR is_flash IS NULL
+        UNION ALL SELECT uid,1-coalesce(del_flag,0),0 FROM {FEED} WHERE is_flash=0 OR is_flash IS NULL
     ) q GROUP BY uid ORDER BY 2,uid""")
-    return [(str(uid), rank) for uid, rank in cur]
+    return [(str(uid), rank, profiles, feeds) for uid, rank, profiles, feeds in cur]
+
+
+def pending(cur):
+    return [(uid, rank) for uid, rank, _, _ in pending_counts(cur)]
 
 
 def local_time(raw):
@@ -166,6 +170,7 @@ def read(site, *, delta=False, feed_keys=None, issues=None, invalid=None):
     source_col = "source_id" if "source_id" in columns else "NULL"
     extra_col = "feed_data" if "feed_data" in columns else "NULL"
     condition = " AND coalesce(is_flash,0)=0" if delta else ""
+    scanned = 0
     for (
         fid,
         kind,
@@ -182,6 +187,9 @@ def read(site, *, delta=False, feed_keys=None, issues=None, invalid=None):
         FROM {FEED} WHERE uid=%s{condition} ORDER BY id""",
         (uid,),
     ):
+        if issues.report and scanned and scanned % 100 == 0:
+            issues.report(f"已检查行为 {scanned} 条")
+        scanned += 1
         if not flag:
             marks[str(fid)] = version
         if not removed and not deleted:
@@ -215,6 +223,11 @@ def read(site, *, delta=False, feed_keys=None, issues=None, invalid=None):
                 marks.pop(str(fid), None)
                 invalid.add(str(fid))
                 issues.skip(FEED, uid, f"id={fid} type={kind}", exc)
+    if issues.report:
+        mode = "增量" if delta else "全量"
+        issues.report(
+            f"{mode}读取完成，检查行为 {scanned} 条，待确认 {len(marks)} 条，异常 {issues.count} 条"
+        )
     return docs, marks, deleted
 
 
@@ -312,7 +325,9 @@ def stage(tenant, uid, *, initial=False, issues=None):
             )
             for key in sorted(drop):
                 changes.record(site, key, "DELETE")
-        for key, item in docs.items():
+        for index, (key, item) in enumerate(docs.items()):
+            if issues and issues.report and index and index % 100 == 0:
+                issues.report(f"暂存进度 {index}/{len(docs)} 个来源对象（待提交）")
             if old.get(key) == item:
                 continue
             site.execute(
