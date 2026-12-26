@@ -1,6 +1,7 @@
 """Shared openGauss connection and transaction boundaries."""
 
 import os
+import re
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
@@ -12,10 +13,20 @@ from personainsight.core.config import number
 from personainsight.core.credentials import RUNTIME
 from personainsight.core.resources import DB_PORT
 from personainsight.migrations import collection_name, create_vector_table, ddl
-from personainsight.migrations.spark_tables import rename_tables
+from personainsight.migrations.spark_tables import rename_plan, rename_tables
 from personainsight.repositories.db_driver import atomic, driver, use_gaussdb
 
 SCHEMA_VERSION = 4
+APP_MODULES = (
+    "01_auth.sql",
+    "02_source.sql",
+    "03_sync.sql",
+    "04_memory.sql",
+    "05_profile.sql",
+    "06_schedule.sql",
+    "07_auth.sql",
+    "08_audit.sql",
+)
 
 
 def connect():
@@ -105,16 +116,7 @@ def initialize(*, fresh_only=False):
             # Earlier site tables can lack columns referenced by the new indexes.
             if version < 1:
                 _patch_legacy_tables(cur)
-            for filename in (
-                "01_auth.sql",
-                "02_source.sql",
-                "03_sync.sql",
-                "04_memory.sql",
-                "05_profile.sql",
-                "06_schedule.sql",
-                "07_auth.sql",
-                "08_audit.sql",
-            ):
+            for filename in APP_MODULES:
                 cur.execute(ddl(filename))
             if version < 1:
                 backfill(cur)
@@ -170,3 +172,58 @@ def legacy_files():
         )
         if p.exists()
     ]
+
+
+def ensure_demo_tables(progress):
+    """Bootstrap missing tables, never rename or migrate a remote business schema."""
+    dimensions = number("VECTOR_DIMENSION", 1024)
+    vector = collection_name(
+        os.getenv("EMBEDDING_MODEL") or "text-embedding-v4", dimensions
+    )
+    modules = {}
+    for filename in ("01_system.sql", *APP_MODULES):
+        modules[filename] = set(
+            re.findall(
+                r"^CREATE TABLE IF NOT EXISTS (\w+)", ddl(filename), re.MULTILINE
+            )
+        )
+    expected = {vector}.union(*modules.values())
+    progress("连接数据库，检查应用表")
+    with transaction() as cur:
+        cur.execute("SELECT current_database(), current_schema()")
+        db, schema = cur.fetchone()
+        if not schema:
+            raise RuntimeError("未选择可用的数据库模式")
+        progress(f"数据库={db} 模式={schema}，等待初始化锁")
+        cur.execute("SELECT pg_advisory_xact_lock(2026, 1)")
+        cur.execute("SELECT tablename FROM pg_tables WHERE schemaname=current_schema()")
+        tables = {row[0] for row in cur}
+        missing = expected - tables
+        if rename_plan(tables):
+            raise RuntimeError(
+                "发现旧版应用表，请先按安装指南升级，Demo 不自动迁移旧库"
+            )
+        version = 0
+        if "spark_persona_core_schema_version" in tables:
+            cur.execute(
+                "SELECT coalesce(max(version),0) FROM spark_persona_core_schema_version"
+            )
+            version = cur.fetchone()[0]
+        if version not in (0, SCHEMA_VERSION):
+            raise RuntimeError(
+                f"应用表版本 {version} 与当前版本 {SCHEMA_VERSION} 不匹配，请先核对版本"
+            )
+        for filename, names in modules.items():
+            if names & missing:
+                progress("补建 " + ", ".join(sorted(names & missing)))
+                cur.execute(ddl(filename))
+        if vector in missing:
+            progress(f"补建向量表 {vector} 及索引")
+            create_vector_table(cur, vector, dimensions)
+        if not version:
+            for revision in range(1, SCHEMA_VERSION + 1):
+                cur.execute(
+                    "INSERT INTO spark_persona_core_schema_version(version) VALUES(%s)",
+                    (revision,),
+                )
+    progress(f"应用表检查完成，共 {len(expected)} 张，本次补建 {len(missing)} 张")

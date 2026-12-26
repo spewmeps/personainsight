@@ -43,13 +43,6 @@ def activity_records(store, groups):
             yield key, item
 
 
-def import_activity(store, groups):
-    withdrawn = set(store.get("withdrawn", []))
-    for key, item in activity_records(store, groups):
-        if key not in withdrawn:
-            store.put(key, item)
-
-
 def normalize_activity(store, key, item):
     """Use the same business dimensions for appended events and imported records."""
     if "activity_type" in item:

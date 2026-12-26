@@ -29,13 +29,15 @@ class DeferredCall(Exception):
 
 
 class Site(LocalStore):
-    def __init__(self, user=DEFAULT_USER, dataset="baseline"):
+    def __init__(self, user=DEFAULT_USER, dataset="baseline", *, progress=None):
         if dataset not in ("baseline", "extended"):
             raise ValueError("未知数据集")
         self.tenant = os.getenv("MEM0_TENANT", "demo")
         self.dataset = dataset
         namespace = digest([self.tenant, dataset, None])
-        super().__init__(namespace, user, extended=dataset == "extended")
+        super().__init__(
+            namespace, user, extended=dataset == "extended", progress=progress
+        )
         scope = digest([self.tenant, dataset, self.uid, self.get("instance")])
         self.subject = f"{self.uid}-{dataset}-{scope[:16]}"
         self.engine = Engine(self.subject)

@@ -4,7 +4,6 @@ import json
 import os
 import re
 from contextlib import contextmanager
-from uuid import uuid4
 
 from personainsight.core.config import (
     ACCOUNTS,
@@ -17,18 +16,25 @@ from personainsight.core.config import (
 from personainsight.core.daily import group_index
 from personainsight.engine.ingestion import (
     activity_articles,
-    import_activity,
     normalize_activity,
 )
 from personainsight.engine.lifecycle.clock import clock_token, current_time
-from personainsight.repositories import changes
+from personainsight.repositories import changes, demo_data
 from personainsight.repositories.database import connect, owner_id
 from personainsight.repositories.db_driver import atomic
 
 
 class LocalStore:
     def __init__(
-        self, scope, user=DEFAULT_USER, *, extended=False, live=False, staging=False
+        self,
+        scope,
+        user=DEFAULT_USER,
+        *,
+        extended=False,
+        live=False,
+        staging=False,
+        progress=None,
+        restore_demo=False,
     ):
         if (data_dir() / f"{scope}.sqlite").exists():
             raise RuntimeError(
@@ -39,6 +45,8 @@ class LocalStore:
         self.uid = user if extended and user.isdecimal() else ACCOUNTS[user]
         self.extended = extended
         self.owner = owner_id(scope, self.uid)
+        report = progress or (lambda _: None)
+        report(f"连接数据库，读取用户 {self.uid} 的初始化状态")
         self.db = connect()
         self.db.autocommit = True
         if not self.execute(
@@ -52,6 +60,7 @@ class LocalStore:
         self.identity_id = "profile:P01:v1"
         catalog = self.get("spark_articles") if extended else None
         if staging or catalog is not None:
+            report("使用已有 Spark 数据，跳过示例注入")
             self.articles = catalog or {}
             self.unified = self.live = True
             fixed = os.getenv("DEMO_AS_OF") or self.get("clock")
@@ -72,7 +81,8 @@ class LocalStore:
         self.extended = extended = extended or bool(self.get("activity_imported"))
         self.unified = extended
         initial = not self.get("instance")
-        if not initial and not extended:
+        if not initial and not extended and not restore_demo:
+            report("已有基础数据，跳过示例注入")
             return
         path = DEMO_DATASETS / "user_data" / f"{self.uid}.json"
         if self.uid == "100001" and not extended:
@@ -85,23 +95,18 @@ class LocalStore:
                 source["categories"], self.uid
             ).items():
                 self.articles.setdefault(aid, article)
-            if not initial and self.get("activity_imported"):
+            if not initial and self.get("activity_imported") and not restore_demo:
+                report("已有扩展数据，跳过示例注入")
                 return
 
-        with self.write():
-            if initial and not self.get("instance"):
-                self.set("instance", "demo_" + uuid4().hex)
-                self.put(self.identity_id, source["identity"])
-                for i, target in enumerate(source.get("follows", []), 1):
-                    self.put(f"relation:R{i:02}:v1", {"target": target, "active": True})
-                for item in [] if extended else source.get("events", []):
-                    self.put("event:" + item["event_id"], item)
-                for item in [] if extended else source.get("messages", []):
-                    if item["consent"] and item["role"] == "user":
-                        self.put(self.chat_id(item), item)
-            if extended and not self.get("activity_imported"):
-                import_activity(self, source["categories"])
-                self.set("activity_imported", True)
+        report("等待用户写入锁")
+        try:
+            with self.write():
+                count = demo_data.seed(self, source, extended, restore_demo, report)
+        except BaseException:
+            self.db.close()
+            raise
+        report(f"事务已提交，本次注入 {count} 条示例记录")
 
     def execute(self, sql, params):
         cur = self.db.cursor()
@@ -124,10 +129,10 @@ class LocalStore:
             (self.owner,),
         ).fetchone()[0]
 
-    def changed(self, enqueue=True, *, urgent=False):
+    def changed(self, enqueue=True, *, urgent=False, count=1):
         self.execute(
-            "UPDATE spark_persona_core_source_revision SET revision=revision+1 WHERE owner_id=%s",
-            (self.owner,),
+            "UPDATE spark_persona_core_source_revision SET revision=revision+%s WHERE owner_id=%s",
+            (count, self.owner),
         )
         if enqueue:
             self.execute(

@@ -9,6 +9,31 @@
 
 生产镜像不包含本目录。客户端示例直接调用已部署的接口，样本导入和 Agent 联调仅用于测试环境。
 
+## 首次运行、注入进度和清理
+
+在项目根目录运行。执行 `bash example/run_demo.sh 01 --debug` 时，程序先检查目标库当前模式下的应用表，缺表时按项目 DDL 补建，再准备默认用户 `zhang` 的 `extended` 样本。完整的首次安装包含 30 张应用表，需要建表权限、向量类型和 BM25 支持。不会创建数据库、账号或两张 Spark 业务来源表。旧版库请先按安装指南升级。补建表结构不能恢复丢失的历史数据。
+
+也可以先单独准备数据。以下命令不调用模型或 HTTP 服务，使用与场景相同的数据库配置。
+
+```bash
+# 检查连接，执行 SELECT 1，不建表
+bash example/run_demo.sh check-db --debug
+
+# 补建缺表并导入样本，默认与 01 使用同一用户和数据集
+bash example/run_demo.sh seed-demo --debug
+
+# 仅预览匹配数量，不会创建新表或注入数据
+bash example/run_demo.sh delete-demo --user zhang --dataset extended
+
+# 核对数据库、模式、租户、用户和数量后再确认删除
+bash example/run_demo.sh delete-demo --user zhang --dataset extended --yes
+```
+
+- 两个管理命令均支持 `--user zhang|yi` 和 `--dataset extended|baseline`，默认值为 `zhang` 和 `extended`。其他场景如使用了 `--dataset baseline`，清理时也要指定相同的数据集和租户。
+- 每批最多处理 100 条。标准错误输出显示新增、跳过和提交状态。表结构先单独提交，示例记录在一个事务中导入，中途失败时回滚该批次及之前尚未提交的所有批次。可安全重试。普通重复运行不会重复导入。
+- 删除按用户、数据集和租户隔离，只删除与注入清单中版本及内容一致的源记录。旧版 Demo 没有清单时，仅匹配原始样本中未修改的第一版记录。保留额外新增和已修改的数据，拒绝清理 Spark 管理的用户。
+- 删除会保留版本、撤回和审计信息，并将变更加入同步队列。已生成的向量和画像需由 Worker 或对应数据集的 `sync` 处理。普通场景不会自动恢复已删除的样本，确需恢复时再运行 `seed-demo`。手动撤回或已修改的记录不会被覆盖。
+
 ## 本地 Agent 调试
 
 从项目根目录运行。先执行 `make install` 安装包含 demo 可选依赖的 Python 环境和控制台依赖。沿用根目录 `.env`，无需另建配置。终端入口 `./scripts/run_example.sh`、`.venv/bin/python -m example` 和 `make example ARGS="..."` 使用同一套命令。

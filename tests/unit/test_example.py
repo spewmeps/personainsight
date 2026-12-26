@@ -160,3 +160,50 @@ class DiagnosticTests(unittest.TestCase):
                 run()
             self.assertEqual("[debug" in log.getvalue(), enabled)
             self.assertNotIn("[debug", output.getvalue())
+
+
+class DemoCommandsTests(unittest.TestCase):
+    def test_delete_is_preview_without_site_or_ddl(self):
+        from io import StringIO
+
+        from example import cli
+
+        with (
+            patch.dict(cli.ACCOUNTS, zhang="100001"),
+            patch.object(sys, "argv", ["example", "delete-demo"]),
+            patch.object(cli, "Site") as site,
+            patch.object(cli, "ensure_demo_tables") as ensure,
+            patch.object(cli, "configure") as configure,
+            patch.object(cli.demo_data, "remove", return_value=7) as remove,
+            patch("sys.stderr", new_callable=StringIO) as output,
+        ):
+            cli.run()
+        self.assertEqual(remove.call_args.args[1:4], ("100001", True, False))
+        self.assertIn("预览", output.getvalue())
+        site.assert_not_called()
+        ensure.assert_not_called()
+        configure.assert_not_called()
+
+    def test_seed_without_model_or_service(self):
+        from io import StringIO
+
+        from example import cli
+
+        with (
+            patch.dict(cli.ACCOUNTS, yi="100002"),
+            patch.object(
+                sys,
+                "argv",
+                ["example", "seed-demo", "--user", "yi", "--dataset", "baseline"],
+            ),
+            patch.object(cli, "LocalStore") as store,
+            patch.object(cli, "ensure_demo_tables") as ensure,
+            patch.object(cli, "configure") as configure,
+            patch("sys.stderr", new_callable=StringIO),
+        ):
+            cli.run()
+        configure.assert_not_called()
+        ensure.assert_called_once()
+        self.assertFalse(store.call_args.kwargs["extended"])
+        self.assertTrue(store.call_args.kwargs["restore_demo"])
+        store.return_value.db.close.assert_called_once()

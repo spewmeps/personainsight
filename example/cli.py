@@ -9,14 +9,24 @@ from datetime import date
 from pathlib import Path
 
 import httpx
-from personainsight.core.config import ACCOUNTS, DEMO_DATASETS, ROOT, configure, encode
+from personainsight.core.config import (
+    ACCOUNTS,
+    DEMO_DATASETS,
+    ROOT,
+    configure,
+    digest,
+    encode,
+)
 from personainsight.core.resources import DASHBOARD_PORT, flag
 from personainsight.engine.knowledge import LEVELS, PROFILE_TYPES
 from personainsight.engine.retrieval import Filters, retrieve
 from personainsight.engine.retrieval.temporal import DEFAULTS
 from personainsight.models.retrieval import Logic
+from personainsight.repositories import demo_data
 from personainsight.repositories.changes import apply
+from personainsight.repositories.database import ensure_demo_tables, owner_id
 from personainsight.repositories.db_driver import is_database_error
+from personainsight.repositories.local import LocalStore
 from personainsight.services.site import Site
 
 from example.agent.runtime import ask, guide
@@ -181,6 +191,8 @@ def main(debug):
             "list",
             "preview",
             "check-db",
+            "seed-demo",
+            "delete-demo",
             "ui",
         ]
         + [f"{i:02}" for i in range(1, 11)]
@@ -246,7 +258,14 @@ def main(debug):
         default=None,
         help="在标准错误输出启动阶段、数据库连接参数和调用位置",
     )
+    p.add_argument(
+        "--yes", action="store_true", help="确认执行 delete-demo，默认仅预览"
+    )
     a = p.parse_args()
+    if a.yes and (a.command != "delete-demo" or "--yes" not in sys.argv[1:]):
+        p.error("--yes 仅用于 delete-demo")
+    if a.command in ("seed-demo", "delete-demo") and a.value:
+        p.error("请使用 --user 和 --dataset 指定示例范围")
     debug.enabled = flag("MEM0_DEMO_DEBUG", False) if a.debug is None else a.debug
     debug.describe(a.command)
     if a.command == "check-db":
@@ -293,16 +312,49 @@ def main(debug):
         )
     if a.command == "ui":
         os.execl(str(ROOT / "scripts/dev/run_stack.sh"), "run_stack.sh", str(a.port))
+
+    def progress(message):
+        if debug.enabled:
+            debug.log(message)
+        else:
+            print(message, file=sys.stderr, flush=True)
+
+    if a.command in ("seed-demo", "delete-demo"):
+        dataset = a.dataset or "extended"
+        tenant = os.getenv("MEM0_TENANT", "demo")
+        namespace = digest([tenant, dataset, None])
+        uid = ACCOUNTS[a.user]
+        progress(f"租户={tenant} 用户={a.user} 数据集={dataset}")
+        if a.command == "delete-demo":
+            count = demo_data.remove(
+                owner_id(namespace, uid), uid, dataset == "extended", a.yes, progress
+            )
+            if a.yes:
+                progress(f"已删除 {count} 条示例源记录")
+            else:
+                progress(f"预览：将删除 {count} 条示例源记录，确认后加 --yes 执行")
+            return
+        ensure_demo_tables(progress)
+        store = LocalStore(
+            namespace,
+            a.user,
+            extended=dataset == "extended",
+            progress=progress,
+            restore_demo=True,
+        )
+        store.db.close()
+        return
     debug.log("校验模型配置和后端配置")
     configure()
     configure_backend()
+    ensure_demo_tables(progress)
     if a.command in ("worker", "worker-all"):
         from personainsight.workers.scheduler import serve
 
         only = None
         if a.command == "worker":
             only = (a.user, a.dataset or "baseline")
-            site = Site(*only)
+            site = Site(*only, progress=progress)
             site.engine.close()
             site.db.close()
         return serve(a.interval, a.audit_interval, only)
@@ -310,9 +362,11 @@ def main(debug):
         from example.experiment import evaluate_native
 
         return output(evaluate_native())
-    debug.log("初始化 Site，直连数据库并读取用户状态")
+    debug.log("初始化 Site，检查用户状态及示例数据")
     site = Site(
-        a.user, a.dataset or ("extended" if a.command.isdigit() else "baseline")
+        a.user,
+        a.dataset or ("extended" if a.command.isdigit() else "baseline"),
+        progress=progress,
     )
     try:
         debug.log("用户状态已就绪，开始执行业务命令")
