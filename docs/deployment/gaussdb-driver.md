@@ -64,6 +64,12 @@ echo 'f584b51dff9c4d05a777b165b7de457a46c3a21545c842bb216d332c0347ee9e  GaussDB-
 
 ## 3. 验证本地加载
 
+从项目根目录同步最新版脚本。使用旧精简包或执行过 `git pull` 后也要做这一步，因为运行目录中的脚本不会随仓库更新。新版脚本在测试进程中按绝对路径加载华为配套的 libcrypto、libssl 和 libpq，避免 Conda 的 OpenSSL 引发 `OPENSSL_3.0.7 not found` 错误。
+
+```bash
+cp scripts/database/gaussdb/check.sh "$D/check.sh"
+```
+
 根据实例控制台显示的部署模式或 DBA 确认的结果选择一个值。集中式用 `Centralized`，分布式用 `Distributed`。仅凭内核版本无法区分两者。
 
 ```bash

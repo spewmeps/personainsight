@@ -9,10 +9,16 @@ trap 'rm -rf "$tmp"' EXIT
 tar -xzf "$here/$mode.tar.gz" -C "$tmp" --no-same-owner
 python -m zipfile -e "$here/gaussdb-1.0.4-py3-none-any.whl" "$tmp/adapter"
 LD_LIBRARY_PATH="$tmp/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" python -I - "$tmp" "${2:-}" <<'PY'
-import sys,os
+import sys,os,ctypes
 from pathlib import Path
 root=Path(sys.argv[1]).resolve()
 sys.path.insert(0,str(root/'adapter'))
+# Conda can resolve unversioned libssl.so to its own OpenSSL via RPATH.
+# Load the vendor libraries in dependency order with process-local handles.
+vendor_libs = [
+    ctypes.CDLL(str(root / 'lib' / name), mode=ctypes.RTLD_LOCAL)
+    for name in ('libcrypto.so', 'libssl.so', 'libpq.so.5')
+]
 import gaussdb
 if not any(str(root/'lib/libpq.so.') in line for line in Path('/proc/self/maps').read_text().splitlines()):
     sys.exit('未加载包内 GaussDB libpq，已停止。')
