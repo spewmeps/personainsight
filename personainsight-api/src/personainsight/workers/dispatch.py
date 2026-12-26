@@ -536,7 +536,10 @@ def serve(role="all", *, on_scan=None):
 
                         Path(marker).touch()
                     if role == "all":
-                        raise SystemExit("该租户已有调度器")
+                        raise SystemExit(
+                            f"租户={tenant} 已有其他实例持有调度锁，本次启动已退出。"
+                            "请用 bash start_worker.sh --status 检查，或查看后端容器日志。"
+                        )
                     sleep(3)
         with transaction() as c:
             if role == "all":

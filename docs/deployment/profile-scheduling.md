@@ -11,7 +11,7 @@
 ```bash
 bash start_worker.sh                     # 后台运行，首次扫描完成后返回
 bash start_worker.sh --debug             # 后台启动并显示启动过程
-bash start_worker.sh --status            # 查看 PID、策略和预计下次扫描时间
+bash start_worker.sh --status            # 查看本地进程、租户调度锁及最近一次调度检查
 bash start_worker.sh --logs              # 持续查看后台日志，Ctrl+C 退出查看
 bash start_worker.sh --restart           # 等待在途任务结束后重启
 bash start_worker.sh --stop              # 停止本地 Worker
@@ -20,6 +20,12 @@ bash start_worker.sh --once              # 前台执行一轮 Spark 同步
 ```
 
 各命令按需单独运行。后台日志位于 `.runtime/worker.log`，与整套启动脚本共用 `.runtime/worker.pid`。独立启动使用画像调度器，扫描频率由生效的调度策略决定。运行中请勿重复启动同租户的调度器。手动同步不占用后台 PID 文件或租户调度锁，允许与定时任务同时运行。升级时先更新并重启所有旧版 Worker 和 API，更新控制台后再使用并行同步功能。
+
+**本地没有 Worker，但租户调度锁已占用时**，先用 `bash start_worker.sh --status` 查看数据库、租户和最近一次每分钟调度检查（forecast）。调度锁按数据库和租户隔离，同库不同 schema 也会互斥。数据库会话 PID 不能用来停止本地进程。锁被占用只证明有会话持锁，调度检查成功也不能证明每个用户都同步成功。业务结果请查看控制台执行记录。
+
+- Docker 后端开启 `MEM0_AUTO_WORKER=1` 时可自动启动调度器。用 `bash compose.sh logs --tail 100 backend` 查看容器日志。保留容器调度时，无需再次启动独立 Worker。需要手动同步可用 `bash start_worker.sh --once`。
+- 若要切换到宿主机调度，先在项目 `.env` 设置 `MEM0_AUTO_WORKER=0`，在维护窗口执行 `bash compose.sh up -d --no-deps --force-recreate backend`，这会短暂重启后端。确认原实例已退出、调度锁释放后，再执行 `bash start_worker.sh --debug`。
+- `--status` 返回码 0 表示有会话持锁，3 表示未检测到锁，1 表示查询失败。`--stop` 只针对本项目 PID 文件记录的本地进程。其他实例已持锁时，后台启动会跳过并返回 1，避免重复调度。
 
 同一租户、数据集和 UID 共用一个执行名额。手动同步在读取来源前领取任务，遇到已被占用的用户显示 `busy` 并继续处理下一人。定时调度也会避开手动同步中的用户。跳过用户单独计数，不计入成功或失败。任务运行时定期续期，发布前校验执行编号和有效期。异常退出后，租约到期即可重新领取，默认有效期为 120 秒。手动同步不会清除已有的定时队列，队列任务后续按最新来源状态执行。
 

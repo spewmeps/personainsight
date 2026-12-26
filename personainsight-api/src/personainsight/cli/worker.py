@@ -44,6 +44,84 @@ def current():
     return None
 
 
+def tenant_status(*, quiet=False):
+    """Observe the same two-int lock as dispatch without contending for it."""
+    from personainsight.repositories.database import transaction
+    from personainsight.workers.diagnostics import diagnostic
+
+    tenant = os.getenv("MEM0_TENANT", "demo")
+    try:
+        with transaction() as cur:
+            cur.execute(
+                """SELECT current_database(), current_schema(), (
+                    SELECT pid FROM pg_locks
+                    WHERE locktype='advisory' AND granted AND objsubid=2
+                    AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                    AND classid=2014 AND objid=hashtext(%s)::oid
+                    LIMIT 1)""",
+                (tenant,),
+            )
+            database, schema, owner = cur.fetchone()
+    except Exception as exc:  # noqa: BLE001 - status must not leak connection details
+        if not quiet:
+            print(diagnostic(exc, f"租户={tenant} 调度锁状态未知"))
+        return None
+    if not quiet:
+        print(f"数据库={database} 模式={schema} 租户={tenant}")
+    if owner is None:
+        if not quiet:
+            print("当前没有会话持有租户调度锁")
+        return False
+    if quiet:
+        return True
+    print(f"租户调度锁已占用，数据库会话 PID={owner}（非本地进程号）")
+    try:
+        with transaction() as cur:
+            cur.execute(
+                """SELECT state, to_timestamp(started_at),
+                          extract(epoch FROM now()) - started_at
+                   FROM spark_persona_core_schedule_execution
+                   WHERE tenant_id=%s AND source_kind='forecast'
+                   ORDER BY started_at DESC LIMIT 1""",
+                (tenant,),
+            )
+            recent = cur.fetchone()
+        if recent:
+            state, started, age = recent
+            print(
+                f"最近一次每分钟调度检查：{started}，状态={state}，距今 {int(age)} 秒"
+            )
+        else:
+            print("当前模式没有该租户的每分钟调度检查记录")
+    except Exception as exc:  # noqa: BLE001 - history is optional for legacy workers
+        print(diagnostic(exc, "无法读取调度检查记录"))
+    return True
+
+
+def status(pid):
+    if pid:
+        marker = READY.read_text() if READY.exists() else ""
+        print(
+            f"本地 Worker PID={pid} "
+            + (
+                marker.split(" ", 1)[1]
+                if marker.startswith(f"{pid} ")
+                else "进程存在，尚未确认就绪"
+            )
+        )
+    else:
+        print("本地脚本未管理运行中的 Worker")
+    held = tenant_status()
+    if held and not pid:
+        print(
+            "其他实例持有调度锁，请检查后端容器或其他主机。--stop 仅停止本地脚本管理的进程。"
+        )
+        print("查看容器日志：bash compose.sh logs --tail 100 backend")
+    if held is None:
+        return 1
+    return 0 if held else 3
+
+
 def stop(pid):
     if not pid:
         print("本地 Worker 未运行")
@@ -137,19 +215,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         pid = current()
         if args.status:
-            if not pid:
-                print("本地 Worker 未运行")
-                return 3
-            marker = READY.read_text() if READY.exists() else ""
-            print(
-                f"Worker PID={pid} "
-                + (
-                    marker.split(" ", 1)[1]
-                    if marker.startswith(f"{pid} ")
-                    else "进程存在，尚未确认就绪"
-                )
-            )
-            return 0
+            return status(pid)
         if args.stop or args.restart:
             stop(pid)
             if args.stop:
@@ -159,6 +225,11 @@ def main():
                 raise SystemExit(f"已有 Worker PID={pid}，请先停止，避免重复执行")
             print(f"Worker 进程已存在，PID={pid}，请用 --status 查看")
             return 0
+        if not args.foreground and tenant_status(quiet=True):
+            print(
+                "该租户已有调度器，跳过本地启动。请用 bash start_worker.sh --status 查看详情。"
+            )
+            return 1
         start(args, lock)
     return 0
 
