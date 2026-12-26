@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from psycopg2.extras import Json
+from personainsight.repositories.db_driver import json_param
 
 
 def predicates(logic, periods=None):
@@ -12,10 +12,10 @@ def predicates(logic, periods=None):
             terms.append(
                 "(" + " OR ".join(["payload @> %s::jsonb"] * len(logic.OR)) + ")"
             )
-            args.extend(Json(m.model_dump(exclude_none=True)) for m in logic.OR)
+            args.extend(json_param(m.model_dump(exclude_none=True)) for m in logic.OR)
         if logic.NOT:
             terms.append("NOT (payload @> %s::jsonb)")
-            args.append(Json(logic.NOT.model_dump(exclude_none=True)))
+            args.append(json_param(logic.NOT.model_dump(exclude_none=True)))
         for k, values in (logic.IN or {}).items():
             terms.append("(payload->>%s) IN %s")
             args.extend([k, tuple(values)])

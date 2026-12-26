@@ -97,11 +97,39 @@ bash "$D/check.sh" "$mode"
 
 成功时最后一行应为 `数据库认证和 SELECT 1 均成功`，退出码为 0。该结果只验证独立驱动的连接和查询能力，未验证应用表权限、向量索引或完整业务流程。
 
-## 5. 如何判断失败原因
+## 5. 让 Demo、API 和 Worker 使用华为驱动
+
+独立验证通过后，在项目根目录的 `.env` 中设置以下三项，保留已经验证成功的 `MEM0_DB_DSN`。每个配置项只保留一行。以下示例沿用分布式测试包，集中式请改成 `Centralized`。已经完成前四步的环境无需重复下载或运行 check.sh。
+
+```dotenv
+MEM0_DB_DRIVER=gaussdb
+MEM0_GAUSSDB_MODE=Distributed
+MEM0_GAUSSDB_DRIVER_DIR=.runtime/gaussdb-check
+```
+
+在根目录重新运行项目自带的连接检查。终端导出的同名变量优先于 `.env`。
+
+```bash
+bash example/run_demo.sh check-db --debug
+```
+
+确认调试输出包含 `gaussdb=1.0.4`、`华为 libpq`、所选模式和 `数据库连接、认证和 SELECT 1 均成功`。如果看到 `psycopg2=`，检查当前进程的 `MEM0_DB_DRIVER` 以及项目根目录。该命令不会创建表或写入用户数据。请确认当前模式下已完成应用表初始化、后端和模型配置已就绪，再执行 `bash example/run_demo.sh 01 --debug`。场景命令可能写入示例数据并调用模型。
+
+驱动目录可以使用绝对路径或相对项目根目录的路径。应用只需要所选模式的 tar.gz 以及 gaussdb 1.0.4 wheel。首次加载时校验固定哈希，在进程私有临时目录解包，将适配器临时副本中的 libpq 查找路径指向华为库，并检查实际加载的库。原始 wheel、系统库和 Conda 安装均保持原样。文件缺失或校验失败会停止连接。宿主机需提供 libkeyutils.so.1 和 libstdc++.so.6。若临时目录禁止加载动态库，可将 `PERSONA_GAUSSDB_TMPDIR` 指向当前用户有权限使用且允许加载动态库的专用目录。
+
+参考[华为 GaussDB 8.x 集中式 Psycopg 包指南](https://support.huaweicloud.com/centralized-devg-v8-gaussdb/gaussdb-42-0176.html)。该指南介绍厂商随包提供的 psycopg2 和动态库。本项目在 Python 3.12/3.13 下使用前述 gaussdb 适配器，不需要复制 psycopg2 到 site-packages 或全局设置 LD_LIBRARY_PATH。
+
+### 重启及回退
+
+- 直接运行的 API 和 Worker 需要重启。相同配置也适用于 CLI 启动的子进程。
+- Docker 用户更新镜像后运行 `./compose.sh up -d --build backend`。配置外部 DSN 和 gaussdb 后，启动脚本自动加载 `docker/compose.gaussdb.yaml`，只读挂载驱动目录。确保容器用户 UID 10001 可读取两个文件。直接使用 Docker Compose 时额外指定 `-f docker/compose.gaussdb.yaml`，自定义宿主机目录时设置绝对路径 `PERSONA_GAUSSDB_HOST_DIR`。
+- 回退时把 `MEM0_DB_DRIVER` 改为默认的 `psycopg2` 并重启服务。默认路径无需华为驱动包。
+
+## 6. 如何判断失败原因
 
 | 现象 | 下一步 |
 |---|---|
 | 校验失败或找不到文件 | 核对上面的版本、文件名和下载来源。重新打开终端后需重新设置 `D` 和 `mode`。 |
 | 提示缺少共享库或未加载包内 libpq | 核对 `uname -m`、glibc 版本和 Conda 环境。不要覆盖系统 libpq 或全局修改库搜索路径。 |
 | 加载成功但认证失败 | 请 DBA 按测试时间、客户端来源 IP、数据库和账号核对接入规则及服务端日志。记录 SQLSTATE，不要发送密码或完整 DSN。参数 `password_encryption_type=2` 说明密码存储策略，无法单独证明本次连接使用的认证协议。 |
-| 独立测试成功，原来的 check-db 仍报 SASL | 对照两次测试的连接配置。项目仍调用 psycopg2，需另行适配 Python 驱动。无须为了该测试卸载原驱动或降低数据库认证强度。 |
+| 独立测试成功，原来的 check-db 仍报 SASL | 对照两次测试的连接配置。按第 5 步选择驱动并检查调试输出。无须为了该测试卸载原驱动或降低数据库认证强度。 |

@@ -82,7 +82,7 @@ MEM0_AUTO_DB=1
 
 ## 外部数据库
 
-使用华为 GaussDB 8.x 时，可先按 [GaussDB 驱动下载与验证指南](gaussdb-driver.md) 独立检查客户端加载、认证和查询。
+使用华为 GaussDB 8.x 时，可先按 [GaussDB 驱动下载与验证指南](gaussdb-driver.md) 独立检查客户端加载、认证和查询，再按第 5 步为应用启用驱动。
 
 选用支持 PG 兼容模式、DataVec 向量、BM25 和 PL/pgSQL 的 openGauss 实例。可先参考 [GaussDB 8.218 只读检查](../../db/checks/gaussdb_8_218_check.sql)筛查能力，再在测试库验证建索引和检索。容器必须能访问数据库地址，容器里的 `127.0.0.1` 指向容器自己。
 

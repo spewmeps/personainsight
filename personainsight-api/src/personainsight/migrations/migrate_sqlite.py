@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
-from psycopg2.extras import execute_values, register_uuid
+from psycopg2.extras import register_uuid
 
 from personainsight.core.config import configure
 from personainsight.core.credentials import RUNTIME
@@ -25,6 +25,7 @@ from personainsight.repositories.database import (
     owner_id,
     transaction,
 )
+from personainsight.repositories.db_driver import execute_values, use_gaussdb
 
 SITE = ("docs", "settings", "jobs", "pending")
 
@@ -117,7 +118,8 @@ def migrate():
                         row = (owner_id(path.stem, row[0]), *row[1:])
                     rows[target].append(row)
     with transaction() as cur:
-        register_uuid(conn_or_curs=cur.connection)
+        if not use_gaussdb():
+            register_uuid(conn_or_curs=cur.connection)
         cur.execute("SET LOCAL TIME ZONE 'UTC'")
         cur.execute(
             "LOCK TABLE "

@@ -6,7 +6,6 @@ from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
-import psycopg2
 from sqlalchemy.pool import QueuePool
 
 from personainsight.core.config import number
@@ -14,15 +13,26 @@ from personainsight.core.credentials import RUNTIME
 from personainsight.core.resources import DB_PORT
 from personainsight.migrations import collection_name, create_vector_table, ddl
 from personainsight.migrations.spark_tables import rename_tables
+from personainsight.repositories.db_driver import atomic, driver, use_gaussdb
 
 SCHEMA_VERSION = 4
 
 
 def connect():
     timeout = number("MEM0_DB_TIMEOUT", 5)
+    dbapi = driver()
+    if use_gaussdb():
+        if not os.getenv("MEM0_DB_DSN"):
+            raise ValueError("GaussDB 需要配置 MEM0_DB_DSN")
+        return dbapi.connect(
+            os.environ["MEM0_DB_DSN"],
+            connect_timeout=timeout,
+            cursor_factory=dbapi.ClientCursor,
+            prepare_threshold=None,
+        )
     if os.getenv("MEM0_DB_DSN"):
-        return psycopg2.connect(os.environ["MEM0_DB_DSN"], connect_timeout=timeout)
-    return psycopg2.connect(
+        return dbapi.connect(os.environ["MEM0_DB_DSN"], connect_timeout=timeout)
+    return dbapi.connect(
         host=os.getenv("MEM0_SOCKET_DIR") or str(RUNTIME / "og8/db"),
         port=DB_PORT,
         dbname="mem0",
@@ -60,13 +70,13 @@ def transaction():
     with closing(pool().connect()) as handle:
         conn = handle.dbapi_connection
         try:
-            with conn, conn.cursor() as cur:
+            with atomic(conn), conn.cursor() as cur:
                 token = _active.set(conn)
                 try:
                     yield cur
                 finally:
                     _active.reset(token)
-        except (psycopg2.InterfaceError, psycopg2.OperationalError):
+        except (driver().InterfaceError, driver().OperationalError):
             handle.invalidate()
             raise
 

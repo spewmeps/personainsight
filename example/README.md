@@ -26,6 +26,8 @@ bash run_demo.sh 01
 
 ### 排查数据库连接
 
+华为 GaussDB 用户请先按[驱动指南第 5 步](../docs/deployment/gaussdb-driver.md)配置应用驱动。
+
 在 `example/` 下先执行 `bash run_demo.sh check-db --debug`。这条命令使用与场景相同的连接函数，仅执行 `SELECT 1`，不初始化用户数据，也不调用 HTTP API、MCP 或模型。通过后再执行 `bash run_demo.sh 01 --debug`。
 
 调试日志写入标准错误，包含解释器、项目配置文件、数据库配置来源、连接目标、驱动版本、耗时和失败调用位置。日志不输出完整 DSN 或密码。分享前请检查主机、库名、账号和本地路径。可在根目录 `.env` 设置 `MEM0_DEMO_DEBUG=1`，单次关闭用 `--no-debug`。

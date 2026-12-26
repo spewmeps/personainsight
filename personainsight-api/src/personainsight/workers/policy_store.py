@@ -2,10 +2,9 @@
 
 from time import time
 
-from psycopg2 import IntegrityError
-
 from personainsight.core.config import digest, encode
 from personainsight.repositories.database import transaction
+from personainsight.repositories.db_driver import driver, sqlstate
 from personainsight.workers import policy
 
 
@@ -150,8 +149,8 @@ def publish(tenant, actor, expected, fingerprint, config=None, restore=None):
                 (tenant, version + 1, config.model_dump_json(), actor, time(), restore),
             )
             return version + 1
-    except IntegrityError as exc:
+    except driver().IntegrityError as exc:
         # The unique (tenant,revision) key arbitrates concurrent writers, including first publish.
-        if exc.pgcode == "23505":
+        if sqlstate(exc) == "23505":
             raise Conflict() from exc
         raise

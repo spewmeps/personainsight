@@ -23,6 +23,7 @@ from personainsight.engine.ingestion import (
 from personainsight.engine.lifecycle.clock import clock_token, current_time
 from personainsight.repositories import changes
 from personainsight.repositories.database import connect, owner_id
+from personainsight.repositories.db_driver import atomic
 
 
 class LocalStore:
@@ -110,7 +111,7 @@ class LocalStore:
     @contextmanager
     def write(self):
         # Serialize source changes and publication for the same tenant/dataset/user.
-        with self.db:
+        with atomic(self.db):
             self.execute(
                 "SELECT revision FROM spark_persona_core_source_revision WHERE owner_id=%s FOR UPDATE",
                 (self.owner,),

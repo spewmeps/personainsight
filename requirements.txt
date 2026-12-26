@@ -1,2 +1,3 @@
 # Python 3.12 or 3.13. Run from the repository root to include the local demo.
+# Optional GaussDB wheel + native libraries: docs/deployment/gaussdb-driver.md
 -e ./personainsight-api[demo]

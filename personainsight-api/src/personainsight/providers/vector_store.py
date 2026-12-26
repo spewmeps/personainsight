@@ -8,12 +8,12 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 from mem0.vector_stores.base import VectorStoreBase
-from psycopg2.extras import Json, execute_values
 from pydantic import BaseModel
 
 from personainsight.migrations import create_vector_table
 from personainsight.repositories.analytics import aggregate, predicates
 from personainsight.repositories.database import transaction
+from personainsight.repositories.db_driver import execute_values, json_param
 
 window = ContextVar("search_window", default=(None, None))
 
@@ -55,7 +55,7 @@ def conditions(filters, start=None, end=None, logic=None, periods=None):
             args.append(value)
         else:
             terms.append("payload @> %s::jsonb")
-            args.append(Json({key: value}))
+            args.append(json_param({key: value}))
     for op, day in ((">=", start), ("<", end)):
         if day:
             terms.append(f"day_key {op} %s")
@@ -100,7 +100,7 @@ class OpenGaussStore(VectorStoreBase):
             p.get("user_id"),
             p.get("event_day") or p.get("evidence_end_day"),
             p.get("event_ms") or 0,
-            Json(p),
+            json_param(p),
             body,
         )
 

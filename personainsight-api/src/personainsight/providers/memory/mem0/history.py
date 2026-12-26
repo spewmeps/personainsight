@@ -3,9 +3,8 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from psycopg2.extras import execute_values
-
 from personainsight.repositories.database import transaction
+from personainsight.repositories.db_driver import execute_values
 
 HISTORY_URI = "opengauss://mem0/history"
 FIELDS = (

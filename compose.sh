@@ -22,5 +22,12 @@ if [[ $external == 0 ]]; then
     install -m 400 -o postgres -g postgres .runtime/og.password .runtime/compose/og.password
   fi
 fi
+if [[ $external == 1 ]]; then
+  gauss_dir=$(.venv/bin/python -c 'from personainsight.repositories.db_driver import driver_dir, use_gaussdb; print(driver_dir().resolve() if use_gaussdb() else "")')
+  if [[ -n $gauss_dir ]]; then
+    export PERSONA_GAUSSDB_HOST_DIR="$gauss_dir"
+    files+=(-f docker/compose.gaussdb.yaml)
+  fi
+fi
 if [[ -n ${PERSONA_OVERRIDE:-} ]]; then files+=(-f "$PERSONA_OVERRIDE"); fi
 exec docker compose "${files[@]}" "$@"

@@ -120,7 +120,7 @@ class DiagnosticTests(unittest.TestCase):
         ):
             with (
                 self.subTest(dsn=dsn),
-                patch.dict(os.environ, MEM0_DB_DSN=dsn),
+                patch.dict(os.environ, MEM0_DB_DSN=dsn, MEM0_DB_DRIVER="psycopg2"),
                 patch.object(sys, "argv", ["example", "check-db", "--debug"]),
                 patch("sys.stderr", new_callable=StringIO) as log,
                 patch("example.cli.configure") as models,

@@ -2,10 +2,9 @@
 
 import json
 
-from psycopg2.extras import execute_values
-
 from personainsight.core.config import DEMO_DATASETS, encode
 from personainsight.repositories.database import transaction
+from personainsight.repositories.db_driver import execute_values
 from personainsight.repositories.spark import FEED, PROFILE, context, split
 
 

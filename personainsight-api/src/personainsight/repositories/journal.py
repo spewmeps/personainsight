@@ -2,10 +2,9 @@
 
 from contextlib import contextmanager
 
-from psycopg2.extras import execute_values
-
 from personainsight.core.config import encode
 from personainsight.repositories.changes import remember
+from personainsight.repositories.db_driver import atomic, execute_values
 
 
 @contextmanager
@@ -54,7 +53,7 @@ class Journal:
     def purge(self, ids):
         site = self.site
         if ids:
-            with site.db, site.db.cursor() as cur:
+            with atomic(site.db), site.db.cursor() as cur:
                 execute_values(
                     cur,
                     """INSERT INTO spark_persona_core_memory_delete_task(owner_id,subject,memory_id)

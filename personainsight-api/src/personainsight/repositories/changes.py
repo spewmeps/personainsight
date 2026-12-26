@@ -92,7 +92,7 @@ def backfill(cur):
     """Install version-one baselines for stores created before the outbox."""
     import json
 
-    from psycopg2.extras import execute_values
+    from personainsight.repositories.db_driver import execute_values
 
     cur.execute("""SELECT d.owner_id,d.id,d.body FROM spark_persona_core_source_record d
         LEFT JOIN spark_persona_core_sync_source_state s ON s.owner_id=d.owner_id AND s.source_id=d.id
@@ -127,7 +127,7 @@ def backfill(cur):
 
 
 def remember(cur, owner, mapping):
-    from psycopg2.extras import execute_values
+    from personainsight.repositories.db_driver import execute_values
 
     execute_values(
         cur,

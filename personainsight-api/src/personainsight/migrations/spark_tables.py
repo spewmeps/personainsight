@@ -2,7 +2,7 @@
 
 import re
 
-from psycopg2 import sql
+from personainsight.repositories.db_driver import sql_module
 
 ADMIN = ("users", "api_keys", "refresh_token_jtis", "settings", "request_logs")
 HISTORY = ("history", "messages")
@@ -144,6 +144,7 @@ def rename_plan(tables):
 def _rename_objects(cur, schema, new):
     # Derive names only for objects attached to this table. Older installations
     # may retain pre-v3 names after a previous table rename.
+    sql = sql_module()
     table = sql.Identifier(schema, new)
     cur.execute(
         """SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -237,6 +238,7 @@ def _rename_objects(cur, schema, new):
 
 
 def rename_tables(cur):
+    sql = sql_module()
     cur.execute("SELECT current_schema()")
     schema = cur.fetchone()[0]
     cur.execute("SELECT tablename FROM pg_tables WHERE schemaname=%s", (schema,))

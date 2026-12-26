@@ -7,11 +7,16 @@ from contextlib import closing
 from time import monotonic
 
 import psycopg2
-from psycopg2.extensions import parse_dsn
-
 from personainsight.core.config import ROOT
 from personainsight.core.resources import DB_PORT, SERVER_URL
 from personainsight.repositories.database import connect
+from personainsight.repositories.db_driver import (
+    driver,
+    driver_dir,
+    sqlstate,
+    use_gaussdb,
+)
+from psycopg2.extensions import parse_dsn
 
 
 def database_target():
@@ -36,7 +41,7 @@ def database_error(exc):
     if "none of the server's sasl authentication mechanisms are supported" in message:
         return (
             "数据库 SASL 认证协商失败。当前 libpq 无法使用服务端提供的认证机制。"
-            "请核对 MEM0_DB_DSN 的数据库地址和端口，并向 DBA 确认数据库类型、认证方式及兼容驱动。"
+            "请核对地址、端口和认证方式。华为 GaussDB 用户请检查 MEM0_DB_DRIVER，参阅 docs/deployment/gaussdb-driver.md。"
         )
     for token, hint in (
         ("password authentication failed", "数据库账号或密码验证失败"),
@@ -53,7 +58,7 @@ def database_error(exc):
     ):
         if token in message:
             return hint
-    return f"数据库操作失败，SQLSTATE={exc.pgcode or '未知'}，请核对数据库服务日志"
+    return f"数据库操作失败，SQLSTATE={sqlstate(exc) or '未知'}，请核对数据库服务日志"
 
 
 class Diagnostics:
@@ -84,13 +89,22 @@ class Diagnostics:
             else "默认值"
         )
         self.log(f"{key} 来源={source}，{database_target()}")
+        self.log(f"HTTP API={SERVER_URL}，与数据库连接单独配置")
+        if use_gaussdb():
+            dbapi = driver()
+            self.log(
+                f"gaussdb={dbapi.__version__} 华为 libpq={dbapi.pq.version()} 模式={os.getenv('MEM0_GAUSSDB_MODE')}"
+            )
+            self.log(
+                f"驱动目录={driver_dir()} MEM0_DB_TIMEOUT={os.getenv('MEM0_DB_TIMEOUT', '5')!r}s"
+            )
+            return
         self.log(
             f"psycopg2={psycopg2.__version__} libpq 编译版本={getattr(psycopg2, '__libpq_version__', '未知')} 运行版本={getattr(psycopg2.extensions, 'libpq_version', lambda: '未知')()}"
         )
         self.log(
             f"驱动路径={psycopg2.__file__} MEM0_DB_TIMEOUT={os.getenv('MEM0_DB_TIMEOUT', '5')!r}s"
         )
-        self.log(f"HTTP API={SERVER_URL}，与数据库连接单独配置")
 
     def failure(self, exc):
         if self.enabled:
@@ -101,9 +115,12 @@ class Diagnostics:
 def check_db(debug):
     debug.log("开始数据库连接和认证")
     with closing(connect()) as conn, conn.cursor() as cur:
-        debug.log(
-            f"认证成功，服务端协议版本={conn.info.protocol_version} SSL={conn.info.ssl_in_use}"
-        )
+        if use_gaussdb():
+            debug.log(f"认证成功，服务端协议版本={conn.pgconn.protocol_version}")
+        else:
+            debug.log(
+                f"认证成功，服务端协议版本={conn.info.protocol_version} SSL={conn.info.ssl_in_use}"
+            )
         cur.execute("SELECT 1")
         if cur.fetchone() != (1,):
             raise RuntimeError("SELECT 1 返回异常")

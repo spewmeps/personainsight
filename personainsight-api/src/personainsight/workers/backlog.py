@@ -5,12 +5,11 @@ import os
 from datetime import datetime
 from time import time
 
-from psycopg2.extras import execute_values
-
 from personainsight.core.config import TZ, digest
 from personainsight.migrations import ddl
 from personainsight.models.registry import CONFIG_VERSION
 from personainsight.repositories.database import transaction
+from personainsight.repositories.db_driver import execute_values
 from personainsight.repositories.spark import FEED, PROFILE
 from personainsight.workers import spark
 

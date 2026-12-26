@@ -1,0 +1,19 @@
+services:
+  backend:
+    build:
+      args:
+        WITH_GAUSSDB: "1"
+    environment:
+      PERSONA_GAUSSDB_TMPDIR: /run/gaussdb
+      MEM0_DB_DRIVER: gaussdb
+      MEM0_GAUSSDB_MODE: ${MEM0_GAUSSDB_MODE:?Set Distributed or Centralized}
+      MEM0_GAUSSDB_DRIVER_DIR: /opt/gaussdb-driver
+    volumes:
+      - type: bind
+        source: ${PERSONA_GAUSSDB_HOST_DIR:-../.runtime/gaussdb-check}
+        target: /opt/gaussdb-driver
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /run/gaussdb:exec,nosuid,nodev,mode=0700,uid=10001,gid=10001

@@ -4,14 +4,14 @@ import os
 from unittest import TestCase, skipUnless
 from uuid import uuid4
 
-from psycopg2 import sql
-
 from personainsight.repositories.database import initialize, transaction
+from personainsight.repositories.db_driver import sql_module
 
 
 @skipUnless(os.getenv("TEST_PROFILE_DB") == "1", "requires openGauss")
 class SchemaUpgradeTests(TestCase):
     def test_upgrade_preserves_data_and_reuses_indexes(self):
+        sql = sql_module()
         schema = sql.Identifier("test_persona_" + uuid4().hex)
         with transaction() as cur:
             cur.execute("SAVEPOINT schema_test")

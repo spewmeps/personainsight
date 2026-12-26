@@ -9,7 +9,6 @@ from datetime import date
 from pathlib import Path
 
 import httpx
-import psycopg2
 from personainsight.core.config import ACCOUNTS, DEMO_DATASETS, ROOT, configure, encode
 from personainsight.core.resources import DASHBOARD_PORT, flag
 from personainsight.engine.knowledge import LEVELS, PROFILE_TYPES
@@ -17,6 +16,7 @@ from personainsight.engine.retrieval import Filters, retrieve
 from personainsight.engine.retrieval.temporal import DEFAULTS
 from personainsight.models.retrieval import Logic
 from personainsight.repositories.changes import apply
+from personainsight.repositories.db_driver import is_database_error
 from personainsight.services.site import Site
 
 from example.agent.runtime import ask, guide
@@ -338,11 +338,11 @@ def run(inherited=()):
         while isinstance(exc, BaseExceptionGroup):
             exc = exc.exceptions[0]
         debug.failure(exc)
-        if isinstance(exc, psycopg2.Error):
+        if is_database_error(exc):
             print(type(exc).__name__, database_error(exc), file=sys.stderr)
             if not debug.enabled:
                 print(
-                    "运行 bash run_demo.sh check-db --debug 查看连接配置和驱动版本。",
+                    "在项目根目录运行 bash example/run_demo.sh check-db --debug 查看连接配置和驱动版本。",
                     file=sys.stderr,
                 )
         elif (

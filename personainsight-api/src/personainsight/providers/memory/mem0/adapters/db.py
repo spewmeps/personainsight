@@ -4,11 +4,11 @@ from uuid import UUID
 
 from sqlalchemy import create_engine
 from sqlalchemy.dialects import registry
-from sqlalchemy.dialects.postgresql.psycopg2 import PGDialect_psycopg2
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from personainsight.core.config import number
 from personainsight.repositories.database import connect
+from personainsight.repositories.db_driver import use_gaussdb
 
 
 class Base(DeclarativeBase):
@@ -23,20 +23,17 @@ class AdminSession(Session):
         return super().get(entity, ident, **kwargs)
 
 
-class OpenGaussDialect(PGDialect_psycopg2):
-    supports_statement_cache = True
-
-    def _get_server_version_info(self, connection):
-        # openGauss uses its own version banner. Read the wire compatibility version.
-        version = connection.connection.driver_connection.server_version
-        return version // 10000, version // 100 % 100, version % 100
-
-
-registry.register("opengauss.psycopg2", __name__, "OpenGaussDialect")
+registry.register(
+    "opengauss.psycopg2", "personainsight.repositories.dialects", "OpenGaussDialect"
+)
+registry.register(
+    "opengauss.gaussdb", "personainsight.repositories.dialects", "HuaweiDialect"
+)
+vendor = use_gaussdb()
 engine = create_engine(
-    "opengauss+psycopg2://",
+    "opengauss+gaussdb://" if vendor else "opengauss+psycopg2://",
     creator=connect,
-    use_native_hstore=False,
+    **({} if vendor else {"use_native_hstore": False}),
     pool_pre_ping=True,
     pool_size=number("MEM0_POOL_SIZE", 4),
     max_overflow=number("MEM0_POOL_OVERFLOW", 6),
