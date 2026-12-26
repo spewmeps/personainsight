@@ -13,23 +13,23 @@
 
 在项目根目录激活已安装依赖的 Python 环境，确认 `.env` 中的 `MEM0_DB_DSN` 指向测试库。账号需要对 `spark2012.spark_ai_assistant_user_portrait` 和 `spark2012.spark_ai_assistant_user_portrait_feed` 有查询、插入及画像更新权限。脚本不建表，不依赖 API、模型或前端。
 
-在 Linux 或 WSL2 中，使用根目录的管理脚本。启动后立即写入一批，终端关闭后继续运行。
+在 Linux 或 WSL2 中，从项目根目录运行 `example/` 下的管理脚本。如果已进入 `example/` 目录，可省略命令中的 `example/` 前缀。启动后立即写入一批，终端关闭后继续运行。
 
 ```bash
-bash start_spark_simulator.sh dry-run  # 离线预览，不写库
-bash start_spark_simulator.sh once     # 仅写一批
-bash start_spark_simulator.sh start    # 后台启动，默认每 120 秒抽取 5 人
-bash start_spark_simulator.sh status   # 查看进程、当前参数和最近日志
-bash start_spark_simulator.sh logs     # 持续查看日志，Ctrl+C 退出查看
-bash start_spark_simulator.sh stop     # 停止写入
+bash example/start_spark_simulator.sh dry-run  # 离线预览，不写库
+bash example/start_spark_simulator.sh once     # 仅写一批
+bash example/start_spark_simulator.sh start    # 后台启动，默认每 120 秒抽取 5 人
+bash example/start_spark_simulator.sh status   # 查看进程、当前参数和最近日志
+bash example/start_spark_simulator.sh logs     # 持续查看日志，Ctrl+C 退出查看
+bash example/start_spark_simulator.sh stop     # 停止写入
 ```
 
 修改配置时可只指定一个参数。配置保存在本机 `.runtime/spark-writer.conf`，数据库连接仍从项目 `.env` 读取。运行中修改后需重启，重启会立即写入一批。
 
 ```bash
-bash start_spark_simulator.sh config --interval 60 --batch-size 10
-bash start_spark_simulator.sh config   # 查看下次启动配置
-bash start_spark_simulator.sh restart
+bash example/start_spark_simulator.sh config --interval 60 --batch-size 10
+bash example/start_spark_simulator.sh config   # 查看下次启动配置
+bash example/start_spark_simulator.sh restart
 ```
 
 `status` 显示运行中仅表示进程存活。请在 `.runtime/spark-writer.log` 查看“已提交”或具体错误。重复启动会复用已有进程，定时运行期间禁止执行 `once`。也可直接运行 `python example/spark_simulator.py --help` 查看前台参数。

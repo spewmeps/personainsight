@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Linux / WSL2. Manage the example writer independently of the sync worker.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 umask 077
 base=.runtime/spark-writer
 script=example/spark_simulator.py
@@ -11,7 +11,7 @@ if (($#)); then shift; fi
 case "$action" in
   help|-h|--help)
     cat <<'HELP'
-bash start_spark_simulator.sh [start|stop|restart|status|logs|config|once|dry-run]
+bash example/start_spark_simulator.sh [start|stop|restart|status|logs|config|once|dry-run]
 不带参数时立即后台启动。logs 持续显示日志，Ctrl+C 退出查看。
 config 查看配置，config --interval 120 --batch-size 5 保存执行间隔（秒）和每轮人数。
 运行中修改配置后请 restart。once 写一批，dry-run 仅预览。
@@ -124,4 +124,4 @@ if ! running; then
   fail "启动失败，请检查 $base.log"
 fi
 echo "Spark 写入进程已启动，PID=$pid，每 $interval 秒写入 $size 人"
-echo "查看写入结果：bash start_spark_simulator.sh logs"
+echo "查看写入结果：bash example/start_spark_simulator.sh logs"

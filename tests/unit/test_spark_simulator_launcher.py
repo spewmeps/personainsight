@@ -13,11 +13,10 @@ class SparkLauncherTests(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.launcher = self.root / "start_spark_simulator.sh"
-        shutil.copy(
-            Path(__file__).resolve().parents[2] / self.launcher.name, self.launcher
-        )
-        (self.root / "example").mkdir()
+        script = Path("example/start_spark_simulator.sh")
+        self.launcher = self.root / script
+        self.launcher.parent.mkdir()
+        shutil.copy(Path(__file__).resolve().parents[2] / script, self.launcher)
         (self.root / "example/spark_simulator.py").write_text(
             "import sys,time\nprint(*sys.argv[1:])\n"
             "if not {'--once','--dry-run'}.intersection(sys.argv): time.sleep(60)\n"
