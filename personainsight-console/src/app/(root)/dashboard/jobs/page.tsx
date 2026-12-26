@@ -15,6 +15,75 @@ import {
 } from "./history";
 import s from "./monitor.module.css";
 
+type ActiveRun = {
+  id: number;
+  uid: string;
+  dataset: string;
+  source_kind: string;
+  started: number;
+};
+
+function ActiveUsers({ tick }: { tick: number }) {
+  const [runs, setRuns] = useState<ActiveRun[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    async function load() {
+      if (document.hidden) return;
+      try {
+        const result = await api.get<ActiveRun[]>(
+          "/site/console/profile-active",
+          {
+            signal: ctrl.signal,
+            timeout: 4500,
+          },
+        );
+        if (!ctrl.signal.aborted) {
+          setRuns(result.data);
+          setFailed(false);
+        }
+      } catch {
+        if (!ctrl.signal.aborted) setFailed(true);
+      }
+    }
+    void load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      ctrl.abort();
+      clearInterval(timer);
+    };
+  }, [tick]);
+  return (
+    <section>
+      <div className={s.row}>
+        <b>正在同步的用户</b>
+        <small>每 5 秒刷新</small>
+      </div>
+      {failed ? (
+        <p role="alert" className={s.warn}>
+          无法读取当前同步任务
+        </p>
+      ) : !runs ? (
+        <p>正在查询…</p>
+      ) : !runs.length ? (
+        <p>当前没有正在同步的用户</p>
+      ) : (
+        runs.map((run) => (
+          <div className={s.item} key={run.id}>
+            <div className={s.row}>
+              <b>UID {run.uid}</b>
+              <span>
+                {kinds[run.source_kind] || run.source_kind} · {run.dataset}
+              </span>
+              <small>开始于 {stamp(run.started)}</small>
+            </div>
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
 type Day = {
   day: string;
   timer_ok: number;
@@ -330,6 +399,7 @@ function Monitor() {
           {report && "当前保留上次成功数据。"}
         </p>
       )}
+      {view === "home" && <ActiveUsers tick={tick} />}
       {!report && busy && <p role="status">正在读取同步统计…</p>}
       {report && (
         <>

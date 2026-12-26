@@ -21,6 +21,7 @@ from personainsight.repositories.database import connect, transaction
 from personainsight.services.site import DeferredCall, Site
 from personainsight.workers import backlog, policy, policy_store, spark
 from personainsight.workers.diagnostics import Issues, diagnostic
+from personainsight.workers.execution import admission
 from personainsight.workers.pools import Resources
 
 log = logging.getLogger(__name__)
@@ -68,10 +69,6 @@ def limits(p, now):
     daily, urgent = p.window(False, dt)
     init, _ = p.window(True, dt)
     return daily, init, urgent
-
-
-def admission(cur, tenant):
-    cur.execute("SELECT pg_advisory_xact_lock(2015,hashtext(%s))", (tenant,))
 
 
 def recover(cur, tenant, now=None):
@@ -270,7 +267,10 @@ class Dispatcher:
                 log.log(
                     logging.WARNING if result.get("error") else logging.INFO,
                     "任务=%s uid=%s 状态=%s %s %s",
-                    w.run, w.uid, result["state"], result.get("error") or "",
+                    w.run,
+                    w.uid,
+                    result["state"],
+                    result.get("error") or "",
                     " | ".join(result.get("issues", [])),
                 )
             # Admission charges one unit, settle extra calls on completion.
@@ -300,6 +300,8 @@ class Dispatcher:
             c.execute(
                 f"""SELECT owner_id,user_id,dataset,priority_level,batch_id,first_seen_at,due_at,failure_count,source_kind
                 FROM spark_persona_core_schedule_queue WHERE tenant_id=%s AND state='queued' AND ready_at<=%s AND retry_at<=%s AND {condition}
+                AND NOT EXISTS (SELECT 1 FROM spark_persona_core_schedule_lease l
+                    WHERE l.owner_id=spark_persona_core_schedule_queue.owner_id)
                 ORDER BY due_at NULLS LAST,group_no,activity DESC,first_seen_at,owner_id LIMIT 64""",
                 (self.tenant, now, now, *args),
             )
@@ -315,7 +317,7 @@ class Dispatcher:
             ON l.execution_id=e.id WHERE l.tenant_id=%s""",
             (self.tenant,),
         )
-        used = Counter(row[0] >= 5 for row in c)
+        used = Counter(row[0] >= 5 for row in c if row[0] is not None)
         rows = self.candidates(c, now)
         weights = p.scheduler.share_percent[
             "bootstrap" if init and rows.get("initialization") else "daily"

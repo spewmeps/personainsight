@@ -3,7 +3,6 @@
 import logging
 import os
 import sys
-from contextlib import closing
 from datetime import datetime, timedelta
 from time import monotonic
 from zoneinfo import ZoneInfo
@@ -11,7 +10,6 @@ from zoneinfo import ZoneInfo
 from personainsight.cli.worker import READY
 from personainsight.core.config import configure
 from personainsight.repositories.database import (
-    connect,
     ensure_demo_tables,
     transaction,
 )
@@ -55,18 +53,7 @@ def preflight(tenant):
         report("当前租户未启用 Spark 来源，仅处理本地任务")
 
 
-def busy_preview(reason):
-    from personainsight.cli.spark_sync import preview
-
-    report(f"{reason}，仅查询待同步清单，本次手动同步 0 条")
-    if not preview(report):
-        report("当前没有待同步记录")
-        return 0
-    report("仍有待同步记录，为避免重复处理，本次未执行写入")
-    return 1
-
-
-def run(local_pid=None):
+def run():
     debug = "--debug" in sys.argv
     once = "--once" in sys.argv
     tenant = os.getenv("MEM0_TENANT", "demo")
@@ -80,17 +67,8 @@ def run(local_pid=None):
 
         if not spark.enabled(tenant):
             raise SystemExit("Spark 未启用，请核对 MEM0_TENANT 与 MEM0_SOURCE_TENANT")
-        if local_pid:
-            return busy_preview(f"本地 Worker 正在运行 PID={local_pid}")
-        with closing(connect()) as db:
-            db.autocommit = True
-            with db.cursor() as cur:
-                cur.execute("SELECT pg_try_advisory_lock(2014,hashtext(%s))", (tenant,))
-                acquired = cur.fetchone()[0]
-            if not acquired:
-                return busy_preview("该租户的调度锁已被占用")
-            preflight(tenant)
-            return sync("", False, report, debug)
+        preflight(tenant)
+        return sync("", False, report, debug)
     preflight(tenant)
 
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s")
@@ -104,9 +82,9 @@ def run(local_pid=None):
     return 0
 
 
-def main(local_pid=None):
+def main():
     try:
-        return run(local_pid)
+        return run()
     except KeyboardInterrupt:
         return 130
     except Exception as exc:  # noqa: BLE001 - sanitize driver errors

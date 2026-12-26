@@ -5,6 +5,7 @@ import os
 import signal
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from copy import copy
 from dataclasses import asdict
 from threading import Event
 from time import monotonic, time
@@ -13,7 +14,7 @@ from personainsight.core.config import ACCOUNTS, digest, encode
 from personainsight.core.credentials import RUNTIME
 from personainsight.repositories.database import connect, owner_id, transaction
 from personainsight.services.site import Site
-from personainsight.workers import spark
+from personainsight.workers import execution, spark
 from personainsight.workers.backlog import enqueue_due, record_scan
 from personainsight.workers.diagnostics import Issues, diagnostic
 from personainsight.workers.pools import Resources
@@ -79,14 +80,24 @@ class SyncQueue:
             return sorted(tasks, key=lambda row: row[1])
 
     def execute(self, task):
+        if self.registry[task.key][1] == "extended" and spark.enabled(self.tenant):
+            return execution.execute(
+                self.tenant,
+                task.key.split(":")[1],
+                "spark",
+                lambda run: self._execute(task, run),
+            )
+        return self._execute(task)
+
+    def _execute(self, task, run=None):
         issues = Issues()
         try:
-            result = self._sync(task, issues)
+            result = self._sync(task, issues, run)
         except Exception as exc:  # noqa: BLE001 - isolate users during one-shot scans
             result = {"state": "error", "error": diagnostic(exc)}
         return issues.result(result)
 
-    def _sync(self, task, issues):
+    def _sync(self, task, issues, run):
         user, dataset = self.registry[task.key]
         pulled = False
         if isinstance(task.stamp, tuple) and task.stamp[0] == "spark":
@@ -103,10 +114,13 @@ class SyncQueue:
                         WHERE owner_id=%s AND version=%s AND state='failed'""",
                         (site.owner, site.version()),
                     )
+                resources = copy(self.resources) if run else self.resources
+                if run:
+                    resources.lease_id = run
                 return site.sync(
                     automatic=True,
                     audit=task.audit,
-                    resources=self.resources,
+                    resources=resources,
                     priority=task.priority,
                 )
             except Exception as exc:  # noqa: BLE001 - isolate job and database failures

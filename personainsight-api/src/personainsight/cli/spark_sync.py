@@ -2,38 +2,14 @@
 
 import os
 from contextlib import closing
-from time import monotonic, time
+from functools import partial
+from time import monotonic
 
-from personainsight.core.config import encode
 from personainsight.repositories.database import transaction
 from personainsight.services.site import Site
-from personainsight.workers import spark
+from personainsight.workers import execution, spark
 from personainsight.workers.diagnostics import Issues, diagnostic
-
-
-def record(tenant, uid, started, result):
-    with transaction() as cur:
-        cur.execute(
-            """INSERT INTO spark_persona_core_schedule_execution
-            (tenant_id,user_id,dataset,source_kind,state,started_at,finished_at,version,error_message,details)
-            VALUES (%s,%s,'extended','manual_spark',%s,%s,%s,%s,%s,%s)""",
-            (
-                tenant,
-                uid,
-                result["state"],
-                started,
-                time(),
-                result.get("version"),
-                result.get("error"),
-                encode(
-                    {
-                        k: result[k]
-                        for k in ("changes", "skipped", "issues")
-                        if k in result
-                    }
-                ),
-            ),
-        )
+from personainsight.workers.pools import Resources
 
 
 def preview(progress):
@@ -48,6 +24,33 @@ def preview(progress):
             f"  uid={user} 画像 {profiles} 条，行为 {feeds} 条，合计 {profiles + feeds} 条"
         )
     return users
+
+
+def sync_user(tenant, user, full, single, issues, report, run):
+    phase = f"读取 {spark.PROFILE} 和 {spark.FEED}"
+    report(phase)
+    try:
+        staged = spark.stage(tenant, user, initial=full, issues=issues)
+        if staged is False:
+            result = {"state": "failed", "error": "没有可发布的有效来源"}
+        elif staged is None and not single:
+            report("扫描后来源已处理，无需重复发布")
+            result = {"state": "superseded"}
+        else:
+            report("来源暂存已提交" if staged else "无新增暂存，检查已有同步任务")
+            phase = "同步、发布及回写 is_flash"
+            report(phase)
+            site = Site(user, "extended")
+            with (
+                closing(site.db),
+                closing(site.engine),
+                Resources() as resources,
+            ):
+                resources.lease_id = run
+                result = site.sync(force=full, report=report, resources=resources)
+    except Exception as exc:  # noqa: BLE001 - isolate each user's failure
+        result = {"state": "failed", "error": diagnostic(exc, phase, issues.debug)}
+    return issues.result(result)
 
 
 def run(uid, full, progress, debug):
@@ -68,9 +71,8 @@ def run(uid, full, progress, debug):
         users = [str(int(uid))]
     else:
         users = preview(progress)
-    failed = skipped = 0
+    failed = skipped = busy = 0
     for pos, user in enumerate(users, 1):
-        started = time()
         label = f"[{pos}/{len(users)}] uid={user}"
         clock = monotonic()
 
@@ -78,36 +80,30 @@ def run(uid, full, progress, debug):
             progress(f"{prefix} {message}")
 
         issues = Issues(report, debug)
-        phase = f"读取 {spark.PROFILE} 和 {spark.FEED}"
-        progress(f"{label} {phase}")
+
         try:
-            staged = spark.stage(tenant, user, initial=full, issues=issues)
-            if staged is False:
-                result = {"state": "failed", "error": "没有可发布的有效来源"}
-            else:
-                report("来源暂存已提交" if staged else "无新增暂存，检查已有同步任务")
-                phase = "同步、发布及回写 is_flash"
-                progress(f"{label} {phase}")
-                site = Site(user, "extended")
-                with closing(site.db), closing(site.engine):
-                    result = site.sync(force=full, report=report)
-        except Exception as exc:  # noqa: BLE001 - isolate each user's failure
-            result = {"state": "failed", "error": diagnostic(exc, phase, debug)}
-        result = issues.result(result)
+            result = execution.execute(
+                tenant,
+                user,
+                "manual_spark",
+                partial(sync_user, tenant, user, full, bool(uid), issues, report),
+            )
+        except Exception as exc:  # noqa: BLE001 - isolate lease and history failures
+            result = {
+                "state": "failed",
+                "error": diagnostic(exc, "认领或结束同步任务", debug),
+            }
         skipped += issues.count
-        failed += result["state"] != "succeeded"
+        if result["state"] in ("busy", "superseded"):
+            busy += 1
+        elif result["state"] != "succeeded":
+            failed += 1
         progress(
             f"{label} {result['state']} 耗时 {monotonic() - clock:.2f} 秒，跳过 {issues.count} 条 {result.get('error') or ''}"
         )
-        try:
-            record(tenant, user, started, result)
-        except Exception as exc:  # noqa: BLE001 - history failure must not stop subsequent users
-            progress(diagnostic(exc, "保存执行记录失败", debug))
-            if result["state"] == "succeeded":
-                failed += 1
         progress(f"用户进度 {pos}/{len(users)}（{pos / len(users):.1%}）")
     progress(
-        f"处理 {len(users)} 个用户，成功 {len(users) - failed} 个，异常或部分完成 {failed} 个，"
+        f"处理 {len(users)} 个用户，成功 {len(users) - failed - busy} 个，跳过用户 {busy} 个，异常或部分完成 {failed} 个，"
         f"跳过 {skipped} 条，耗时 {monotonic() - begin:.2f} 秒"
     )
     return 1 if failed else 0

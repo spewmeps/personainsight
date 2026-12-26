@@ -30,22 +30,14 @@ class WorkerLauncherTests(unittest.TestCase):
             self.assertFalse(pid.exists())
             self.assertFalse(ready.exists())
 
-    def test_busy_once_reports_pending_without_writes(self):
-        from personainsight.cli import spark_sync, worker_service
+    def test_once_leaves_background_worker_state_untouched(self):
+        from personainsight.cli import worker_service
 
-        for users in ([], ["42"]):
-            with (
-                self.subTest(users=users),
-                patch("sys.argv", ["worker", "--once"]),
-                patch.object(worker_service, "configure"),
-                patch.object(worker_service.spark, "enabled", return_value=True),
-                patch.object(worker_service, "report") as report,
-                patch.object(worker_service, "preflight") as prepare,
-                patch.object(spark_sync, "preview", return_value=users) as preview,
-                patch.object(spark_sync, "run") as sync,
-            ):
-                self.assertEqual(worker_service.run(local_pid=42), int(bool(users)))
-                preview.assert_called_once_with(report)
-                self.assertIn("本次手动同步 0 条", report.call_args_list[0].args[0])
-                prepare.assert_not_called()
-                sync.assert_not_called()
+        with (
+            patch("sys.argv", ["worker", "--once"]),
+            patch.object(worker, "current") as current,
+            patch.object(worker_service, "main", return_value=0) as once,
+        ):
+            self.assertEqual(worker.main(), 0)
+            once.assert_called_once_with()
+            current.assert_not_called()

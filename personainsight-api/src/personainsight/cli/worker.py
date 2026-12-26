@@ -68,9 +68,7 @@ def start(args, lock):
     cmd = [sys.executable, "-u", "-m", MODULE, "--standalone"]
     if args.debug:
         cmd.append("--debug")
-    if args.once:
-        cmd.append("--once")
-    if args.foreground or args.once:
+    if args.foreground:
         PID.write_text(f"{os.getpid()}\n")
         # The lock descriptor is close-on-exec.
         os.execv(sys.executable, cmd)
@@ -126,6 +124,10 @@ def main():
         group.add_argument("--" + name, action="store_true", help=help_text)
     parser.add_argument("--debug", action="store_true", help="显示启动和同步诊断")
     args = parser.parse_args()
+    if args.once:
+        from personainsight.cli import worker_service
+
+        return worker_service.main()
     STATE.mkdir(mode=0o700, exist_ok=True)
     if args.logs:
         if not LOG.exists():
@@ -153,11 +155,6 @@ def main():
             if args.stop:
                 return 0
         elif pid:
-            if args.once:
-                fcntl.flock(lock, fcntl.LOCK_UN)
-                from personainsight.cli import worker_service
-
-                return worker_service.main(local_pid=pid)
             if args.foreground:
                 raise SystemExit(f"已有 Worker PID={pid}，请先停止，避免重复执行")
             print(f"Worker 进程已存在，PID={pid}，请用 --status 查看")

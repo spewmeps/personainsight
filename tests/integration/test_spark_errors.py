@@ -130,3 +130,100 @@ class SparkErrors(TestCase):
         rows = backlog.history(self.tenant)["items"]
         self.assertEqual([r["state"] for r in rows], ["succeeded", "failed"])
         self.assertEqual(rows[1]["details"]["skipped"], 3)
+
+    def test_scheduler_and_manual_claim_different_users(self):
+        from time import time
+
+        from personainsight.workers import execution, policy
+        from personainsight.workers.dispatch import Dispatcher
+
+        tenant = self.tenant
+        now = time()
+        dispatcher = Dispatcher(tenant, policy.load(), None)
+        self.addCleanup(dispatcher.pool.shutdown)
+        with database.transaction() as c:
+            c.execute(
+                "INSERT INTO feed(id,uid,type,entity_context,update_time) VALUES (5,42,5,'ok','2025-01-01')"
+            )
+            backlog.enqueue(
+                c,
+                tenant,
+                dispatcher.p,
+                [
+                    (
+                        backlog.prefix(tenant, "extended") + "41",
+                        "extended",
+                        -1,
+                        "spark",
+                        now,
+                        now,
+                        "a",
+                    )
+                ],
+                now,
+            )
+            (scheduled,) = dispatcher.claim(c, now)
+
+        def publish(*, resources, **kwargs):
+            active = backlog.active_users(tenant)
+            self.assertEqual({r["uid"] for r in active}, {"41", "42"})
+            self.assertEqual(active[-1]["id"], resources.lease_id)
+            self.assertEqual(backlog.active_users(tenant + "_other"), [])
+            self.assertIsNone(execution.claim(tenant, "42", "manual_spark", 120))
+            with database.transaction() as c:
+                backlog.enqueue(
+                    c,
+                    tenant,
+                    dispatcher.p,
+                    [
+                        (
+                            backlog.prefix(tenant, "extended") + "42",
+                            "extended",
+                            -1,
+                            "spark",
+                            now,
+                            now,
+                            "b",
+                        )
+                    ],
+                    now,
+                )
+                self.assertFalse(dispatcher.claim(c, time()))
+            return {"state": "succeeded"}
+
+        messages = []
+        with patch.object(Site, "sync", side_effect=publish) as sync:
+            self.assertEqual(
+                spark_sync.run("", False, messages.append, True), 0, messages
+            )
+            self.assertEqual(sync.call_count, 1)
+        self.assertIn("uid=41 busy", str(messages))
+        self.assertIn("跳过用户 1 个", messages[-1])
+        self.assertEqual([r["uid"] for r in backlog.active_users(tenant)], ["41"])
+        dispatcher.finish(scheduled, {"state": "succeeded"}, time())
+        self.assertEqual(backlog.active_users(tenant), [])
+        with database.transaction() as c:
+            (released,) = dispatcher.claim(c, time())
+            self.assertEqual(released.uid, "42")
+
+    def test_expired_manual_run_cannot_finish_new_claim(self):
+        from personainsight.workers import execution
+
+        tenant = self.tenant
+        old = execution.claim(tenant, "41", "manual_spark", 120)
+        with database.transaction() as cur:
+            cur.execute(
+                "UPDATE spark_persona_core_schedule_lease SET expires_at=0 WHERE execution_id=%s",
+                (old,),
+            )
+        self.assertEqual(backlog.active_users(tenant), [])
+        new = execution.claim(tenant, "41", "manual_spark", 120)
+        self.assertNotEqual(old, new)
+        with self.assertRaises(RuntimeError):
+            execution.finish(tenant, old, {"state": "succeeded"})
+        self.assertEqual(backlog.active_users(tenant)[0]["id"], new)
+        execution.finish(tenant, new, {"state": "succeeded"})
+        self.assertEqual(
+            [r["state"] for r in backlog.history(tenant)["items"]],
+            ["succeeded", "interrupted"],
+        )

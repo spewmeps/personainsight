@@ -383,6 +383,13 @@ def records(
         return {"count": count, "results": result}
 
 
+@router.get("/profile-active")
+def profile_active():
+    from personainsight.workers.backlog import active_users
+
+    return active_users(os.getenv("MEM0_TENANT", "demo"))
+
+
 @router.get("/profile-executions")
 def profile_executions(
     uid: str | None = Query(None, pattern=r"^\d{1,20}$"),

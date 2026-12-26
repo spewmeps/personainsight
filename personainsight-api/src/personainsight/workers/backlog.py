@@ -479,3 +479,21 @@ def history(
         "queue": queue,
         "batches": batches,
     }
+
+
+def active_users(tenant):
+    """Only live leases, independent of pagination and historical time filters."""
+    with transaction() as cur:
+        cur.execute(
+            """SELECT e.id,e.user_id,e.dataset,e.source_kind,e.started_at
+            FROM spark_persona_core_schedule_lease l
+            JOIN spark_persona_core_schedule_execution e ON e.id=l.execution_id
+            WHERE l.tenant_id=%s AND e.tenant_id=l.tenant_id AND e.state='running'
+            AND l.expires_at>extract(epoch FROM clock_timestamp())
+            ORDER BY e.started_at,e.id""",
+            (tenant,),
+        )
+        return [
+            dict(zip(("id", "uid", "dataset", "source_kind", "started"), row))
+            for row in cur
+        ]
