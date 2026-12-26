@@ -1,4 +1,4 @@
-"""Periodically publish five research profiles to the Spark source tables."""
+"""Periodically publish research profiles to the Spark source tables."""
 
 import argparse
 import json
@@ -23,10 +23,10 @@ from personainsight.repositories.spark import FEED, PROFILE
 DATA = DEMO_DATASETS / "spark_llm_users.json"
 
 
-def batch(data, rng):
+def batch(data, rng, batch_size=5):
     now = datetime.now(TZ)
     result = []
-    for user in rng.sample(data["users"], 5):
+    for user in rng.sample(data["users"], batch_size):
         article, other = [
             data["articles"][key] for key in rng.sample(user["articles"], 2)
         ]
@@ -146,21 +146,24 @@ def write_batch(cur, rows):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="随机抽取 5 位用户，立即写入 Spark 来源表并定时重复"
+        description="随机抽取用户，立即写入 Spark 来源表并定时重复"
     )
     parser.add_argument(
         "--interval", type=int, default=120, help="执行间隔秒数，默认 120"
     )
+    parser.add_argument("--batch-size", type=int, default=5, help="每轮人数，默认 5")
     parser.add_argument("--once", action="store_true", help="仅写入一批")
     parser.add_argument("--dry-run", action="store_true", help="预览一批，不连接数据库")
     args = parser.parse_args()
     if args.interval < 1:
         parser.error("间隔至少 1 秒")
     data = json.loads(DATA.read_text(encoding="utf-8"))
+    if not 1 <= args.batch_size <= len(data["users"]):
+        parser.error(f"每轮人数范围为 1 到 {len(data['users'])}")
     rng = random.Random()
     while True:
         start = time.monotonic()
-        rows = batch(data, rng)
+        rows = batch(data, rng, args.batch_size)
         if args.dry_run:
             print(
                 json.dumps(

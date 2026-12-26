@@ -13,24 +13,28 @@
 
 在项目根目录激活已安装依赖的 Python 环境，确认 `.env` 中的 `MEM0_DB_DSN` 指向测试库。账号需要对 `spark2012.spark_ai_assistant_user_portrait` 和 `spark2012.spark_ai_assistant_user_portrait_feed` 有查询、插入及画像更新权限。脚本不建表，不依赖 API、模型或前端。
 
-```bash
-python example/spark_simulator.py --dry-run  # 离线预览首次写入的 5 人
-python example/spark_simulator.py --once     # 立即写一批后退出
-python example/spark_simulator.py            # 立即执行，之后每 120 秒一批，Ctrl+C 停止
-```
-
-后台运行可用以下命令，调整 `--interval` 可修改间隔秒数。前台和后台选一种即可。
+在 Linux 或 WSL2 中，使用根目录的管理脚本。启动后立即写入一批，终端关闭后继续运行。
 
 ```bash
-mkdir -p .runtime
-nohup python -u example/spark_simulator.py --interval 120 > .runtime/spark-writer.log 2>&1 </dev/null &
-echo $! > .runtime/spark-writer.pid
-tail -f .runtime/spark-writer.log
-# 退出日志后，按需停止写入
-kill "$(cat .runtime/spark-writer.pid)"
+bash start_spark_simulator.sh dry-run  # 离线预览，不写库
+bash start_spark_simulator.sh once     # 仅写一批
+bash start_spark_simulator.sh start    # 后台启动，默认每 120 秒抽取 5 人
+bash start_spark_simulator.sh status   # 查看进程、当前参数和最近日志
+bash start_spark_simulator.sh logs     # 持续查看日志，Ctrl+C 退出查看
+bash start_spark_simulator.sh stop     # 停止写入
 ```
 
-[数据文件](datasets/spark_llm_users.json)内置 100 人和 24 篇论文。姓名取自公开人物，链接指向论文原文。工号、内部组织、奖项、访问和对话按研究方向生成，仅供联调。每轮随机抽取 5 个不同用户，每人的 UID 和工号固定。首次写入 11 类行为，再次抽中时刷新画像并追加 6 类内容互动。画像中的发布评论与行为表中的评论内容分别计入 22 个维度。预览和实际执行各自独立抽样。
+修改配置时可只指定一个参数。配置保存在本机 `.runtime/spark-writer.conf`，数据库连接仍从项目 `.env` 读取。运行中修改后需重启，重启会立即写入一批。
+
+```bash
+bash start_spark_simulator.sh config --interval 60 --batch-size 10
+bash start_spark_simulator.sh config   # 查看下次启动配置
+bash start_spark_simulator.sh restart
+```
+
+`status` 显示运行中仅表示进程存活。请在 `.runtime/spark-writer.log` 查看“已提交”或具体错误。重复启动会复用已有进程，定时运行期间禁止执行 `once`。也可直接运行 `python example/spark_simulator.py --help` 查看前台参数。
+
+[数据文件](datasets/spark_llm_users.json)内置 100 人和 24 篇论文。姓名取自公开人物，链接指向论文原文。工号、内部组织、奖项、访问和对话按研究方向生成，仅供联调。每轮默认随机抽取 5 个不同用户，每人的 UID 和工号固定。首次写入 11 类行为，再次抽中时刷新画像并追加 6 类内容互动。画像中的发布评论与行为表中的评论内容分别计入 22 个维度。预览和实际执行各自独立抽样。
 
 每批在一个事务中写入，遇到用户冲突或数据库错误整批回滚，定时模式打印异常并在下一轮重新抽样。写入后 `is_flash=0`，需要另行启动 [Worker](../start_worker.sh) 才会同步到应用。停止脚本会保留已提交的数据。
 
