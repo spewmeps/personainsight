@@ -7,14 +7,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import asdict
 from threading import Event
-from time import monotonic
+from time import monotonic, time
 
 from personainsight.core.config import ACCOUNTS, digest, encode
 from personainsight.core.credentials import RUNTIME
 from personainsight.repositories.database import connect, owner_id, transaction
 from personainsight.services.site import Site
 from personainsight.workers import spark
-from personainsight.workers.backlog import enqueue_due
+from personainsight.workers.backlog import enqueue_due, record_scan
 from personainsight.workers.diagnostics import Issues, diagnostic
 from personainsight.workers.pools import Resources
 from personainsight.workers.runner import Task, run
@@ -38,6 +38,7 @@ class SyncQueue:
     def discover(self):
         with transaction() as cur:
             if self.poll and monotonic() >= self.next_scan:
+                started = time()
                 enqueue_due(cur, self.tenant)
                 if not self.next_scan:
                     cur.execute(
@@ -46,11 +47,21 @@ class SyncQueue:
                     )
                     for (key,) in cur:
                         self.registry.setdefault(key, (key.split(":")[1], "extended"))
-                for uid, priority in spark.pending(cur):
+                pending = spark.pending(cur)
+                for uid, priority in pending:
                     key = owner_id(self.prefix, uid)
                     self.registry.setdefault(key, (uid, "extended"))
                     self.pulls[key] = (priority, monotonic())
+                record_scan(
+                    cur,
+                    self.tenant,
+                    started,
+                    spark.INTERVAL,
+                    source_pending=len(pending),
+                )
                 self.next_scan = monotonic() + spark.INTERVAL
+            if not self.registry:
+                return []
             cur.execute(
                 """SELECT s.owner_id,coalesce(p.priority,2),p.changed_at
               FROM spark_persona_core_sync_user_state s LEFT JOIN spark_persona_core_sync_pending_user p ON p.owner_id=s.owner_id
@@ -189,6 +200,13 @@ def serve(interval=3, audit_interval=3600, only=None):
 
 
 if __name__ == "__main__":
+    import sys
+
+    if "--standalone" in sys.argv:
+        from personainsight.cli.worker_service import main
+
+        raise SystemExit(main())
+
     from personainsight.core.config import configure
 
     configure()

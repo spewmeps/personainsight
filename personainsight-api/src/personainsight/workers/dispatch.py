@@ -115,6 +115,7 @@ class Dispatcher:
         self.guard = Lock()
         self.ttl = max(30, number("MEM0_LEASE_SECONDS", 120))
         self.active = {}
+        self.on_scan = None
         self.revision = 0
         self.next_reload = self.next_scan = 0
         self.pool = ThreadPoolExecutor(64, thread_name_prefix="profile")
@@ -265,6 +266,13 @@ class Dispatcher:
             except Exception as exc:  # noqa: BLE001 - persist an isolated job failure
                 result = {"state": "error", "error": diagnostic(exc)}
             self.finish(w, result, time())
+            if self.on_scan:
+                log.log(
+                    logging.WARNING if result.get("error") else logging.INFO,
+                    "任务=%s uid=%s 状态=%s %s %s",
+                    w.run, w.uid, result["state"], result.get("error") or "",
+                    " | ".join(result.get("issues", [])),
+                )
             # Admission charges one unit, settle extra calls on completion.
             if w.lane in policy.LANES and w.calls > 1:
                 self.credit[w.lane] -= 100 * (w.calls - 1)
@@ -442,16 +450,14 @@ class Dispatcher:
         with transaction() as c:
             started = time()
             backlog.scan(c, self.tenant, self.p, started)
-            c.execute(
-                """INSERT INTO spark_persona_core_schedule_execution(tenant_id,source_kind,state,started_at,finished_at)
-              VALUES(%s,'scan','succeeded',%s,%s)""",
-                (self.tenant, started, time()),
-            )
+            backlog.record_scan(c, self.tenant, started, self.p.daily.scan_minutes * 60)
             c.execute(
                 "DELETE FROM spark_persona_core_schedule_model_call WHERE tenant_id=%s AND started_at<%s",
                 (self.tenant, time() - 7200),
             )
         self.next_scan = monotonic() + self.p.daily.scan_minutes * 60
+        if self.on_scan:
+            self.on_scan(self)
 
     def report(self, kind):
         with transaction() as c:
@@ -508,7 +514,7 @@ class Dispatcher:
                 log.warning("Overdue profile updates %s", summary)
 
 
-def serve(role="all"):
+def serve(role="all", *, on_scan=None):
     configure()
     if os.getenv("MEM0_SERVER_URL") and not os.getenv("MEM0_SERVER_KEY"):
         raise ValueError("远程接口需要 MEM0_SERVER_KEY")
@@ -558,6 +564,7 @@ def serve(role="all"):
         )
 
         def failed(event):
+            log.error("%s", diagnostic(event.exception, event.job_id))
             with transaction() as c:
                 c.execute(
                     """INSERT INTO spark_persona_core_schedule_execution(tenant_id,source_kind,state,started_at,finished_at,error_message)
@@ -588,6 +595,9 @@ def serve(role="all"):
                 id="checkpoint",
             )
         sched.start()
+        d.on_scan = on_scan
+        if on_scan:
+            on_scan(d)
         if marker := os.getenv("PERSONA_CHILD_READY"):
             from pathlib import Path
 

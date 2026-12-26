@@ -99,3 +99,69 @@ class MonitorTests(TestCase):
                 self.assertFalse(summary(tenant + "x", 7)["timers"])
             finally:
                 c.execute("ROLLBACK TO dashboard")
+
+    def test_empty_scan_and_filtered_history(self):
+        from unittest.mock import patch
+
+        from personainsight.workers.backlog import record_scan
+
+        tenant = uuid4().hex
+        with transaction() as c:
+            c.execute("SAVEPOINT empty_scan")
+            try:
+                self.assertIsNone(history(tenant)["latest_scan"])
+                with patch("personainsight.workers.backlog.time", return_value=1100):
+                    record_scan(c, tenant, 1099, 600)
+                    view = history(tenant, uid="999", state="failed")
+                    self.assertFalse(view["items"])
+                    self.assertFalse(view["latest_scan"]["stale"])
+                    self.assertEqual(view["latest_scan"]["details"]["ready"], 0)
+                    self.assertEqual(history(tenant)["items"][0]["state"], "succeeded")
+                self.assertTrue(history(tenant)["latest_scan"]["stale"])
+                self.assertIsNone(history(tenant + "other")["latest_scan"])
+                c.execute(
+                    """INSERT INTO spark_persona_core_schedule_queue(owner_id,tenant_id,user_id,dataset,priority_level,source_kind,first_seen_at,last_seen_at,due_at,ready_at)
+                    VALUES(%s,%s,'42','extended',2,'local',1,1,1,1)""",
+                    (tenant, tenant),
+                )
+                record_scan(c, tenant, 1101, 60)
+                self.assertEqual(history(tenant)["latest_scan"]["details"]["ready"], 1)
+                record_scan(c, tenant, 1102, 600, source_pending=0)
+                self.assertEqual(
+                    history(tenant)["latest_scan"]["details"]["source_pending"], 0
+                )
+                c.execute(
+                    """INSERT INTO spark_persona_core_schedule_execution(tenant_id,source_kind,state,started_at,finished_at,error_message)
+                    VALUES(%s,'scan','failed',1103,1104,'SQLSTATE=42703')""",
+                    (tenant,),
+                )
+                self.assertEqual(
+                    history(tenant)["latest_scan"]["error"], "SQLSTATE=42703"
+                )
+            finally:
+                c.execute("ROLLBACK TO empty_scan")
+
+    def test_empty_legacy_worker_scan(self):
+        from unittest.mock import patch
+
+        from personainsight.workers import scheduler
+
+        tenant = uuid4().hex
+        with transaction() as cur:
+            cur.execute("SAVEPOINT empty_worker")
+            try:
+                with (
+                    patch.dict(
+                        os.environ, MEM0_TENANT=tenant, MEM0_SOURCE_TENANT=tenant
+                    ),
+                    patch.object(scheduler, "ACCOUNTS", {}),
+                    patch.object(scheduler.spark, "pending", return_value=[]),
+                ):
+                    queue = scheduler.SyncQueue(None)
+                    self.assertEqual(queue.discover(), [])
+                    self.assertEqual(queue.discover(), [])
+                rows = history(tenant)["items"]
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["details"]["source_pending"], 0)
+            finally:
+                cur.execute("ROLLBACK TO empty_worker")

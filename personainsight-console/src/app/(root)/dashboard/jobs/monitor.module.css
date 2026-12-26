@@ -396,3 +396,19 @@
 .root .two button:last-child:nth-child(odd) {
   grid-column: 1/-1;
 }
+
+.scan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 14px 0;
+  padding: 12px 16px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.scan strong { color: var(--green); }
+.scan strong::before { content: "●"; margin-right: 8px; font-size: 11px; }
+.scan small { margin-left: auto; }
+.scan[data-tone="warn"] strong { color: var(--warning); }
+.scan[data-tone="unknown"] strong { color: var(--muted); }

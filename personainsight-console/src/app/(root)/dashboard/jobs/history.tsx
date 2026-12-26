@@ -77,6 +77,11 @@ type Run = {
   details: Record<string, unknown>;
 };
 export type Snapshot = {
+  latest_scan?:
+    | (Pick<Run, "state" | "finished" | "details" | "error"> & {
+        stale: boolean;
+      })
+    | null;
   items: Run[];
   next_before: number | null;
   queue: {
@@ -95,6 +100,12 @@ export type Snapshot = {
   }[];
 };
 const labels: Record<string, string> = {
+  ready: "已到执行时间",
+  waiting: "等待执行时间或重试",
+  running: "执行中",
+  failed: "失败",
+  source_pending: "待同步用户",
+  interval_seconds: "扫描间隔（秒）",
   changes: "变更",
   fields: "发布字段",
   memories: "记忆总数",
@@ -124,6 +135,57 @@ function describe(fields: Record<string, unknown>): string {
     })
     .join(" · ");
 }
+function scanResult(details: Run["details"]) {
+  if (typeof details.source_pending === "number")
+    return details.source_pending === 0
+      ? "暂无待同步用户"
+      : `${details.source_pending} 位用户待同步`;
+  if (typeof details.ready !== "number") return "扫描完成";
+  if (details.ready > 0) return `${details.ready} 项任务已到执行时间`;
+  if (details.running) return `${details.running} 项执行中，暂无新增可执行任务`;
+  if (details.waiting) return `${details.waiting} 项等待执行时间或重试`;
+  if (details.failed) return `${details.failed} 项失败，暂无可执行任务`;
+  return "本轮暂无可执行任务";
+}
+
+function ScanStatus({ scan }: { scan: Snapshot["latest_scan"] }) {
+  const failed = scan && scan.state !== "succeeded";
+  const interval = scan?.details.interval_seconds;
+  return (
+    <div
+      role="status"
+      className={s.scan}
+      data-tone={!scan ? "unknown" : failed || scan.stale ? "warn" : "ok"}
+    >
+      <strong>
+        {!scan
+          ? "尚未收到定时扫描记录"
+          : failed
+            ? "最近一次定时扫描失败"
+            : scan.stale
+              ? "定时扫描未按期更新"
+              : "定时任务已执行"}
+      </strong>
+      {scan ? (
+        <>
+          <span>
+            {failed
+              ? scan.error || states[scan.state]
+              : scanResult(scan.details)}
+          </span>
+          <small>
+            最近扫描 {stamp(scan.finished)}
+            {typeof interval === "number" &&
+              ` · 每 ${interval % 60 === 0 ? interval / 60 + " 分钟" : interval + " 秒"}扫描`}
+          </small>
+        </>
+      ) : (
+        <span>请确认调度器已启动，首次扫描结束后会显示结果。</span>
+      )}
+    </div>
+  );
+}
+
 export function History({
   kind,
   day,
@@ -220,14 +282,19 @@ export function History({
         </form>
       </div>
       <small>
-        按执行开始时间筛选，仅含新调度器。发布统计还包括历史同步的审计记录。
+        下方列表按执行开始时间筛选。最近扫描显示当前租户的结果，不受列表筛选影响。
       </small>
+      {!error && data && kind !== "user" && (
+        <ScanStatus scan={data.latest_scan} />
+      )}
       {error ? (
         <p role="alert">执行记录加载失败，请刷新重试。</p>
       ) : loading && !data ? (
         <p>加载中…</p>
       ) : !data?.items.length ? (
-        <p>没有匹配的执行记录</p>
+        uid || day || batch || state || before || kind === "user" || since ? (
+          <p>当前筛选条件下没有匹配的执行记录</p>
+        ) : null
       ) : (
         data.items.map((run) => (
           <details key={run.id} className={s.item}>
@@ -237,7 +304,9 @@ export function History({
                 {kinds[run.source_kind] || run.source_kind} {run.uid}
               </b>
               <span className={run.overdue || run.error ? s.warn : ""}>
-                {states[run.state] || run.state}
+                {run.source_kind === "scan" && run.state === "succeeded"
+                  ? scanResult(run.details)
+                  : states[run.state] || run.state}
                 {run.error && " · 查看原因"}
                 {run.overdue ? " · 逾期" : ""}
               </span>

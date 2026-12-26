@@ -347,6 +347,59 @@ def scan(cur, tenant, p, now):
     )
 
 
+def record_scan(cur, tenant, started, interval, *, source_pending=None):
+    """Persist the scan itself, including empty scans, without creating a user job."""
+    now = time()
+    if source_pending is None:
+        cur.execute(
+            """SELECT
+          count(CASE WHEN state='queued' AND ready_at<=%s AND retry_at<=%s THEN 1 END),
+          count(CASE WHEN state='queued' THEN 1 END),
+          count(CASE WHEN state='running' THEN 1 END),
+          count(CASE WHEN state='failed' THEN 1 END)
+          FROM spark_persona_core_schedule_queue WHERE tenant_id=%s""",
+            (now, now, tenant),
+        )
+        ready, queued, running, failed = cur.fetchone()
+        details = {
+            "ready": ready,
+            "waiting": queued - ready,
+            "running": running,
+            "failed": failed,
+        }
+    else:
+        details = {"source_pending": source_pending}
+    details["interval_seconds"] = interval
+    cur.execute(
+        """INSERT INTO spark_persona_core_schedule_execution
+        (tenant_id,source_kind,state,started_at,finished_at,details)
+        VALUES(%s,'scan','succeeded',%s,%s,%s)""",
+        (tenant, started, time(), json.dumps(details)),
+    )
+
+
+def latest_scan(cur, tenant):
+    cur.execute(
+        """SELECT state,finished_at,details,error_message FROM spark_persona_core_schedule_execution
+       WHERE tenant_id=%s AND user_id IS NULL AND source_kind='scan'
+       ORDER BY id DESC LIMIT 1""",
+        (tenant,),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None
+    state, finished, raw, error = row
+    details = json.loads(raw or "{}")
+    interval = details.get("interval_seconds")
+    return {
+        "state": state,
+        "finished": finished,
+        "details": details,
+        "error": error,
+        "stale": bool(interval and finished and time() > finished + interval + 60),
+    }
+
+
 def history(
     tenant,
     uid=None,
@@ -387,6 +440,7 @@ def history(
         )
         cols = [x.name for x in c.description]
         items = [dict(zip(cols, r)) for r in c]
+        scan = latest_scan(c, tenant)
         for item in items:
             item["details"] = json.loads(item["details"] or "{}")
             item["duration_ms"] = (
@@ -419,6 +473,7 @@ def history(
             for r in c
         ]
     return {
+        "latest_scan": scan,
         "items": items[:limit],
         "next_before": items[limit - 1]["id"] if len(items) > limit else None,
         "queue": queue,
