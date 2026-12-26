@@ -36,6 +36,20 @@ def record(tenant, uid, started, result):
         )
 
 
+def preview(progress):
+    progress(f"扫描 {spark.PROFILE} 和 {spark.FEED} 的待同步用户")
+    with transaction() as cur:
+        plan = spark.pending_counts(cur)
+    users = [key for key, *_ in plan]
+    total = sum(profiles + feeds for _, _, profiles, feeds in plan)
+    progress(f"待同步清单（扫描时统计）共 {len(users)} 个用户，{total} 条记录")
+    for user, _, profiles, feeds in plan:
+        progress(
+            f"  uid={user} 画像 {profiles} 条，行为 {feeds} 条，合计 {profiles + feeds} 条"
+        )
+    return users
+
+
 def run(uid, full, progress, debug):
     tenant = os.getenv("MEM0_TENANT", "demo")
     if not spark.enabled(tenant):
@@ -53,16 +67,7 @@ def run(uid, full, progress, debug):
     if uid:
         users = [str(int(uid))]
     else:
-        progress(f"扫描 {spark.PROFILE} 和 {spark.FEED} 的待同步用户")
-        with transaction() as cur:
-            plan = spark.pending_counts(cur)
-        users = [key for key, *_ in plan]
-        total = sum(profiles + feeds for _, _, profiles, feeds in plan)
-        progress(f"待同步清单（扫描时统计）共 {len(users)} 个用户，{total} 条记录")
-        for user, _, profiles, feeds in plan:
-            progress(
-                f"  uid={user} 画像 {profiles} 条，行为 {feeds} 条，合计 {profiles + feeds} 条"
-            )
+        users = preview(progress)
     failed = skipped = 0
     for pos, user in enumerate(users, 1):
         started = time()

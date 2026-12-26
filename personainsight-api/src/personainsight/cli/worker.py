@@ -153,7 +153,12 @@ def main():
             if args.stop:
                 return 0
         elif pid:
-            if args.once or args.foreground:
+            if args.once:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                from personainsight.cli import worker_service
+
+                return worker_service.main(local_pid=pid)
+            if args.foreground:
                 raise SystemExit(f"已有 Worker PID={pid}，请先停止，避免重复执行")
             print(f"Worker 进程已存在，PID={pid}，请用 --status 查看")
             return 0
