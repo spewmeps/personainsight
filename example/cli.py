@@ -30,6 +30,7 @@ from personainsight.repositories.local import LocalStore
 from personainsight.services.site import Site
 
 from example.agent.runtime import ask, guide
+from example.api_start import ensure_api
 from example.backend import configure_backend
 from example.console import Console, terminal
 from example.diagnostics import Diagnostics, check_db, database_error
@@ -348,6 +349,18 @@ def main(debug):
     configure()
     configure_backend()
     ensure_demo_tables(progress)
+    if a.command.isdigit() or a.command in (
+        "demo",
+        "ask",
+        "sync",
+        "profile",
+        "memories",
+        "infer",
+        "worker",
+        "worker-all",
+        "questions",
+    ):
+        ensure_api(progress)
     if a.command in ("worker", "worker-all"):
         from personainsight.workers.scheduler import serve
 

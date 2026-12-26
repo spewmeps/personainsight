@@ -11,7 +11,11 @@
 
 ## 首次运行、注入进度和清理
 
-在项目根目录运行。执行 `bash example/run_demo.sh 01 --debug` 时，程序先检查目标库当前模式下的应用表，缺表时按项目 DDL 补建，再准备默认用户 `zhang` 的 `extended` 样本。完整的首次安装包含 30 张应用表，需要建表权限、向量类型和 BM25 支持。不会创建数据库、账号或两张 Spark 业务来源表。旧版库请先按安装指南升级。补建表结构不能恢复丢失的历史数据。
+在项目根目录运行。执行 `bash example/run_demo.sh 01 --debug` 时，程序先检查目标库当前模式下的应用表，缺表时按项目 DDL 补建，再检查 Mem0 API 的 `/health` 和 `/ready`，就绪后才准备默认用户 `zhang` 的 `extended` 样本。完整的首次安装包含 30 张应用表，需要建表权限和向量类型，GaussDB 的 floatvector 路径使用应用端 BM25。不会创建数据库、账号或两张 Spark 业务来源表。旧版库请先按安装指南升级。补建表结构不能恢复丢失的历史数据。
+
+服务已就绪时，命令会提示复用。若本机回环地址的配置端口拒绝连接，程序会使用当前 Python 环境在后台启动 `python -m example.api`，显示 PID 和日志路径。默认等待最多 300 秒，可用 `MEM0_START_TIMEOUT` 调整。启动失败时查看 `tail -n 60 .runtime/mem0.log`。远程地址或其他服务占用的端口不会触发自动启动。状态提示写入标准错误，不影响 `--json`。
+
+自动启动的 API 在 Demo 结束后继续运行。需要停止本项目管理的本地服务（包括 Worker、Dashboard 和 API）时，在项目根目录运行 `bash scripts/dev/stop_stack.sh`。
 
 也可以先单独准备数据。以下命令不调用模型或 HTTP 服务，使用与场景相同的数据库配置。
 

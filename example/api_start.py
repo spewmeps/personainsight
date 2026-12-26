@@ -1,0 +1,149 @@
+"""Check the demo API before seeding, sharing lifecycle files with run_stack.sh."""
+
+import errno
+import fcntl
+import os
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+from personainsight.core.config import ROOT, number
+from personainsight.core.credentials import RUNTIME
+from personainsight.core.resources import API_HOST, API_PORT, SERVER_URL
+
+
+def _probe(client):
+    for path, expected in (("/health", "ok"), ("/ready", "ready")):
+        try:
+            response = client.get(path)
+        except httpx.ConnectError as exc:
+            cause = exc
+            while cause:
+                if isinstance(cause, OSError) and cause.errno == errno.ECONNREFUSED:
+                    return "未监听"
+                cause = cause.__cause__ or cause.__context__
+            raise RuntimeError(
+                f"无法连接 {SERVER_URL}{path}，请检查服务地址和网络"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise RuntimeError(
+                f"请求 {SERVER_URL}{path} 失败，请检查端口和服务状态"
+            ) from exc
+        if path == "/ready" and response.status_code == 503:
+            return "等待就绪"
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        if (
+            response.status_code != 200
+            or not isinstance(data, dict)
+            or data.get("status") != expected
+        ):
+            raise RuntimeError(
+                f"{SERVER_URL}{path} 返回异常（HTTP {response.status_code}），请核对端口和服务类型"
+            )
+    return "就绪"
+
+
+@contextmanager
+def _startup_lock(deadline):
+    RUNTIME.mkdir(mode=0o711, exist_ok=True)
+    with (RUNTIME / "start.lock").open("a") as lock:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("等待本地 API 启动锁超时") from None
+                time.sleep(0.25)
+        yield
+
+
+def _start():
+    pid_file = RUNTIME / "mem0.pid"
+    if pid_file.exists():
+        pid = pid_file.read_text().strip()
+        if pid.isdecimal() and (Path("/proc") / pid / "cmdline").is_file():
+            args = (Path("/proc") / pid / "cmdline").read_bytes().split(b"\0")
+            if b"example.api" in args:
+                raise RuntimeError(
+                    f"本地 API 进程 PID={pid} 仍在运行，请核对端口和 .runtime/mem0.log"
+                )
+    log = RUNTIME / "mem0.log"
+    with open(
+        log, "ab", opener=lambda path, flags: os.open(path, flags, 0o600)
+    ) as stream:
+        child = subprocess.Popen(
+            [sys.executable, "-m", "example.api"],
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    pid_file.write_text(f"{child.pid}\n")
+    return child
+
+
+def ensure_api(progress):
+    url = urlsplit(SERVER_URL)
+    local = (
+        url.scheme == "http"
+        and url.hostname in ("localhost", "127.0.0.1")
+        and (url.port or 80) == API_PORT
+        and API_HOST == "127.0.0.1"
+    )
+    deadline = time.monotonic() + number("MEM0_START_TIMEOUT", 300)
+    progress(f"检查 Mem0 API {SERVER_URL} 的 /health 和 /ready")
+    with httpx.Client(base_url=SERVER_URL, timeout=3, trust_env=False) as client:
+        state = _probe(client)
+        if state == "就绪":
+            progress("Mem0 API 已启动并就绪，复用现有服务")
+            return
+        if not local:
+            raise RuntimeError(
+                f"Mem0 API {SERVER_URL} {state}，请检查配置的后端服务，仅自动启动本机 Demo API"
+            )
+        with _startup_lock(deadline):
+            state = _probe(client)
+            child = None
+            if state == "未监听":
+                progress("本地 Mem0 API 未启动，正在后台启动，日志见 .runtime/mem0.log")
+                child = _start()
+            elif state == "等待就绪":
+                progress("Mem0 API 已启动，等待 /ready 就绪")
+            try:
+                while state != "就绪":
+                    if child is not None and child.poll() is not None:
+                        raise RuntimeError(
+                            f"Mem0 API 启动失败，退出码 {child.returncode}，请检查 .runtime/mem0.log"
+                        )
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(
+                            f"Mem0 API 就绪超时（{state}），请检查 {SERVER_URL}/ready 和 .runtime/mem0.log"
+                        )
+                    time.sleep(0.5)
+                    state = _probe(client)
+            except (Exception, KeyboardInterrupt):
+                if child is not None:
+                    if child.poll() is None:
+                        child.terminate()
+                        try:
+                            child.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            child.kill()
+                            child.wait()
+                    (RUNTIME / "mem0.pid").unlink(missing_ok=True)
+                raise
+            if child is None:
+                progress("Mem0 API 已启动并就绪，复用现有服务")
+            else:
+                progress(
+                    f"本地 Mem0 API 已自动启动并就绪，PID={child.pid}，日志见 .runtime/mem0.log"
+                )
