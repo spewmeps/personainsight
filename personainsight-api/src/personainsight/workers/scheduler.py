@@ -15,6 +15,7 @@ from personainsight.repositories.database import connect, owner_id, transaction
 from personainsight.services.site import Site
 from personainsight.workers import spark
 from personainsight.workers.backlog import enqueue_due
+from personainsight.workers.diagnostics import Issues, diagnostic
 from personainsight.workers.pools import Resources
 from personainsight.workers.runner import Task, run
 
@@ -67,10 +68,20 @@ class SyncQueue:
             return sorted(tasks, key=lambda row: row[1])
 
     def execute(self, task):
+        issues = Issues()
+        try:
+            result = self._sync(task, issues)
+        except Exception as exc:  # noqa: BLE001 - isolate users during one-shot scans
+            result = {"state": "error", "error": diagnostic(exc)}
+        return issues.result(result)
+
+    def _sync(self, task, issues):
         user, dataset = self.registry[task.key]
         pulled = False
         if isinstance(task.stamp, tuple) and task.stamp[0] == "spark":
-            pulled = spark.stage(self.tenant, task.key.split(":")[1])
+            pulled = spark.stage(self.tenant, task.key.split(":")[1], issues=issues)
+            if pulled is False:
+                return {"state": "failed", "error": "没有可发布的有效来源"}
         site = Site(user, dataset)
         with closing(site.db), closing(site.engine):
             try:
@@ -91,7 +102,7 @@ class SyncQueue:
                 job = site.job()
                 if job["state"] not in ("retry_wait", "failed", "superseded"):
                     job["state"] = "error"
-                return {**job, "error": type(exc).__name__}
+                return {**job, "error": diagnostic(exc)}
 
     def describe(self, task, result):
         if not task:
@@ -182,6 +193,6 @@ if __name__ == "__main__":
 
     configure()
     serve(
-        float(os.getenv("MEM0_WORKER_INTERVAL", 3)),
-        float(os.getenv("MEM0_AUDIT_INTERVAL", 3600)),
+        float(os.getenv("MEM0_WORKER_INTERVAL", "3")),
+        float(os.getenv("MEM0_AUDIT_INTERVAL", "3600")),
     )

@@ -56,7 +56,17 @@ class MonitorTests(TestCase):
                     VALUES(%s,%s,'42','extended',2,'local',%s,%s,%s,%s)""",
                     (owner, tenant, t, t, t, t),
                 )
+                c.execute(
+                    "UPDATE spark_persona_core_schedule_execution SET error_message='SQLSTATE=42703 缺少字段' WHERE tenant_id=%s AND state='failed'",
+                    (tenant,),
+                )
                 result = summary(tenant, 7)
+                self.assertEqual(
+                    next(
+                        t["error"] for t in result["timers"] if t["state"] == "failed"
+                    ),
+                    "SQLSTATE=42703 缺少字段",
+                )
                 self.assertEqual(len(result["daily"]), 7)
                 self.assertEqual(sum(d["timer_errors"] for d in result["daily"]), 1)
                 last = result["daily"][-1]
@@ -70,7 +80,8 @@ class MonitorTests(TestCase):
                     (2, 1, 2, 1),
                 )
                 self.assertEqual(
-                    result["deadlines"], [dict(level=2, total=2, timely=1, pending=1)]
+                    result["deadlines"],
+                    [{"level": 2, "total": 2, "timely": 1, "pending": 1}],
                 )
                 self.assertEqual(
                     len(

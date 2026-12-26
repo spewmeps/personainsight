@@ -22,6 +22,7 @@ from personainsight.repositories.spark import (
     context,
     snapshot,
 )
+from personainsight.workers.diagnostics import Issues
 
 INTERVAL = number("MEM0_SOURCE_INTERVAL", 600, 86400 * 365)
 
@@ -39,7 +40,9 @@ def pending(cur):
 
 
 def local_time(raw):
-    dt = datetime.fromisoformat(raw)
+    if not raw:
+        raise ValueError("空的来源时间")
+    dt = raw if isinstance(raw, datetime) else datetime.fromisoformat(raw)
     return (dt if dt.tzinfo else dt.replace(tzinfo=TZ)).astimezone(TZ).isoformat()
 
 
@@ -99,7 +102,9 @@ def feed_row(fid, kind, entity, source, text, extra, updated):
     return category, row
 
 
-def read(site, *, delta=False, feed_keys=None):
+def read(site, *, delta=False, feed_keys=None, issues=None, invalid=None):
+    issues = issues or Issues()
+    invalid = invalid if invalid is not None else set()
     groups = defaultdict(list)
     docs = {}
     marks = {}
@@ -120,19 +125,40 @@ def read(site, *, delta=False, feed_keys=None):
         if not flag:
             marks["profile"] = version
         if not deleted and (not delta or not flag):
-            data = data or {}
-            identity = dict(data.get("identity", {}))
-            identity.pop("name", None)
-            if name:
-                identity["name"] = name
-            if w3id:
-                identity["w3id"] = w3id
-            if login is not None:
-                identity["last_login_time"] = login
-            if isinstance(data.get("所在部门"), str):
-                identity["department"] = data["所在部门"]
-            docs[site.identity_id] = identity or {"uid": site.uid}
-            profile_rows(data, updated, groups)
+            try:
+                if isinstance(data, str):
+                    data = json.loads(data)
+                if data is not None and not isinstance(data, dict):
+                    raise ValueError("portrait_data 必须是 JSON 对象")
+                local_time(updated)
+                data = data or {}
+                identity = dict(data.get("identity", {}))
+                identity.pop("name", None)
+                if name:
+                    identity["name"] = name
+                if w3id:
+                    identity["w3id"] = w3id
+                if login is not None:
+                    identity["last_login_time"] = login
+                if isinstance(data.get("所在部门"), str):
+                    identity["department"] = data["所在部门"]
+                docs[site.identity_id] = identity or {"uid": site.uid}
+                profile_rows(data, updated, groups)
+                for key, item in activity_records(site, groups):
+                    if key in docs:
+                        raise ValueError("重复的来源编号")
+                    docs[key] = item
+            except (
+                ValueError,
+                KeyError,
+                TypeError,
+                AttributeError,
+                OverflowError,
+            ) as exc:
+                docs.clear()
+                marks.pop("profile", None)
+                invalid.add("profile")
+                issues.skip(PROFILE, uid, "portrait_data/update_time", exc)
     # Real deployments need only the columns in the business DDL.
     columns = {
         d.name for d in site.execute(f"SELECT * FROM {FEED} LIMIT 0", ()).description
@@ -159,20 +185,36 @@ def read(site, *, delta=False, feed_keys=None):
         if not flag:
             marks[str(fid)] = version
         if not removed and not deleted:
-            category, row = feed_row(fid, kind, entity, source, text, extra, updated)
-            groups[category].append(row)
-            if feed_keys is not None:
-                key = ("event:" if category in ACTIONS else "activity:") + row[
-                    "record_id"
-                ]
-                feed_keys[str(fid)] = [
-                    key,
-                    row.get("article_id") if category in ACTIONS else None,
-                ]
-    for key, item in activity_records(site, groups):
-        if key in docs:
-            raise ValueError("重复的来源编号")
-        docs[key] = item
+            try:
+                if kind not in KINDS:
+                    raise ValueError("无法识别的 feed.type")
+                category, row = feed_row(
+                    fid, kind, entity, source, text, extra, updated
+                )
+                if (
+                    not isinstance(row.get("record_id"), str)
+                    or not row["record_id"].strip()
+                ):
+                    raise ValueError("缺少来源记录 ID")
+                key, item = next(activity_records(site, {category: [row]}))
+                if key in docs:
+                    raise ValueError("重复的来源编号")
+                docs[key] = item
+                if feed_keys is not None:
+                    feed_keys[str(fid)] = [
+                        key,
+                        row.get("article_id") if category in ACTIONS else None,
+                    ]
+            except (
+                ValueError,
+                KeyError,
+                TypeError,
+                AttributeError,
+                OverflowError,
+            ) as exc:
+                marks.pop(str(fid), None)
+                invalid.add(str(fid))
+                issues.skip(FEED, uid, f"id={fid} type={kind}", exc)
     return docs, marks, deleted
 
 
@@ -196,7 +238,7 @@ def catalog(docs, uid):
     return articles
 
 
-def stage(tenant, uid, *, initial=False):
+def stage(tenant, uid, *, initial=False, issues=None):
     if not enabled(tenant) or not uid.isdecimal():
         raise ValueError("无效的同步用户或租户")
     site = LocalStore(
@@ -210,9 +252,13 @@ def stage(tenant, uid, *, initial=False):
             prior is not None and not initial and not site.get("spark_deleted", False)
         )
         fresh = {}
-        docs, marks, deleted = read(site, delta=delta, feed_keys=fresh)
+        invalid = set()
+        docs, marks, deleted = read(
+            site, delta=delta, feed_keys=fresh, issues=issues, invalid=invalid
+        )
         if not marks and not (initial and docs and not site.get("instance")):
-            return
+            # False denotes an entirely invalid batch. None means no fresh rows.
+            return False if invalid else None
         if not site.get("instance"):
             site.set("instance", "spark_" + uuid4().hex)
         managed = set(site.get("spark_keys", []))
@@ -238,6 +284,16 @@ def stage(tenant, uid, *, initial=False):
                 (site.owner,),
             )
         old = {k: json.loads(v) for k, v in rows}
+        # Invalid input is not a deletion. Keep the previous published source
+        # and article mapping during full scans, too.
+        if invalid and not delta and not deleted:
+            previous = prior or {}
+            keep = {v[0] for k, v in previous.items() if k in invalid}
+            if "profile" in invalid:
+                keep.update(managed - {v[0] for v in previous.values()})
+            fresh.update({k: v for k, v in previous.items() if k in invalid})
+            for key in keep & old.keys():
+                docs.setdefault(key, old[key])
         withdrawn = set(site.get("withdrawn", []))
         removed = set(site.get("spark_removed", []))
         # Respect explicit local withdrawals. Only a source tombstone may be undone.

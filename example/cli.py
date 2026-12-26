@@ -194,6 +194,7 @@ def main(debug):
             "preview",
             "check-db",
             "start-api",
+            "spark-sync",
             "seed-demo",
             "delete-demo",
             "ui",
@@ -321,6 +322,23 @@ def main(debug):
             debug.log(message)
         else:
             print(message, file=sys.stderr, flush=True)
+
+    if a.command == "spark-sync":
+        from personainsight.cli.spark_sync import run as sync_spark
+        from personainsight.workers.diagnostics import diagnostic
+
+        if "--user" in sys.argv or any(v.startswith("--user=") for v in sys.argv):
+            p.error("spark-sync 请使用位置参数指定数字 UID")
+        configure()
+        ensure_demo_tables(progress)
+        try:
+            raise SystemExit(sync_spark(a.value, a.force, progress, debug.enabled))
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(
+                diagnostic(exc, "扫描 Spark 来源", debug.enabled)
+            ) from exc
 
     if a.command in ("seed-demo", "delete-demo"):
         dataset = a.dataset or "extended"

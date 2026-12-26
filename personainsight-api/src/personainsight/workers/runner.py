@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from time import monotonic, time
 
+from personainsight.workers.diagnostics import diagnostic
+
 
 @dataclass(frozen=True)
 class Task:
@@ -31,7 +33,7 @@ def run(discover, execute, report, stop, *, wake, workers, interval, audit_inter
                 try:
                     result = future.result()
                 except Exception as exc:  # noqa: BLE001 - isolate job and database failures
-                    result = {"state": "error", "error": type(exc).__name__}
+                    result = {"state": "error", "error": diagnostic(exc)}
                 state = result["state"]
                 if state == "succeeded":
                     if task.audit:
@@ -50,7 +52,7 @@ def run(discover, execute, report, stop, *, wake, workers, interval, audit_inter
                 try:
                     tasks = discover()
                 except Exception as exc:  # noqa: BLE001 - isolate job and database failures
-                    report(None, {"state": "error", "error": type(exc).__name__})
+                    report(None, {"state": "error", "error": diagnostic(exc)})
                 else:
                     for key, priority, stamp in tasks:
                         if key in active:

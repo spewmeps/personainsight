@@ -1,0 +1,125 @@
+"""Exercise real Spark reads and version acknowledgements in an isolated schema."""
+
+import os
+from contextlib import closing
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
+from uuid import uuid4
+
+from personainsight.cli import spark_sync
+from personainsight.repositories import database, local
+from personainsight.services.site import Site
+from personainsight.workers import backlog, spark
+from personainsight.workers.diagnostics import Issues
+from sqlalchemy.pool import QueuePool
+
+
+@skipUnless(os.getenv("TEST_PROFILE_DB") == "1", "requires openGauss")
+class SparkErrors(TestCase):
+    def setUp(self):
+        schema = "sp_test_" + uuid4().hex
+        admin = self.enterContext(closing(database.connect()))
+        admin.autocommit = True
+        cur = self.enterContext(admin.cursor())
+        cur.execute(f"CREATE SCHEMA {schema}")
+        self.addCleanup(cur.execute, f"DROP SCHEMA {schema} CASCADE")
+
+        def connect():
+            db = database.connect()
+            with db.cursor() as c:
+                c.execute(f"SET search_path TO {schema}")
+            db.commit()
+            return db
+
+        pool = QueuePool(connect)
+        self.addCleanup(pool.dispose)
+        self.enterContext(patch.object(database, "pool", return_value=pool))
+        self.enterContext(patch.object(local, "connect", connect))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                MEM0_TENANT=schema,
+                MEM0_SOURCE_TENANT=schema,
+                EMBEDDING_MODEL="test",
+                MEM0_SERVER_URL="",
+            )
+        )
+        self.enterContext(patch.multiple(spark, PROFILE="portrait", FEED="feed"))
+        self.tenant = schema
+        database.initialize()
+        with database.transaction() as c:
+            c.execute(
+                """CREATE TABLE portrait(uid bigint primary key,w3id text,name text,portrait_data jsonb,last_login_time bigint,update_time text,del_flag int default 0,is_flash int default 0)"""
+            )
+            c.execute(
+                """CREATE TABLE feed(id bigint primary key,uid bigint,type int,uni_entity_id text,entity_context text,update_time text,del_flag int default 0,is_flash int default 0)"""
+            )
+            c.execute(
+                """INSERT INTO portrait(uid,portrait_data,update_time) VALUES (41,'[]','2025-01-01')"""
+            )
+            c.execute("""INSERT INTO feed(id,uid,type,entity_context,update_time) VALUES
+                (1,41,5,'ok','2025-01-01'),(2,41,5,'','2025-01-02'),
+                (3,41,5,'private body','invalid'),(4,41,5,'ok','2025-01-04')""")
+
+    def test_mixed_and_repair(self):
+        issues = Issues()
+        self.assertTrue(spark.stage(self.tenant, "41", issues=issues))
+        self.assertEqual(issues.count, 3)
+        self.assertNotIn("private body", str(issues.samples))
+        site = Site("41", "extended")
+        with closing(site.db), closing(site.engine), site.write():
+            self.assertEqual(set(site.get("spark_ack")), {"1", "4"})
+            spark.acknowledge(site)
+        with database.transaction() as c:
+            c.execute("SELECT id FROM feed WHERE is_flash=1 ORDER BY id")
+            self.assertEqual([r[0] for r in c], [1, 4])
+            c.execute("UPDATE feed SET entity_context='',is_flash=0 WHERE id=1")
+            c.execute("UPDATE feed SET entity_context='fixed' WHERE id=2")
+        self.assertTrue(spark.stage(self.tenant, "41", initial=True, issues=Issues()))
+        site = Site("41", "extended")
+        with closing(site.db), closing(site.engine):
+            self.assertEqual(set(site.get("spark_feed_keys")), {"1", "2", "4"})
+            self.assertEqual(set(site.get("spark_ack")), {"2"})
+
+    def test_bad_time_does_not_abort_scan(self):
+        with database.transaction() as c:
+            rows = backlog.source_query(
+                c, "SELECT id,update_time::timestamptz FROM feed ORDER BY id", ()
+            )
+            self.assertEqual(len(rows), 4)
+            c.execute("SELECT 1")
+
+    def test_partial_and_all_invalid(self):
+        with patch.object(Site, "sync", return_value={"state": "succeeded"}) as sync:
+            self.assertEqual(spark_sync.run("41", False, lambda _: None, True), 1)
+            row = backlog.history(self.tenant)["items"][0]
+            self.assertEqual(row["state"], "partial")
+            self.assertTrue(
+                any(
+                    "id=2" in x and "entity_context" in x
+                    for x in row["details"]["issues"]
+                )
+            )
+            with database.transaction() as cur:
+                cur.execute("UPDATE feed SET entity_context=''")
+            self.assertEqual(spark_sync.run("41", False, lambda _: None, False), 1)
+            self.assertEqual(sync.call_count, 1)
+            self.assertEqual(
+                backlog.history(self.tenant)["items"][0]["state"], "failed"
+            )
+
+    def test_manual_continues_and_records(self):
+        with database.transaction() as c:
+            c.execute(
+                "INSERT INTO feed(id,uid,type,entity_context,update_time) VALUES (5,42,5,'ok','2025-01-01')"
+            )
+        messages = []
+        with patch.object(
+            Site, "sync", side_effect=[RuntimeError("secret"), {"state": "succeeded"}]
+        ) as sync:
+            self.assertEqual(spark_sync.run("", False, messages.append, True), 1)
+            self.assertEqual(sync.call_count, 2)
+        self.assertNotIn("secret", str(messages))
+        rows = backlog.history(self.tenant)["items"]
+        self.assertEqual([r["state"] for r in rows], ["succeeded", "failed"])
+        self.assertEqual(rows[1]["details"]["skipped"], 3)

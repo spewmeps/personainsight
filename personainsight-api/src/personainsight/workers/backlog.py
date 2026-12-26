@@ -9,7 +9,7 @@ from personainsight.core.config import TZ, digest
 from personainsight.migrations import ddl
 from personainsight.models.registry import CONFIG_VERSION
 from personainsight.repositories.database import transaction
-from personainsight.repositories.db_driver import execute_values
+from personainsight.repositories.db_driver import execute_values, sqlstate
 from personainsight.repositories.spark import FEED, PROFILE
 from personainsight.workers import spark
 
@@ -32,6 +32,36 @@ def prefix(tenant, data):
     return digest([tenant, data, None]) + ":"
 
 
+def source_query(cur, sql, params):
+    # Preserve the fast native cast for clean sources. A malformed varchar
+    # must not abort the entire timer transaction before per-row validation.
+    cur.execute("SAVEPOINT spark_dates")
+    try:
+        cur.execute(sql, params)
+        rows = cur.fetchall() if cur.description else None
+    except Exception as exc:
+        if sqlstate(exc) not in ("22007", "22008", "22009", "0A000"):
+            raise
+        cur.execute("ROLLBACK TO SAVEPOINT spark_dates")
+        cur.execute("""CREATE OR REPLACE FUNCTION pg_temp.persona_source_time(raw_value text)
+        RETURNS timestamptz LANGUAGE plpgsql AS $$
+        BEGIN
+            RETURN raw_value::timestamptz;
+        EXCEPTION WHEN data_exception OR feature_not_supported THEN
+            RETURN current_timestamp;
+        END; $$""")
+        cur.execute(
+            sql.replace(
+                "update_time::timestamptz",
+                "pg_temp.persona_source_time(update_time::text)",
+            ),
+            params,
+        )
+        rows = cur.fetchall() if cur.description else None
+    cur.execute("RELEASE SAVEPOINT spark_dates")
+    return rows
+
+
 def seed(cur, tenant, p, now):
     cfg = p.initialization
     if not cfg.enabled or not spark.enabled(tenant):
@@ -44,7 +74,8 @@ def seed(cur, tenant, p, now):
         return
     cutoff = now - cfg.lookback_days * 86400
     # A single snapshot fixes membership. Login timestamps may be seconds or milliseconds.
-    cur.execute(
+    source_query(
+        cur,
         f"""INSERT INTO spark_persona_core_schedule_queue(owner_id,tenant_id,user_id,dataset,priority_level,source_kind,batch_id,
           group_no,first_seen_at,last_seen_at,due_at,ready_at,activity)
         SELECT x.owner_id,%s,x.uid::text,'extended',CASE WHEN x.recent>=%s THEN 5 ELSE 6 END,'bootstrap',%s,
@@ -54,7 +85,7 @@ def seed(cur, tenant, p, now):
           greatest(coalesce(a.accessed_at,0),coalesce(f.viewed,0),
            CASE WHEN p.last_login_time>100000000000 THEN p.last_login_time/1000 ELSE coalesce(p.last_login_time,0) END) recent
           FROM {PROFILE} p LEFT JOIN (
-            SELECT uid,max(extract(epoch from update_time::timestamptz)) viewed FROM {FEED}
+            SELECT uid,max(extract(epoch from coalesce(update_time::timestamptz,current_timestamp))) viewed FROM {FEED}
             WHERE type=1 AND coalesce(del_flag,0)=0 GROUP BY uid
           ) f ON f.uid=p.uid LEFT JOIN spark_persona_core_profile_user_activity a ON a.owner_id=%s||p.uid::text
           WHERE coalesce(p.del_flag,0)=0) x
@@ -281,13 +312,14 @@ def scan(cur, tenant, p, now):
         (tenant,),
     )
     launched = cur.fetchone()[0] or 0
-    cur.execute(
+    sources = source_query(
+        cur,
         f"""SELECT f.uid,min(f.rank_no),min(f.stamp),max(f.stamp),max(a.accessed_at)
         FROM (
-          SELECT uid,CASE WHEN del_flag=1 THEN -1 ELSE 4 END rank_no,extract(epoch from update_time::timestamptz) stamp
+          SELECT uid,CASE WHEN del_flag=1 THEN -1 ELSE 4 END rank_no,extract(epoch from coalesce(update_time::timestamptz,current_timestamp)) stamp
           FROM {PROFILE} WHERE is_flash=0 OR is_flash IS NULL
           UNION ALL SELECT uid,CASE WHEN del_flag=1 THEN -1 WHEN type=1 THEN 4 ELSE 3 END,
-          extract(epoch from update_time::timestamptz) FROM {FEED} WHERE is_flash=0 OR is_flash IS NULL
+          extract(epoch from coalesce(update_time::timestamptz,current_timestamp)) FROM {FEED} WHERE is_flash=0 OR is_flash IS NULL
         ) f LEFT JOIN spark_persona_core_profile_user_activity a ON a.owner_id=%s||f.uid::text
         LEFT JOIN spark_persona_core_sync_user_state s ON s.owner_id=%s||f.uid::text AND s.key='instance'
         LEFT JOIN spark_persona_core_schedule_queue q ON q.owner_id=s.owner_id
@@ -309,7 +341,7 @@ def scan(cur, tenant, p, now):
                 last,
                 str(last),
             )
-            for uid, rank, first, last, a in cur
+            for uid, rank, first, last, a in sources
         ],
         now,
     )

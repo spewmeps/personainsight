@@ -161,3 +161,27 @@ curl -N http://127.0.0.1:28888/v1/ask \
 ```
 
 本地调试服务启动后可运行 `./scripts/dev/run_tests.sh` 做真实模型联调，或执行 `.venv/bin/python -m tests.evaluation.test_retrieval` 评估检索。生产镜像中没有 Agent 和示例数据。
+
+## 手动同步 Spark 画像与行为
+
+从项目根目录运行，使用根目录 `.env` 的数据库、模型和租户配置。确认 `MEM0_TENANT` 与 `MEM0_SOURCE_TENANT` 一致。来源为 `spark2012.spark_ai_assistant_user_portrait` 和 `spark2012.spark_ai_assistant_user_portrait_feed`。命令会实际写入、调用模型并在发布成功后回写 `is_flash`，不会注入示例数据。建议先验证单个业务 UID。
+
+```bash
+# 只同步指定用户，首次读取快照，后续处理增量
+bash example/run_demo.sh spark-sync 100001 --debug
+
+# 重新读取该用户的完整快照，包括已同步数据
+bash example/run_demo.sh spark-sync 100001 --force --debug
+
+# 扫描一次全部待同步用户，保留终端输出和真实退出码
+mkdir -p .runtime
+set -o pipefail
+bash example/run_demo.sh spark-sync --debug 2>&1 | tee .runtime/spark-sync.log
+```
+
+包含此功能的新版后端容器可执行 `bash compose.sh exec -T backend python -m personainsight.cli.spark_sync 100001 --debug`。手动执行无需启动控制台。不要同时对同一用户重复执行。
+
+- 终端显示用户进度、阶段、表、UID、异常行为 ID、错误原因和代码位置。异常明细不输出原始 SQL、凭据或正文。日志含业务标识，请限制访问。
+- 一行画像或行为解析失败时保留旧版本，不确认坏行，继续处理其他有效行。画像 JSON 按一行处理。发布或数据库事务失败时保留待处理状态，继续下一个用户。修正数据后确保源行 `is_flash=0`，再按 UID 重跑。
+- 退出码 0 表示本轮正常结束（包括无待处理用户）。部分成功、失败或未完成返回非零。数据库无法连接或整个来源表不可读时先排查连接、schema 和权限。
+- 登录控制台，打开「同步任务 → 执行记录」，按 UID、部分成功或失败筛选，展开「查看原因」。每次最多展示前 10 条异常来源，完整逐条信息见手动执行输出。「定时任务执行」可展开最近一次定时任务错误。旧记录无法补回当时未保存的错误内容。

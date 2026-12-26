@@ -28,7 +28,13 @@ type Day = {
 type Summary = {
   as_of: number;
   daily: Day[];
-  timers: { kind: string; state: string; count: number; last: number }[];
+  timers: {
+    kind: string;
+    state: string;
+    count: number;
+    last: number;
+    error?: string | null;
+  }[];
   deadlines: {
     level: number;
     total: number;
@@ -516,6 +522,15 @@ function Monitor() {
                     {t.count} 次
                   </b>
                   <small>最近 {stamp(t.last)}</small>
+                  {t.error && (
+                    <details
+                      className={s.warn}
+                      style={{ overflowWrap: "anywhere" }}
+                    >
+                      <summary>最近一次错误详情</summary>
+                      <p>{t.error}</p>
+                    </details>
+                  )}
                 </div>
               ))}
             </section>

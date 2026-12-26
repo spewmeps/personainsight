@@ -13,16 +13,16 @@ def summary(tenant, days):
         days=days - 1
     )
     series = {
-        (start + timedelta(days=i)).date().isoformat(): dict(
-            day=(start + timedelta(days=i)).date().isoformat(),
-            timer_ok=0,
-            timer_errors=0,
-            changes=0,
-            confirmed=0,
-            published=0,
-            users=0,
-            failures=0,
-        )
+        (start + timedelta(days=i)).date().isoformat(): {
+            "day": (start + timedelta(days=i)).date().isoformat(),
+            "timer_ok": 0,
+            "timer_errors": 0,
+            "changes": 0,
+            "confirmed": 0,
+            "published": 0,
+            "users": 0,
+            "failures": 0,
+        }
         for i in range(days)
     }
     owners = tuple(prefix(tenant, d) + "%" for d in ("baseline", "extended"))
@@ -49,12 +49,17 @@ def summary(tenant, days):
             series[key].update(published=published, users=users, failures=failures)
         window = (tenant, start.timestamp(), now.timestamp())
         c.execute(
-            """SELECT source_kind,state,count(*),max(started_at)
-            FROM spark_persona_core_schedule_execution WHERE tenant_id=%s AND started_at BETWEEN %s AND %s
-            AND user_id IS NULL GROUP BY source_kind,state ORDER BY 4 DESC""",
+            """SELECT source_kind,state,count(*),max(started_at),max(CASE WHEN seq=1 THEN error_message END)
+            FROM (SELECT source_kind,state,started_at,error_message,
+                row_number() OVER(PARTITION BY source_kind,state ORDER BY started_at DESC,id DESC) seq
+                FROM spark_persona_core_schedule_execution WHERE tenant_id=%s AND started_at BETWEEN %s AND %s
+                AND user_id IS NULL) recent GROUP BY source_kind,state ORDER BY 4 DESC""",
             window,
         )
-        timers = [dict(kind=k, state=s, count=n, last=t) for k, s, n, t in c]
+        timers = [
+            {"kind": k, "state": s, "count": n, "last": t, "error": e}
+            for k, s, n, t, e in c
+        ]
         c.execute(
             """SELECT to_char(to_timestamp(started_at) AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'),
             count(CASE WHEN state='succeeded' THEN 1 END),
@@ -76,10 +81,12 @@ def summary(tenant, days):
             ) AS events GROUP BY priority_level ORDER BY priority_level""",
             window * 2,
         )
-        deadlines = [dict(level=k, total=n, timely=t, pending=p) for k, n, t, p in c]
-    return dict(
-        as_of=now.timestamp(),
-        daily=list(series.values()),
-        timers=timers,
-        deadlines=deadlines,
-    )
+        deadlines = [
+            {"level": k, "total": n, "timely": t, "pending": p} for k, n, t, p in c
+        ]
+    return {
+        "as_of": now.timestamp(),
+        "daily": list(series.values()),
+        "timers": timers,
+        "deadlines": deadlines,
+    }

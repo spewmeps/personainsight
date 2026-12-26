@@ -7,6 +7,7 @@ export const states: Record<string, string> = {
   queued: "等待中",
   running: "执行中",
   succeeded: "成功",
+  partial: "部分成功",
   retry_wait: "待重试",
   failed: "失败",
   deferred: "延期",
@@ -18,6 +19,7 @@ export const states: Record<string, string> = {
 export const kinds: Record<string, string> = {
   bootstrap: "首次初始化",
   spark: "来源增量",
+  manual_spark: "手动同步",
   local: "本地变更",
   agent: "Agent 检索",
   safety: "权限与撤回",
@@ -236,6 +238,7 @@ export function History({
               </b>
               <span className={run.overdue || run.error ? s.warn : ""}>
                 {states[run.state] || run.state}
+                {run.error && " · 查看原因"}
                 {run.overdue ? " · 逾期" : ""}
               </span>
               <small>
@@ -254,7 +257,28 @@ export function History({
                 {run.attempt !== null && " · 第 " + run.attempt + " 次尝试"}
               </p>
               <p>{describe(run.details || {}) || "本次未记录变更明细"}</p>
-              {run.error && <p className={s.warn}>错误类型 {run.error}</p>}
+              {run.error && (
+                <section
+                  className={s.warn}
+                  style={{ overflowWrap: "anywhere" }}
+                >
+                  <strong>错误详情</strong>
+                  <p>{run.error}</p>
+                  {Array.isArray(run.details?.issues) && (
+                    <>
+                      <p>
+                        跳过 {String(run.details.skipped)} 条，最多展示 10
+                        条。请修复来源后重新同步。
+                      </p>
+                      <ol>
+                        {run.details.issues.map((issue, index) => (
+                          <li key={index}>{String(issue)}</li>
+                        ))}
+                      </ol>
+                    </>
+                  )}
+                </section>
+              )}
               {run.version && <small>版本 {run.version}</small>}
               {run.uid && (
                 <p>

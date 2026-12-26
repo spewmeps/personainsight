@@ -20,6 +20,7 @@ from personainsight.providers.llm import generate
 from personainsight.providers.memory.mem0.client import Engine
 from personainsight.repositories.journal import Journal, exclusive
 from personainsight.repositories.local import LocalStore
+from personainsight.workers.diagnostics import diagnostic
 from personainsight.workers.pools import Resources
 from personainsight.workers.spark import acknowledge
 
@@ -346,14 +347,14 @@ class Site(LocalStore):
                     )
                     if self.version() != v or journal.watermark() != journal.mark:
                         update("superseded")
-                        journal.audit("superseded", type(exc).__name__)
+                        journal.audit("superseded", diagnostic(exc))
                     else:
                         journal.audit(
-                            "retry_wait" if n < 3 else "failed", type(exc).__name__
+                            "retry_wait" if n < 3 else "failed", diagnostic(exc)
                         )
                         update(
                             "retry_wait" if n < 3 else "failed",
                             time.time() + [5, 30, 120, 0][min(n, 3)],
-                            type(exc).__name__,
+                            diagnostic(exc),
                         )
                 raise

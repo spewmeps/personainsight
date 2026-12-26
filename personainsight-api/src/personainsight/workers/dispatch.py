@@ -20,6 +20,7 @@ from personainsight.observability.telemetry import tracer
 from personainsight.repositories.database import connect, transaction
 from personainsight.services.site import DeferredCall, Site
 from personainsight.workers import backlog, policy, policy_store, spark
+from personainsight.workers.diagnostics import Issues, diagnostic
 from personainsight.workers.pools import Resources
 
 log = logging.getLogger(__name__)
@@ -158,12 +159,26 @@ class Dispatcher:
             "profile.execute", record_exception=False, set_status_on_exception=False
         ) as span:
             span.set_attribute("persona.execution_id", w.run)
-            return self._execute(w)
+            issues = Issues()
+            try:
+                result = self._execute(w, issues)
+            except DeferredCall:
+                raise
+            except Exception as exc:  # noqa: BLE001 - retain row failures alongside publication failure
+                result = {"state": "error", "error": diagnostic(exc, "来源读取或发布")}
+            return issues.result(result)
 
-    def _execute(self, w):
+    def _execute(self, w, issues):
         user = next((k for k, v in ACCOUNTS.items() if v == w.uid), w.uid)
         if w.data == "extended" and spark.enabled(self.tenant):
-            spark.stage(self.tenant, w.uid, initial=w.batch is not None or w.rank == 0)
+            staged = spark.stage(
+                self.tenant,
+                w.uid,
+                initial=w.batch is not None or w.rank == 0,
+                issues=issues,
+            )
+            if staged is False:
+                return {"state": "failed", "error": "没有可发布的有效来源"}
         site = Site(user, w.data)
         with closing(site.db), closing(site.engine):
             resources = SimpleNamespace(
@@ -210,14 +225,20 @@ class Dispatcher:
                     encode(
                         {
                             k: result[k]
-                            for k in ("changes", "memories", "fields")
+                            for k in (
+                                "changes",
+                                "memories",
+                                "fields",
+                                "skipped",
+                                "issues",
+                            )
                             if k in result
                         }
                     ),
                     w.run,
                 ),
             )
-            if state == "succeeded":
+            if state in ("succeeded", "partial"):
                 c.execute(
                     "DELETE FROM spark_persona_core_schedule_queue WHERE owner_id=%s AND state='running'",
                     (w.owner,),
@@ -242,7 +263,7 @@ class Dispatcher:
             except DeferredCall:
                 result = {"state": "deferred"}
             except Exception as exc:  # noqa: BLE001 - persist an isolated job failure
-                result = {"state": "error", "error": type(exc).__name__}
+                result = {"state": "error", "error": diagnostic(exc)}
             self.finish(w, result, time())
             # Admission charges one unit, settle extra calls on completion.
             if w.lane in policy.LANES and w.calls > 1:
@@ -546,7 +567,7 @@ def serve(role="all"):
                         event.job_id,
                         event.scheduled_run_time.timestamp(),
                         time(),
-                        type(event.exception).__name__,
+                        diagnostic(event.exception, event.job_id),
                     ),
                 )
 
