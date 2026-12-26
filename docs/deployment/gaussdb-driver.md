@@ -103,15 +103,15 @@ bash "$D/check.sh" "$mode"
 
 ```dotenv
 # MEM0_DB_DRIVER=gaussdb
-# MEM0_GAUSSDB_MODE=Distributed
+# MEM0_GAUSSDB_MODE=Centralized
 # MEM0_GAUSSDB_DRIVER_DIR=.runtime/gaussdb-check
 ```
 
-程序读取进程环境变量和本地 `.env`，不会自动读取模板。已有环境请保留验证成功的 `MEM0_DB_DSN`，无需覆盖本地文件或重新下载驱动。若只想在当前终端启用华为驱动，可执行以下命令。
+程序读取进程环境变量和本地 `.env`，不会自动读取模板。集中式 8.218.0 使用下方示例。先核对 `check-db --debug` 中的主机、端口、数据库和目标实例。地址不同时先确认代理或映射关系，再运行会写入数据的命令。若只想在当前终端启用华为驱动，可执行以下命令。
 
 ```bash
 export MEM0_DB_DRIVER=gaussdb
-export MEM0_GAUSSDB_MODE=Distributed
+export MEM0_GAUSSDB_MODE=Centralized
 export MEM0_GAUSSDB_DRIVER_DIR=.runtime/gaussdb-check
 ```
 
@@ -126,6 +126,14 @@ bash example/run_demo.sh check-db --debug
 驱动目录可以使用绝对路径或相对项目根目录的路径。应用只需要所选模式的 tar.gz 以及 gaussdb 1.0.4 wheel。首次加载时校验固定哈希，在进程私有临时目录解包，将适配器临时副本中的 libpq 查找路径指向华为库，并检查实际加载的库。原始 wheel、系统库和 Conda 安装均保持原样。文件缺失或校验失败会停止连接。宿主机需提供 libkeyutils.so.1 和 libstdc++.so.6。若临时目录禁止加载动态库，可将 `PERSONA_GAUSSDB_TMPDIR` 指向当前用户有权限使用且允许加载动态库的专用目录。
 
 参考[华为 GaussDB 8.x 集中式 Psycopg 包指南](https://support.huaweicloud.com/centralized-devg-v8-gaussdb/gaussdb-42-0176.html)。该指南介绍厂商随包提供的 psycopg2 和动态库。本项目在 Python 3.12/3.13 下使用前述 gaussdb 适配器，不需要复制 psycopg2 到 site-packages 或全局设置 LD_LIBRARY_PATH。
+
+### 向量表与关键词检索
+
+如果 `check-db` 成功但创建向量表时报 `42704`，可执行 [8.218 能力检查](../../db/checks/gaussdb_8_218_check.sql)。在项目根目录执行 `bash example/run_demo.sh seed-demo --debug` 可自动检查应用表并导入测试数据。建表权限和模型维度须与目标环境相符。
+
+- 新表优先采用 GaussDB 原生 [floatvector](https://support.huaweicloud.com/centralized-devg-v8-gaussdb/gaussdb-42-1666.html)，使用 `1 - cosine_distance(...)` 计算相似度。应用按 1 到 4096 维校验，建表时声明维度，写入和查询向量须与列维度一致。拒绝空值、非有限数和超出单精度范围的元素。仅在标量列上创建主键和范围索引，余弦查询采用精确检索。程序按实际列类型读写已有向量表，不删除或转换原有数据。
+- 系统目录登记了 bm25 仍不能确认支持 DataVec 的文本打分操作符 `<&>`。因此 floatvector 路径默认不建 BM25 索引。应用按相同用户、时间和元数据条件读取候选文本，再在进程内计算 BM25。中文按单字和相邻双字切分，英文按小写词切分。排序与数据库分词可能有差异，大规模数据请先评估延迟和内存。
+- openGauss DataVec 仍使用 `vector`、`<=>` 和原生 BM25。静态 SQL 文件（含 Navicat 版）面向 DataVec，只有应用建表流程会自动选择类型。
 
 ### 重启及回退
 

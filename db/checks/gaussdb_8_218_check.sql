@@ -28,6 +28,7 @@ ORDER BY 1,2;
 SELECT amname FROM pg_catalog.pg_am ORDER BY amname;
 
 -- 4. 仅在确认存在对应类型后，单独取消下面匹配行的注释。
--- 验证能否解析 1024 维声明。仍需另测实际写入、检索和过滤效果。
--- SELECT CAST(NULL AS floatvector(1024));
+-- 按类型分别验证余弦距离或维度声明。仍需另测实际写入、检索和过滤效果。
+-- floatvector 不接受 NULL，下面用三维非空样本验证余弦距离，预期结果为 1。
+-- SELECT cosine_distance('[1,0,0]'::floatvector(3), '[0,1,0]'::floatvector(3));
 -- SELECT CAST(NULL AS vector(1024));

@@ -219,7 +219,7 @@ def ensure_demo_tables(progress):
                 cur.execute(ddl(filename))
         if vector in missing:
             progress(f"补建向量表 {vector} 及索引")
-            create_vector_table(cur, vector, dimensions)
+            create_vector_table(cur, vector, dimensions, progress=progress)
         if not version:
             for revision in range(1, SCHEMA_VERSION + 1):
                 cur.execute(

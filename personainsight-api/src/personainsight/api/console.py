@@ -210,7 +210,7 @@ def query_data(site, view, level, sources, semantic=""):
         if semantic:
             memory = get_memory_instance()
             vector = memory.embedding_model.embed(semantic, "search")
-            score = ",1-(embedding <=> %s::vector) AS similarity"
+            score = f",{memory.vector_store.similarity_sql} AS similarity"
             args.append(memory.vector_store.vector(vector))
         sql = f"""SELECT id,payload->>'knowledge_level' AS kind,payload->>'status' AS state,
             payload->>'data' AS content,(payload->>'created_at')::timestamptz AS created_at,

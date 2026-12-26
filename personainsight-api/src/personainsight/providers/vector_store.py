@@ -1,6 +1,7 @@
 """Mem0 2.2.1 adapter for openGauss DataVec. All credentials stay server-side."""
 
 import json
+import math
 import re
 import sys
 from contextvars import ContextVar
@@ -11,6 +12,7 @@ from mem0.vector_stores.base import VectorStoreBase
 from pydantic import BaseModel
 
 from personainsight.migrations import create_vector_table
+from personainsight.providers.keyword import rank_bm25
 from personainsight.repositories.analytics import aggregate, predicates
 from personainsight.repositories.database import transaction
 from personainsight.repositories.db_driver import execute_values, json_param
@@ -83,12 +85,32 @@ class OpenGaussStore(VectorStoreBase):
         ):
             raise ValueError("Invalid collection configuration")
         with transaction() as cur:
-            create_vector_table(cur, name, self.embedding_model_dims)
+            self.vector_type = create_vector_table(cur, name, self.embedding_model_dims)
+
+    @property
+    def vector_cast(self):
+        if self.vector_type == "floatvector":
+            return f"floatvector({self.embedding_model_dims})"
+        return "vector"
+
+    @property
+    def similarity_sql(self):
+        if self.vector_type == "floatvector":
+            return f"1-cosine_distance(embedding, %s::{self.vector_cast})"
+        return "1-(embedding <=> %s::vector)"
 
     def vector(self, values):
-        if len(values) != self.embedding_model_dims:
+        if values is None or len(values) != self.embedding_model_dims:
             raise ValueError("Embedding dimension mismatch")
-        return json.dumps([float(x) for x in values], allow_nan=False)
+        try:
+            numbers = [float(x) for x in values]
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("向量元素必须是非空数值") from exc
+        if self.vector_type == "floatvector" and any(
+            not math.isfinite(x) or abs(x) > 3.4028234663852886e38 for x in numbers
+        ):
+            raise ValueError("floatvector 元素必须是有限的单精度浮点数")
+        return json.dumps(numbers, allow_nan=False, separators=(",", ":"))
 
     @staticmethod
     def fields(p):
@@ -109,7 +131,7 @@ class OpenGaussStore(VectorStoreBase):
             cur,
             f"INSERT INTO {self.collection_name} (id,embedding,subject,day_key,event_ms,payload,body) VALUES %s",
             [(i, self.vector(v), *self.fields(p)) for i, v, p in rows],
-            template="(%s,%s::vector,%s,%s,%s,%s::jsonb,%s)",
+            template=f"(%s,%s::{self.vector_cast},%s,%s,%s,%s::jsonb,%s)",
             page_size=50,
         )
 
@@ -124,7 +146,7 @@ class OpenGaussStore(VectorStoreBase):
     def update(self, vector_id, vector=None, payload=None):
         sets, args = [], []
         if vector is not None:
-            sets.append("embedding=%s::vector")
+            sets.append(f"embedding=%s::{self.vector_cast}")
             args.append(self.vector(vector))
         if payload is not None:
             sets.append("subject=%s,day_key=%s,event_ms=%s,payload=%s::jsonb,body=%s")
@@ -164,7 +186,7 @@ class OpenGaussStore(VectorStoreBase):
         where, args = conditions(filters, *window.get())
         with transaction() as cur:
             cur.execute(
-                f"""SELECT id,payload,1-(embedding <=> %s::vector) AS score
+                f"""SELECT id,payload,{self.similarity_sql} AS score
                 FROM {self.collection_name} WHERE {where} ORDER BY score DESC,id LIMIT %s""",
                 [self.vector(vectors), *args, top_k],
             )
@@ -175,6 +197,23 @@ class OpenGaussStore(VectorStoreBase):
             return []
         where, args = conditions(filters, *window.get())
         with transaction() as cur:
+            if self.vector_type == "floatvector":
+                cur.execute(
+                    f"SELECT id,body FROM {self.collection_name} WHERE {where}", args
+                )
+                ranked = rank_bm25(cur, query, top_k)
+                if not ranked:
+                    return []
+                cur.execute(
+                    f"SELECT id,payload FROM {self.collection_name} WHERE {where} AND id IN %s",
+                    [*args, tuple(key for key, _ in ranked)],
+                )
+                payloads = dict(cur.fetchall())
+                return [
+                    Hit(key, payloads[key], score)
+                    for key, score in ranked
+                    if key in payloads
+                ]
             cur.execute(
                 f"""SELECT id,payload,body <&> %s AS score FROM {self.collection_name}
                 WHERE {where} ORDER BY body <&> %s DESC LIMIT %s""",
