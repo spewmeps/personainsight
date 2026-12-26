@@ -198,7 +198,24 @@ curl -fsS http://127.0.0.1:28888/ready
 curl -fsS http://127.0.0.1:28999/api/health
 ```
 
-- 打开[控制台登录页](http://127.0.0.1:28999/login)和 [API 文档](http://127.0.0.1:28888/docs)。默认自动初始化账号为 `admin@example.com`。本机 Compose 首次生成的密码保存在 `.runtime/compose/state/dashboard.password`，复用宿主机旧库时查看 `.runtime/dashboard.password`。已改密则使用新密码。
+### 首次管理员配置
+
+在首次启动前编辑项目根目录 `.env`。不要把真实密码写入 `.env.example` 或提交到 Git。
+
+```dotenv
+MEM0_BOOTSTRAP_ADMIN=1
+ADMIN_USERNAME=admin
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=
+```
+
+`ADMIN_EMAIL` 是登录账号，`ADMIN_USERNAME` 是显示名。自定义密码至少 8 个字符，最多 72 个 UTF-8 字节。留空时使用后端的 `.runtime/dashboard.password`，文件不存在时随机生成。显式配置的密码不会复制到该文件。
+
+运行 `bash start_frontend.sh --with-api --debug` 或 `bash example/run_demo.sh start-api --debug`，本地 API 就绪后会检查管理员，即使复用进程也会检查。单独启动前端或运行 Demo 01 不触发注册。远程 API 需在后端配置，客户端不会向远程地址发送初始密码。设为 `MEM0_BOOTSTRAP_ADMIN=0` 后通过控制台 `/setup` 首次注册。生产编排默认关闭自动注册。
+
+若库中已有账号，修改这些配置不会重置密码或新增管理员。请用已有账号登录后改密。可用 `curl -fsS http://127.0.0.1:28888/auth/setup-status` 查看初始化状态，`needsSetup=false` 表示已有账号。
+
+- 打开[控制台登录页](http://127.0.0.1:28999/login)和 [API 文档](http://127.0.0.1:28888/docs)。默认自动初始化账号为 `admin@example.com`。密码留空时，本机 Compose 首次生成的密码保存在 `.runtime/compose/state/dashboard.password`，复用宿主机旧库时查看 `.runtime/dashboard.password`。已改密则使用新密码。
 - 外部库使用基础编排且已自动初始化管理员时，可在私密终端运行 `docker compose --env-file .env -f docker/compose.yaml exec -T backend cat .runtime/dashboard.password`。生产模式使用自行注册的管理员。
 - 用应用账号执行 `SELECT max(version) FROM spark_persona_core_schema_version;`，当前代码应返回 `3`。启用 Spark 时还可检查下列查询是否返回两行。
 

@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 
 import httpx
+from personainsight.cli.bootstrap_admin import bootstrap_admin
 from personainsight.core.config import (
     ACCOUNTS,
     DEMO_DATASETS,
@@ -369,6 +370,7 @@ def main(debug):
         else:
             debug.log("本地模式：直接使用记忆 SDK，无需启动 HTTP API")
         if a.command == "start-api":
+            bootstrap_admin(progress)
             return
     if a.command in ("worker", "worker-all"):
         from personainsight.workers.scheduler import serve

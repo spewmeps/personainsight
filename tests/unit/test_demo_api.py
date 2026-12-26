@@ -107,12 +107,14 @@ class DemoApiTests(TestCase):
             patch.object(cli, "configure_backend"),
             patch.object(cli, "ensure_demo_tables") as tables,
             patch.object(cli, "ensure_api") as ensure,
+            patch.object(cli, "bootstrap_admin") as bootstrap,
             patch.object(cli, "Site") as site,
             patch.object(cli.Diagnostics, "describe"),
         ):
             cli.main(cli.Diagnostics(()))
         tables.assert_called_once()
         ensure.assert_called_once()
+        bootstrap.assert_called_once()
         self.assertTrue(ensure.call_args.kwargs["debug"])
         site.assert_not_called()
 

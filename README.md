@@ -59,7 +59,7 @@ python3.12 -m venv .venv  # 使用 3.13 时改为 python3.13
 | 生产环境 | 按[生产部署](docs/deployment/install.md#生产部署)设置固定密钥，叠加 `docker/compose.prod.yaml` |
 | 宿主机 Agent 联调 | 停止同端口的容器后执行 `./scripts/run_example.sh ui`，详见 [示例手册](example/README.md) |
 
-用 `make status` 检查两个服务是否健康，`make logs` 查看日志，`make down` 停容器并保留数据。本机库首次自动创建的管理员为 `admin@example.com`，密码位置及外部库登录见[启动验收](docs/deployment/install.md#启动验收)。
+用 `make status` 检查两个服务是否健康，`make logs` 查看日志，`make down` 停容器并保留数据。在根目录 `.env` 中配置首次登录邮箱 `ADMIN_EMAIL`（默认 `admin@example.com`）和 `ADMIN_PASSWORD`，留空时自动生成密码。已有账号保持不变。详情见[启动验收](docs/deployment/install.md#启动验收)。
 
 修改 `.env` 后重新执行对应的启动命令。普通版与开发版共用数据库和端口。定时任务、画像生成和语义检索可能产生模型费用。
 

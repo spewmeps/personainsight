@@ -7,6 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from personainsight.cli.bootstrap_admin import register_initial_admin
 from personainsight.providers.memory.mem0 import runtime
 from personainsight.providers.memory.mem0.client import Engine
 from personainsight.repositories import database
@@ -60,13 +61,38 @@ class NativeServerTests(TestCase):
                 embedder, "embed_batch", side_effect=lambda texts: [vector] * len(texts)
             )
         )
-        self.credentials = {"email": "admin@example.com", "password": uuid4().hex}
-        response = self.client.post(
-            "/auth/register", json={**self.credentials, "name": "Admin"}
-        )
+        self.credentials = {"email": "owner@example.com", "password": uuid4().hex}
+        messages = []
+        with patch.dict(
+            os.environ,
+            ADMIN_USERNAME="Console Owner",
+            ADMIN_EMAIL=self.credentials["email"],
+            ADMIN_PASSWORD=self.credentials["password"],
+        ):
+            register_initial_admin(self.client, messages.append)
+        self.assertNotIn(self.credentials["password"], str(messages))
+        response = self.client.post("/auth/login", json=self.credentials)
         self.assertEqual(response.status_code, 200, response.text)
         self.tokens = response.json()
         self.auth = {"Authorization": "Bearer " + self.tokens["access_token"]}
+
+    def test_repeat_bootstrap_preserves_account(self):
+        messages = []
+        with patch.dict(
+            os.environ,
+            ADMIN_USERNAME="New",
+            ADMIN_EMAIL="new@example.com",
+            ADMIN_PASSWORD=uuid4().hex,
+        ):
+            register_initial_admin(self.client, messages.append)
+        self.assertIn("跳过", messages[0])
+        self.client.post("/auth/login", json=self.credentials).raise_for_status()
+        profile = (
+            self.client.get("/auth/me", headers=self.auth).raise_for_status().json()
+        )
+        self.assertEqual(profile["email"], self.credentials["email"])
+        self.assertEqual(profile["name"], "Console Owner")
+        self.assertEqual(profile["role"], "admin")
 
     def test_credentials(self):
         c = self.client

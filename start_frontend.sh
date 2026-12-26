@@ -27,7 +27,7 @@ if (( with_api )); then
   [[ $action == start || $action == --foreground ]] || fail "--with-api 仅用于启动"
   args=(start-api)
   if (( debug )); then args+=(--debug); fi
-  stage=Mem0后端启动
+  stage=后端启动与管理员初始化
   bash example/run_demo.sh "${args[@]}"
 elif [[ $action == start || $action == --foreground ]]; then
   echo "仅启动前端。需要同时检查或启动 PersonaInsight 后端时请加 --with-api。"

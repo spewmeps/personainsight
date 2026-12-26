@@ -12,12 +12,15 @@ def login(client):
 
     password = (
         os.getenv("TEST_ADMIN_PASSWORD")
+        or os.getenv("ADMIN_PASSWORD")
         or (RUNTIME / "dashboard.password").read_text().strip()
     )
     response = client.post(
         SERVER_URL + "/auth/login",
         json={
-            "email": os.getenv("TEST_ADMIN_EMAIL", "admin@example.com"),
+            "email": os.getenv("TEST_ADMIN_EMAIL")
+            or os.getenv("ADMIN_EMAIL")
+            or "admin@example.com",
             "password": password,
         },
     )

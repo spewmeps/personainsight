@@ -90,7 +90,7 @@ MEM0_AUTO_WORKER=0 ./scripts/dev/run_stack.sh  # 临时跳过 Worker
 cat .runtime/dashboard.password
 ```
 
-打开 [Dashboard](http://127.0.0.1:28999/)，初始账号为 `admin@example.com`，密码在本机随机生成，改密后以新密码为准。[API 文档](http://127.0.0.1:28888/docs) 可查看接口。若 UI 端口被其他程序占用，可执行 `./scripts/run_example.sh ui --port 19000`。日志位于 .runtime 下的 og8/db/log、mem0.log 和 dashboard-28999.log。
+打开 [Dashboard](http://127.0.0.1:28999/)，初始账号使用 `ADMIN_EMAIL`（默认 `admin@example.com`），`ADMIN_PASSWORD` 留空时在本机随机生成，改密后以新密码为准。[API 文档](http://127.0.0.1:28888/docs) 可查看接口。若 UI 端口被其他程序占用，可执行 `./scripts/run_example.sh ui --port 19000`。日志位于 .runtime 下的 og8/db/log、mem0.log 和 dashboard-28999.log。
 
 首次空库按以下命令同步，使用真实模型和嵌入服务。已有发布数据可直接浏览。发布乙的数据时在同步命令末尾加 `--user yi`，同步两组数据后运行 `.venv/bin/python -m tests.e2e.test_stack --user yi`。
 
