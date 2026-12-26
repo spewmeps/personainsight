@@ -1,16 +1,13 @@
-"""Bearer credentials, per-client grants and request limits."""
+"""Bearer credentials, per-client grants and tool permissions."""
 
-import asyncio
 import hmac
 import json
 import os
-from collections import defaultdict, deque
-from time import monotonic
 
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
 
-from personainsight.core.config import ACCOUNTS, number, valid_subject
+from personainsight.core.config import ACCOUNTS, valid_subject
 from personainsight.core.credentials import secret
 from personainsight.tools.registry import READ, TOOLS, allowed, principal
 
@@ -23,7 +20,7 @@ def identities():
     try:
         records = json.loads(raw)
         if not isinstance(records, list):
-            raise ValueError
+            raise TypeError
         result = []
         for record in records:
             token, user, data = (record[key] for key in ("token", "user", "dataset"))
@@ -36,10 +33,10 @@ def identities():
                 or not valid_subject(user, data)
                 or any(token == item[0] for item in result)
             ):
-                raise ValueError
+                raise TypeError
             names = record.get("tools", list(READ))
             if not isinstance(names, list) or not set(names) <= TOOLS.keys():
-                raise ValueError
+                raise TypeError
             result.append((token, user, data, frozenset(names)))
         return result
     except (KeyError, TypeError, ValueError):
@@ -51,9 +48,6 @@ class ScopedAccess:
         self.scoped_paths = scoped_paths
         self.app = app
         self.clients = clients
-        self.requests = defaultdict(deque)
-        self.limit = number("MCP_REQUESTS_PER_MINUTE", 120)
-        self.slots = asyncio.Semaphore(number("MCP_CONCURRENCY", 8))
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not (
@@ -76,21 +70,11 @@ class ScopedAccess:
             return await JSONResponse(
                 {"error": "unauthorized"}, 401, headers={"WWW-Authenticate": "Bearer"}
             )(scope, receive, send)
-        now = monotonic()
-        recent = self.requests[match[:2]]
-        while recent and recent[0] <= now - 60:
-            recent.popleft()
-        if len(recent) >= self.limit or self.slots.locked():
-            return await JSONResponse(
-                {"error": "busy"}, 429, headers={"Retry-After": "5"}
-            )(scope, receive, send)
-        recent.append(now)
-        async with self.slots:
-            token = principal.set(match[:2])
-            permissions = allowed.set(match[2])
-            try:
-                scope.setdefault("state", {})["auth_type"] = "scoped_client"
-                await self.app(scope, receive, send)
-            finally:
-                allowed.reset(permissions)
-                principal.reset(token)
+        token = principal.set(match[:2])
+        permissions = allowed.set(match[2])
+        try:
+            scope.setdefault("state", {})["auth_type"] = "scoped_client"
+            await self.app(scope, receive, send)
+        finally:
+            allowed.reset(permissions)
+            principal.reset(token)

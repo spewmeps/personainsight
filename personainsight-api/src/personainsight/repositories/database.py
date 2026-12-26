@@ -25,7 +25,6 @@ APP_MODULES = (
     "05_profile.sql",
     "06_schedule.sql",
     "07_auth.sql",
-    "08_audit.sql",
 )
 
 

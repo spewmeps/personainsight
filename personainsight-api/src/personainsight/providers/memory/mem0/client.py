@@ -1,4 +1,4 @@
-"""Authenticated HTTP client for Mem0 OSS."""
+"""Local SDK by default; explicit remote deployments use authenticated HTTP."""
 
 import os
 from contextlib import nullcontext
@@ -13,10 +13,19 @@ from personainsight.observability.telemetry import propagation
 from personainsight.workers.pools import bounded_map
 
 
+def remote_enabled():
+    return bool(os.getenv("MEM0_SERVER_URL"))
+
+
 class Engine:
     def __init__(self, subject):
         self.subject = subject
-        self.task_id = None
+        self.remote = remote_enabled()
+        if self.remote and not os.getenv("MEM0_SERVER_KEY"):
+            from personainsight.core.resources import API_URL
+
+            if SERVER_URL != API_URL:
+                raise ValueError("远程 API 需要 MEM0_SERVER_KEY")
 
     @cached_property
     def client(self):
@@ -30,21 +39,74 @@ class Engine:
     def request(self, method, path, **kwargs):
         headers = {"X-Site-Subject": self.subject}
         propagation.inject(headers)
-        if self.task_id:
-            headers["X-Site-Task"] = self.task_id
         response = self.client.request(method, path, headers=headers, **kwargs)
         response.raise_for_status()
         return response.json()
 
     def history(self, mid):
-        return self.request("GET", f"/memories/{mid}/history")
+        if not self.remote:
+            from personainsight.services.memory import history
+
+            try:
+                return history(mid, self.subject)
+            except KeyError:
+                return []
+        try:
+            return self.request("GET", f"/memories/{mid}/history")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                return []
+            raise
+
+    def purge(self, owner):
+        return self.index("purge", owner=owner, subject=self.subject)
+
+    def index(self, operation, **data):
+        if data.get("subject" if operation == "purge" else "user_id") != self.subject:
+            raise PermissionError("索引主体不匹配")
+        if self.remote:
+            return self.request("POST", "/site/index/" + operation, json=data)
+        from personainsight.services import index
+
+        model, execute = {
+            "purge": (index.Purge, index.purge),
+            "page": (index.Page, index.page),
+            "documents": (index.Batch, index.add_documents),
+            "lookup": (index.Lookup, index.lookup),
+        }[operation]
+        return execute(model.model_validate(data))
+
+    def mutate(self, mid, changes=None):
+        if self.remote:
+            return self.request(
+                "DELETE" if changes is None else "PUT",
+                "/memories/" + mid,
+                **({} if changes is None else {"json": changes}),
+            )
+        from personainsight.services.memory import mutate
+
+        return mutate(mid, self.subject, changes, publisher=True)
+
+    def clear_experiment(self):
+        if self.remote:
+            return self.request("DELETE", "/site/experiments/" + self.subject)
+        from personainsight.services.memory import clear_experiment
+
+        return clear_experiment(self.subject)
 
     def page(self, filters, **options):
-        return self.request(
-            "POST",
-            "/site/index/page",
-            json={"user_id": self.subject, "filters": filters, **options},
-        )
+        return self.index("page", user_id=self.subject, filters=filters, **options)
+
+    def search(self, query, filters, limit, search_time=None):
+        filters = {**filters, "user_id": self.subject}
+        if not self.remote:
+            from personainsight.services.memory import search
+
+            return search(query, filters, search_time, top_k=limit, threshold=0.0)
+        payload = {"query": query, "filters": filters, "top_k": limit, "threshold": 0.0}
+        if search_time:
+            payload["search_time"] = search_time.model_dump(mode="json")
+        return self.request("POST", "/search", json=payload)
 
     def rows(
         self,
@@ -74,9 +136,18 @@ class Engine:
             and knowledge_level in ("profile", "observation")
             and extra.keys() <= {"knowledge_level", "profile_type", "status"}
         ):
-            rows = self.request("GET", "/memories", params={**filters, "top_k": 1000})[
-                "results"
-            ]
+            if self.remote:
+                rows = self.request(
+                    "GET", "/memories", params={**filters, "top_k": 1000}
+                )["results"]
+            else:
+                from personainsight.providers.memory.mem0.runtime import (
+                    get_memory_instance,
+                )
+
+                rows = get_memory_instance().get_all(filters=filters, top_k=1000)[
+                    "results"
+                ]
         elif query is None:
             rows = []
             cursor = None
@@ -89,21 +160,7 @@ class Engine:
             if len(rows) != page["count"] or len({r["id"] for r in rows}) != len(rows):
                 raise RuntimeError("索引分页期间发生变化")
         else:
-            rows = self.request(
-                "POST",
-                "/search",
-                json={
-                    "query": query,
-                    "filters": filters,
-                    "top_k": limit,
-                    "threshold": 0.0,
-                    **(
-                        {"search_time": search_time.model_dump(mode="json")}
-                        if search_time
-                        else {}
-                    ),
-                },
-            )["results"]
+            rows = self.search(query, filters, limit, search_time)["results"]
         if any(row.get("user_id") != self.subject for row in rows):
             raise RuntimeError("Mem0 主体校验失败")
         if any(
@@ -115,16 +172,17 @@ class Engine:
         return rows
 
     def add(self, text, metadata, infer):
-        return self.request(
-            "POST",
-            "/memories",
-            json={
-                "messages": [{"role": "user", "content": text}],
-                "user_id": self.subject,
-                "metadata": metadata,
-                "infer": infer,
-            },
-        )
+        payload = {
+            "messages": [{"role": "user", "content": text}],
+            "user_id": self.subject,
+            "metadata": metadata,
+            "infer": infer,
+        }
+        if self.remote:
+            return self.request("POST", "/memories", json=payload)
+        from personainsight.services.memory import add
+
+        return add(**payload)
 
     def write(self, claim):
         meta = metadata(claim)
@@ -138,11 +196,9 @@ class Engine:
         rows = []
         for i in range(0, len(ids), 250):
             rows.extend(
-                self.request(
-                    "POST",
-                    "/site/index/lookup",
-                    json={"user_id": self.subject, "ids": ids[i : i + 250]},
-                )["results"]
+                self.index("lookup", user_id=self.subject, ids=ids[i : i + 250])[
+                    "results"
+                ]
             )
         return rows
 
@@ -234,18 +290,12 @@ class Engine:
                 {"text": wanted[k]["text"], "metadata": metadata(wanted[k])}
                 for k in keys
             ]
-            response = self.request(
-                "POST",
-                "/site/index/documents",
-                json={"user_id": self.subject, "items": items},
-            )
+            response = self.index("documents", user_id=self.subject, items=items)
             return dict(zip(keys, response["ids"], strict=True))
 
         def update(item):
             mid, text, target = item
-            self.request(
-                "PUT", "/memories/" + mid, json={"text": text, "metadata": target}
-            )
+            self.mutate(mid, {"text": text, "metadata": target})
 
         limit = resources.limits.batches if resources else 3
         with (
@@ -272,7 +322,7 @@ class Engine:
             journal.purge(set(stale) | absent)
         else:
             for mid in stale:
-                self.request("DELETE", "/memories/" + mid)
+                self.mutate(mid)
         mapping = {mid: wanted[key] for key, mid in ids.items()}
         actual = {
             r["id"]: r

@@ -1,4 +1,4 @@
-"""Register the initial local administrator through the official setup API."""
+"""Register the initial local administrator through the PersonaInsight setup API."""
 
 import httpx
 

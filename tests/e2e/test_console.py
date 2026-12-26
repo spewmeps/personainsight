@@ -1,11 +1,29 @@
-"""Read-only checks against the deployed console and request tracing."""
+"""Read-only checks against the deployed console."""
 
-import json
 from datetime import datetime
 
 import httpx
 from personainsight.core.config import TZ
-from personainsight.core.credentials import SERVER_URL, secret
+from personainsight.core.credentials import RUNTIME, SERVER_URL
+
+
+def login(client):
+    import os
+
+    password = (
+        os.getenv("TEST_ADMIN_PASSWORD")
+        or (RUNTIME / "dashboard.password").read_text().strip()
+    )
+    response = client.post(
+        SERVER_URL + "/auth/login",
+        json={
+            "email": os.getenv("TEST_ADMIN_EMAIL", "admin@example.com"),
+            "password": password,
+        },
+    )
+    client.headers["Authorization"] = (
+        "Bearer " + response.raise_for_status().json()["access_token"]
+    )
 
 
 def run():
@@ -13,7 +31,7 @@ def run():
         base = "/site/console/"
         assert c.get(base + "options").status_code == 401
         assert c.get(base + "users").status_code == 401
-        c.headers.update({"X-API-Key": secret("server.key")})
+        login(c)
         accounts = c.get(base + "options").raise_for_status().json()["accounts"]
 
         summary = c.get(base + "users").raise_for_status().json()
@@ -38,13 +56,6 @@ def run():
             assert data["current"] and data["sync"]["state"] == "succeeded"
             assert read("memories", **scope)["count"] == sum(data["counts"].values())
             assert read("sources", **scope)["count"] == data["sources"]
-            logs = read("requests", keyword=res.headers["X-Request-ID"], **scope)
-            assert logs["count"] == 1
-            log = logs["results"][0]
-            assert "request_input" not in log and "response_output" not in log
-            detail = read("requests", item=log["id"], **scope)["results"][0]
-            assert json.loads(detail["request_input"])["query"] == scope
-            assert '"uid": "' + scope["uid"] + '"' in detail["response_output"]
             print("PASS", scope, data["counts"])
         assert (
             c.get(
@@ -74,7 +85,6 @@ def run():
             "changes",
             "deletions",
             "audits",
-            "requests",
             "jobs",
         ]:
             read(v)
@@ -148,8 +158,8 @@ def run():
                 (r.get("direction") or r["kind"]) in ("浏览内容", "收藏内容")
                 for r in selected["results"]
             )
-        assert read("requests", uid="", keyword="site/console")["count"] > 0
-        print("PASS Beijing dates, source selection, pagination and trace IDs")
+        assert c.get("/requests").status_code == 404
+        print("PASS Beijing dates, source selection, pagination")
 
 
 if __name__ == "__main__":

@@ -36,7 +36,6 @@ start() {
     sleep 1
   done
 }
-if (( START_API )); then .venv/bin/python -m tests.integration.test_upstream; fi
 if (( START_DB )); then ./scripts/database/run_opengauss.sh; fi
 if (( START_API )); then
   start mem0 "$API_INTERNAL_URL/auth/setup-status" needsSetup .venv/bin/python -m example.api

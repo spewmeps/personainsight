@@ -1,6 +1,6 @@
 # PersonaInsight 数据库结构与字段字典
 
-[版本 4](../docs/deployment/install.md#旧库升级到版本-4) 默认安装含 **28 张核心表、2 张控制台表**。启用两张外部来源表后共 32 张表、211 个字段。旧 SQLite 归档表和额外模型向量表按需创建，单独计数。
+[版本 4](../docs/deployment/install.md#旧库升级到版本-4) 默认安装含 **25 张核心表、2 张控制台表**。启用两张外部来源表后共 29 张表、192 个字段。旧 SQLite 归档表和额外模型向量表按需创建，单独计数。
 
 首次安装使用 [init.sql](init.sql)，[历史建表快照](snapshots/gaussdb-schema.sql) 仅用于旧版本对照。另见 [GaussDB 能力检查](checks/gaussdb_8_218_check.sql)。
 
@@ -12,7 +12,6 @@
 | 来源与变更跟踪 | [`spark_persona_core_source_record`](#tbl-spark_persona_core_source_record)　标准化来源记录<br>[`spark_persona_core_sync_user_state`](#tbl-spark_persona_core_sync_user_state)　用户级状态和发布清单<br>[`spark_persona_core_source_revision`](#tbl-spark_persona_core_source_revision)　用户数据修订号<br>[`spark_persona_core_source_change_log`](#tbl-spark_persona_core_source_change_log)　来源变更流水<br>[`spark_persona_core_sync_source_state`](#tbl-spark_persona_core_sync_source_state)　来源同步进度<br>[`spark_persona_core_sync_pending_user`](#tbl-spark_persona_core_sync_pending_user)　待同步主体 |
 | 同步发布与检索 | [`spark_persona_core_profile_compute_state`](#tbl-spark_persona_core_profile_compute_state)　观察与画像计算进度<br>[`spark_persona_core_sync_task`](#tbl-spark_persona_core_sync_task)　版本同步任务<br>[`spark_persona_core_sync_audit_log`](#tbl-spark_persona_core_sync_audit_log)　同步审计流水<br>[`spark_persona_core_memory_source_ref`](#tbl-spark_persona_core_memory_source_ref)　记忆证据映射<br>[`spark_persona_core_memory_delete_task`](#tbl-spark_persona_core_memory_delete_task)　索引删除补偿<br>[`spark_persona_core_memory_vector_4945b24d5de5`](#tbl-spark_persona_core_memory_vector_4945b24d5de5)　Mem0 向量与全文索引 |
 | 画像调度与策略 | [`spark_persona_core_profile_user_activity`](#tbl-spark_persona_core_profile_user_activity)　访问触发信号<br>[`spark_persona_core_schedule_batch`](#tbl-spark_persona_core_schedule_batch)　画像初始化批次<br>[`spark_persona_core_schedule_queue`](#tbl-spark_persona_core_schedule_queue)　用户调度队列<br>[`spark_persona_core_schedule_execution`](#tbl-spark_persona_core_schedule_execution)　调度执行记录<br>[`spark_persona_core_schedule_model_call`](#tbl-spark_persona_core_schedule_model_call)　模型调用额度流水<br>[`spark_persona_core_schedule_policy_revision`](#tbl-spark_persona_core_schedule_policy_revision)　调度策略版本<br>[`spark_persona_core_schedule_policy_runtime`](#tbl-spark_persona_core_schedule_policy_runtime)　调度策略运行状态 |
-| 请求日志与链路追踪 | [`spark_persona_core_audit_request_log`](#tbl-spark_persona_core_audit_request_log)　HTTP 请求日志<br>[`spark_persona_core_audit_request_context`](#tbl-spark_persona_core_audit_request_context)　请求业务上下文<br>[`spark_persona_core_audit_request_payload`](#tbl-spark_persona_core_audit_request_payload)　请求和响应正文预览 |
 | 管理账号与系统配置 | [`spark_persona_console_auth_account`](#tbl-spark_persona_console_auth_account)　后台登录账号<br>[`spark_persona_core_auth_api_key`](#tbl-spark_persona_core_auth_api_key)　API 密钥登记<br>[`spark_persona_console_auth_refresh_token`](#tbl-spark_persona_console_auth_refresh_token)　刷新令牌登记<br>[`spark_persona_core_system_config`](#tbl-spark_persona_core_system_config)　服务全局配置 |
 | SDK 历史与迁移归档 | [`spark_persona_core_memory_history`](#tbl-spark_persona_core_memory_history)　记忆变更历史<br>[`spark_persona_core_memory_message`](#tbl-spark_persona_core_memory_message)　SDK 短期上下文<br>[`spark_persona_core_archive_history`](#tbl-spark_persona_core_archive_history)　旧记忆历史归档<br>[`spark_persona_core_archive_messages`](#tbl-spark_persona_core_archive_messages)　旧消息归档 |
 | 结构和调度锁 | [结构版本](#tbl-spark_persona_core_schema_version) · [任务租约](#tbl-spark_persona_core_schedule_lease) |
@@ -21,7 +20,6 @@
 
 - **查一条行为如何生成记忆**　从网站源表的 `uid` 定位业务用户，再用租户和数据集确定 `owner_id`。以 `spark_persona_core_source_record.(owner_id,id)` 对应 `spark_persona_core_memory_source_ref.(owner_id,source_id)`，用 `memory_id` 找到索引行并核对 `subject`。来源表的行为主键与标准化来源编号可能不同。
 - **定位同步延迟**　先比较 `spark_persona_core_sync_source_state.source_version` 和 `synced_version`，再核对 `spark_persona_core_sync_pending_user`、`spark_persona_core_schedule_queue` 和 `spark_persona_core_sync_task`。用 `owner_id + version` 关联 `spark_persona_core_sync_audit_log`，确认水位是否覆盖目标 `event_no`。
-- **定位某次调用**　从 `spark_persona_core_audit_request_context.trace_id` 找到 `request_id`，关联 `spark_persona_core_audit_request_log.id`。按相同请求号和租户左连接 `spark_persona_core_audit_request_payload`。同步请求可通过 `task_id` 匹配该主体的任务版本。
 - **判断配置是否已生效**　比较同租户 `spark_persona_core_schedule_policy_revision` 最新版本与 `spark_persona_core_schedule_policy_runtime.revision`，并检查运行时覆盖项和加载错误。
 
 下文列出数据库实际约束，其余关联由应用维护。字段表的“可空”仅表示数据库列允许 NULL。“—”表示没有显式默认表达式。时间列注意区分 Unix 秒、毫秒、文本时间和带时区时间戳。
@@ -620,89 +618,6 @@
 
 - `PRIMARY KEY (tenant_id)`
 
-## 请求日志与链路追踪
-
-按 spark_persona_core_audit_request_log.id 关联请求上下文和正文预览。统计请求次数、成功率和耗时只需日志主表，查看业务归属再连接上下文。
-
-<a id="tbl-spark_persona_core_audit_request_log"></a>
-
-### HTTP 请求日志 · `mem0app.spark_persona_core_audit_request_log`
-
-**使用场景**　分析接口访问量、响应状态和延迟。
-
-**表的作用**　一条 HTTP 请求对应一个 UUID。使用左连接读取上下文，保留缺少主体或历史扩展信息的记录。
-
-[建表语句](core/08_audit.sql#L12) · 7 个字段
-
-| 字段 | 数据类型 | 可空 | 默认值 | 字段含义 |
-|---|---|:---:|---|---|
-| `id` | `uuid` | 否 | — | 请求日志 UUID，连接两张扩展表的 request_id |
-| `method` | `character varying(16)` | 否 | — | HTTP 方法，如 GET、POST、PUT、DELETE |
-| `path` | `character varying(512)` | 否 | — | 接口路径，不含查询字符串 |
-| `status_code` | `integer` | 否 | — | HTTP 响应码，控制台以 2xx 统计成功 |
-| `latency_ms` | `double precision` | 否 | — | 服务端测得的请求耗时，单位毫秒 |
-| `auth_type` | `character varying(32)` | 否 | — | 认证方式，如 bearer、api_key、admin_api_key、none |
-| `created_at` | `timestamp with time zone` | 否 | — | 本行写入时间，带时区 |
-
-**数据库约束**
-
-- `PRIMARY KEY (id)`
-
-**独立索引**
-
-- `btree (created_at, id) · spark_persona_core_audit_request_log_time_idx`
-
-<a id="tbl-spark_persona_core_audit_request_context"></a>
-
-### 请求业务上下文 · `mem0app.spark_persona_core_audit_request_context`
-
-**使用场景**　按用户、同步任务或 Trace ID 排查问题。
-
-**表的作用**　补充 HTTP 请求与业务主体、同步版本的关系。与 spark_persona_core_audit_request_log 同事务写入，二者由应用关联。
-
-[建表语句](core/08_audit.sql#L1) · 8 个字段
-
-| 字段 | 数据类型 | 可空 | 默认值 | 字段含义 |
-|---|---|:---:|---|---|
-| `request_id` | `uuid` | 否 | — | 对应 spark_persona_core_audit_request_log.id 的 UUID |
-| `trace_id` | `text` | 否 | — | 返回给调用方的 X-Request-ID，用于跨日志查询 |
-| `subject` | `text` | 是 | — | 索引主体标识，包含 UID、数据集和实例摘要，重建实例后会变化 |
-| `business_user_id` | `text` | 是 | — | 从有效主体中提取的业务 UID，归属未知时为空 |
-| `dataset` | `text` | 是 | — | 数据集，extended 为扩展集，baseline 为基线集 |
-| `request_type` | `text` | 否 | — | 按任务标记、请求方法与路径判定的同步、查询、写入、更新或删除 |
-| `task_id` | `text` | 是 | — | 同步版本标识，来自校验后的 X-Site-Task，可关联同一任务的多次请求 |
-| `created_at` | `timestamp with time zone` | 是 | `pg_systimestamp()` | 本行写入时间，带时区 |
-
-**数据库约束**
-
-- `PRIMARY KEY (request_id)`
-
-**独立索引**
-
-- `btree (task_id) · spark_persona_core_audit_request_context_task_idx`
-- `btree (subject, created_at) · spark_persona_core_audit_request_context_subject_idx`
-
-<a id="tbl-spark_persona_core_audit_request_payload"></a>
-
-### 请求和响应正文预览 · `mem0app.spark_persona_core_audit_request_payload`
-
-**使用场景**　管理员查看单次接口调用的输入与输出。
-
-**表的作用**　按租户和请求号读取。仅适用于采集范围内的 HTTP 请求，不记录 Agent 内部执行过程。历史请求可能没有对应行。
-
-[建表语句](core/08_audit.sql#L8) · 4 个字段
-
-| 字段 | 数据类型 | 可空 | 默认值 | 字段含义 |
-|---|---|:---:|---|---|
-| `request_id` | `uuid` | 否 | — | 外键引用 spark_persona_core_audit_request_context.request_id，删除上下文时级联删除预览 |
-| `tenant_id` | `text` | 否 | — | 租户标识，用于隔离不同站点的记录 |
-| `request_input` | `text` | 否 | — | 脱敏后的查询参数及 JSON 请求体预览，重复参数保留为数组 |
-| `response_output` | `text` | 否 | — | 脱敏后的 JSON 响应预览，超限、非 JSON 或空响应显示相应提示 |
-
-**数据库约束**
-
-- `FOREIGN KEY (request_id) REFERENCES spark_persona_core_audit_request_context(request_id) ON DELETE CASCADE`
-- `PRIMARY KEY (request_id)`
 
 ## 管理账号与系统配置
 
@@ -852,7 +767,7 @@
 
 **使用场景**　SDK 恢复同一会话最近的消息。
 
-**表的作用**　按 session_scope 分隔，当前写入实现每个范围仅保留最近 10 条。请求日志单独存储。
+**表的作用**　按 session_scope 分隔，当前写入实现每个范围仅保留最近 10 条。
 
 [建表语句](core/04_memory.sql#L7) · 7 个字段
 
@@ -909,7 +824,7 @@
 
 **使用场景**　核对历史会话迁移结果。
 
-**表的作用**　按旧库范围和原消息 ID 保存归档。不会作为请求日志输入或输出。
+**表的作用**　按旧库范围和原消息 ID 保存归档。
 
 [历史建表语句](snapshots/gaussdb-schema.sql#L155) · 8 个字段
 

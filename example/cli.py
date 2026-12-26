@@ -348,7 +348,9 @@ def main(debug):
         return
     debug.log("校验模型配置和后端配置")
     configure()
-    configure_backend()
+    remote = bool(os.getenv("MEM0_SERVER_URL"))
+    if remote or a.command == "start-api":
+        configure_backend()
     ensure_demo_tables(progress)
     if a.command.isdigit() or a.command in (
         "start-api",
@@ -362,7 +364,10 @@ def main(debug):
         "worker-all",
         "questions",
     ):
-        ensure_api(progress, debug=debug.enabled)
+        if remote or a.command == "start-api":
+            ensure_api(progress, debug=debug.enabled)
+        else:
+            debug.log("本地模式：直接使用记忆 SDK，无需启动 HTTP API")
         if a.command == "start-api":
             return
     if a.command in ("worker", "worker-all"):

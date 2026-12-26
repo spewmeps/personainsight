@@ -1,12 +1,4 @@
-import { redirect } from "next/navigation";
-
-export default async function Page({
-  searchParams,
-}: {
-  searchParams: Promise<{ uid?: string }>;
-}) {
-  const { uid } = await searchParams;
-  const query =
-    typeof uid === "string" && uid ? "?" + new URLSearchParams({ uid }) : "";
-  redirect("/dashboard/requests" + query);
+import Console from "../components/site-console";
+export default function Page() {
+  return <Console view="messages" />;
 }

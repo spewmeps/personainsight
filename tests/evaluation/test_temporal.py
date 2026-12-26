@@ -69,20 +69,13 @@ def run():
 
         def scoped(window):
             lo, hi = window
-            rows = site.engine.request(
-                "POST",
-                "/search",
-                json={
-                    "filters": {"user_id": site.subject, **views.terms()},
-                    "query": "推理优化",
-                    "top_k": 5,
-                    "search_time": {
-                        "as_of": end.isoformat(),
-                        "start": lo.isoformat(),
-                        "end": hi.isoformat(),
-                        "temporal_mode": "recent",
-                    },
-                },
+            from personainsight.engine.retrieval.temporal import SearchTime
+
+            rows = site.engine.search(
+                "推理优化",
+                {"user_id": site.subject, **views.terms()},
+                5,
+                SearchTime(as_of=end, start=lo, end=hi, temporal_mode="recent"),
             )["results"]
             assert rows and all(
                 lo <= timestamp(r["metadata"]["occurred_at"]).date() < hi for r in rows

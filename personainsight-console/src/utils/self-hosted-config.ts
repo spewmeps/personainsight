@@ -3,6 +3,7 @@ type ProviderConfig = {
   config?: {
     model?: string;
     api_key?: string;
+    credential_configured?: boolean;
   };
 };
 

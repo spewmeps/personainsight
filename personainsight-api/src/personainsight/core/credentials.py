@@ -31,12 +31,3 @@ def secret(name):
     if not value:
         raise ValueError(f"Empty secret: {path}")
     return value
-
-
-def service_env():
-    os.environ.update(
-        ADMIN_API_KEY=secret("server.key"),
-        JWT_SECRET=secret("jwt.key"),
-        AUTH_DISABLED="false",
-        DASHBOARD_URL=DASHBOARD_URL,
-    )

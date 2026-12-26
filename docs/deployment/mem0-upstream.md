@@ -1,23 +1,37 @@
-# Mem0 上游源码与部署边界
+# PersonaInsight 记忆服务部署与升级
 
-固定版本取自 [mem0ai/mem0 的 server 目录](https://github.com/mem0ai/mem0/tree/01e71093f862b7a76d83384433f7be3a955da06e/server)，遵循 [Apache 2.0 许可证](../../licenses/LICENSE.mem0)。项目内保留完整 Dashboard，服务端按需加载依赖。
+项目自己的 [FastAPI 服务](../../personainsight-api/src/personainsight/api/application.py) 负责登录、密钥、记忆、历史、实体、模型配置和发布接口。进程内使用锁定版本的 `mem0ai==2.2.1` 和项目的 GaussDB 适配器。安装依赖后，启动无需访问 GitHub、下载 Server 源码或准备接口缓存。真实推理和向量计算仍需要可达的模型端点。保留 [SDK 许可证](../../licenses/LICENSE.mem0) 和 [控制台许可证](../../personainsight-console/LICENSE)。
 
-| 路径 | 维护方式 |
+## 选择运行方式
+
+在项目根目录按[安装指南](install.md)准备 Python 依赖、数据库与模型配置。配置项见 [.env.example](../../.env.example)。使用外部数据库时先确认目标库、模式和权限。
+
+| 用途 | 执行方式 |
 |---|---|
-| [上游模块加载器](../../personainsight-api/src/personainsight/providers/memory/mem0/upstream.py) | 首次启动从 raw.githubusercontent.com 获取固定提交中的 12 个 Python 模块，逐个核对 SHA-256 后打包缓存。 |
-| [dashboard/](../../personainsight-console) | 上游 149 项文件按清单核对，环境模板合并至根目录。项目可改动前端，新增来源、观察、画像和证据页面。原有锁定的云端预览页保留源码，不代表已经接入云服务。 |
-| [personainsight-api/src/personainsight/api](../../personainsight-api/src/personainsight/api) | 项目负责 API 组合、受管记录保护、批量发布、时间检索、精确分页、openGauss 适配。 |
+| 本机 Demo、Worker | 默认留空 `MEM0_SERVER_URL`，直接调用 Python 服务层。Demo 01 无需前端和 API 进程。 |
+| 控制台 | `bash start_frontend.sh --with-api --debug` 依次启动或复用 API 和前端。浏览器访问 http://127.0.0.1:28999 ，保留同源代理 `/mem0-api`。 |
+| 只启动本地 Demo API | `bash example/run_demo.sh start-api --debug`。默认监听 127.0.0.1 的 28888 端口。 |
+| 分机部署 | 客户端设置 `MEM0_SERVER_URL` 和与服务端一致的 `MEM0_SERVER_KEY`。远程失败会报错退出。使用整套启动脚本时设置 `MEM0_AUTO_API=0`。后端直接使用本机 SDK。 |
+| MCP | Streamable HTTP 使用 `/mcp`，HTTP 工具使用 `/api/v1/tools`。可信本机进程设置 `SITE_USER`、`SITE_DATASET` 后运行 `python -m personainsight.mcp`。详见[工具清单](../api/tools.md)。 |
 
-## 本机如何运行
+## 升级已有实例
 
-用项目根目录的 `./scripts/run_example.sh ui` 启动。浏览器访问 28999，Next.js 将同源请求转给 28888 上的[项目 FastAPI 应用](../../personainsight-api/src/personainsight/api/application.py)。应用复用上游登录、令牌、API Key、请求日志读取和部分记忆接口。项目中间件补充请求追踪，详见[控制台说明](../development/dashboard.md)，按白名单公开路由，未挂载上游的全库重置接口。此部署没有单独运行官方原版容器。请使用项目启动脚本。
+1. 备份数据库、配置和服务密钥。安排停机窗口，停止旧版 API、前端和 Worker，避免启动脚本复用旧进程。由项目本机脚本启动的服务可用 `bash scripts/dev/stop_stack.sh` 停止。同步代码和依赖，容器环境按 [Compose 指南](compose.md) 重建镜像。
+2. 保持原数据库、模式、租户、模型及向量维度。已有库无需重跑空库建表 SQL。保留账号、记忆、来源、历史、同步状态和已有请求审计表。新版本不再读写请求审计表，新库创建 27 张应用表，另有 2 张可选来源表。
+3. 重启应用并重新登录一次。旧会话失效。新会话刷新时轮换令牌，退出使该会话失效，修改密码使账号现有会话全部失效。首次安装应在可信网络完成管理员注册，然后再开放访问。
+4. 旧应用密钥须通过哈希校验且能关联创建者。使用 `X-API-Key` 时省略 `user_id` 或填写创建者的账号 UUID。业务用户编号与控制台账号 UUID 不通用。无法确认归属时在控制台轮换密钥。服务密钥只给受信任的发布器，远程客户端自动附带 `X-Site-Subject`，不得将服务密钥发给浏览器。
+5. 工具使用独立的 `MCP_CLIENTS` Bearer 令牌，默认授予 10 个只读工具，4 个写工具需逐项授权。保留 Host、Origin 与主体检查。HTTP 和 MCP 不记录请求报文或执行接口限流。同步历史、运行错误和汇总指标仍可用于排障。
 
-[启动入口](../../personainsight-api/src/personainsight/api/http_api.py) 通过 Python 模块查找顺序为上游的绝对导入提供两个本地依赖。执行 `import db` 和 `import server_state` 时分别使用 [openGauss 会话](../../personainsight-api/src/personainsight/providers/memory/mem0/adapters/db.py) 与 [本地配置和 SDK 实例](../../personainsight-api/src/personainsight/providers/memory/mem0/adapters/server_state.py)。其他上游模块从用户缓存 `$XDG_CACHE_HOME/mem0-demo/handlers-<commit>.zip` 加载。未设置 XDG_CACHE_HOME 时使用 `~/.cache/mem0-demo/`。缓存完整时可离线重启，缓存缺失或校验失败会重新下载。离线部署可事先复制已验证的 ZIP 到运行账号的缓存目录。请在独立进程中启动，避免和已有同名模块冲突。
+## 验证
 
-SDK 使用 personainsight-api/pyproject.toml 固定的 mem0ai 2.2.1。[DataVec 适配器](../../personainsight-api/src/personainsight/providers/vector_store.py) 在进程内注册 Provider。[历史适配器](../../personainsight-api/src/personainsight/providers/memory/mem0/history.py) 在专用服务进程中替换 SDK 的 `mem0.memory.main.SQLiteManager` 引用，接管历史与最近消息。配置中的 `opengauss://mem0/history` 是适配器标识。上游 Server 和 SDK 源文件均保持原样。注册、批量写入和历史清理仍依赖 SDK 内部接口，升级时要检查这些调用以及上游导入方式、鉴权依赖与路由签名。
+```bash
+bash example/run_demo.sh check-db --debug
+bash example/run_demo.sh start-api --debug
+curl -fsS http://127.0.0.1:28888/health
+curl -fsS http://127.0.0.1:28888/ready
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:28888/memories
+```
 
-## 核验与升级
+两个探针应成功，未认证访问记忆接口应返回 401。检查本地启动日志可用 `tail -n 60 .runtime/mem0.log`。确认允许写入示例数据并调用模型后，运行 `bash example/run_demo.sh 01 --debug` 验证同步。若仍看到下载接口文件的提示，检查工作目录、Python 导入路径和正在运行的旧进程。
 
-在项目根目录运行 `.venv/bin/python -m tests.integration.test_upstream`。脚本按[上游文件清单](../../personainsight-api/src/personainsight/providers/memory/mem0/mem0-upstream.json)检查模块哈希和 Dashboard 路径完整性。Dashboard 允许改动与新增。依赖、构建产物和本机凭据不属于上游清单。
-
-升级时从同一新提交取得两部分源码及 Git 树清单，先复核上游变化，在 dashboard 合并前端定制，再更新清单。用 python -m tests.integration.test_upstream、python -m tests.integration.test_opengauss、python -m tests.e2e.test_stack 和 python -m tests.e2e.test_stack --user yi 验证。python -m tests.evaluation.test_temporal 会调用真实嵌入服务。另需验证 Dashboard 构建、登录、刷新令牌和配置保护。
+需要回滚时先停写，再恢复配套的旧版前后端、依赖和配置。旧版需要原接口缓存及审计表。全新安装的库不可直接交给旧版运行。恢复数据库备份前核对备份后的增量写入，避免丢失数据。

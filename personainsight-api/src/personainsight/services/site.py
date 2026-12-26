@@ -129,7 +129,6 @@ class Site(LocalStore):
                 return {"state": "busy"}
             job = self.job()
             v = job["version"]
-            self.engine.task_id = v
             journal = Journal(self, v)
             pending = self.execute(
                 "SELECT 1 FROM spark_persona_core_sync_pending_user WHERE owner_id=%s",
@@ -279,12 +278,13 @@ class Site(LocalStore):
                     if self.version() != v or journal.watermark() != journal.mark:
                         update("superseded")
                         raise RuntimeError("过时任务禁止发布")
-                    if lease_id := getattr(resources, "lease_id", None):
-                        if not self.execute(
-                            "SELECT 1 FROM spark_persona_core_schedule_lease WHERE execution_id=%s AND owner_id=%s AND expires_at>extract(epoch FROM clock_timestamp()) FOR UPDATE",
-                            (lease_id, self.owner),
-                        ).fetchone():
-                            raise DeferredCall()
+                    if (
+                        lease_id := getattr(resources, "lease_id", None)
+                    ) and not self.execute(
+                        "SELECT 1 FROM spark_persona_core_schedule_lease WHERE execution_id=%s AND owner_id=%s AND expires_at>extract(epoch FROM clock_timestamp()) FOR UPDATE",
+                        (lease_id, self.owner),
+                    ).fetchone():
+                        raise DeferredCall()
                     progress = work.commit()
                     journal.confirm(mapping, previous)
                     self.set("sync_plan", None)

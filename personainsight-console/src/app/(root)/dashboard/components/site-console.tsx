@@ -45,7 +45,6 @@ const titles: Record<string, string> = {
   deletions: "删除与补偿",
   audits: "同步审计",
   memories: "记忆索引",
-  requests: "请求日志",
 };
 const labels: Record<string, string> = {
   fact: "事实记录",
@@ -92,10 +91,6 @@ const labels: Record<string, string> = {
   next_retry: "下次重试",
   priority: "优先级",
   task_id: "关联任务",
-  trace_id: "请求追踪 ID",
-  business_user_id: "用户 ID",
-  latency_ms: "耗时 (ms)",
-  auth_type: "认证方式",
   deadline: "有效期至",
   subject: "内部主体 ID",
   department: "部门",
@@ -183,8 +178,6 @@ type Turn = {
   created_at?: string;
 };
 type Row = {
-  request_input?: string;
-  response_output?: string;
   turns?: Turn[];
   topic?: string;
   questions?: number;
@@ -202,10 +195,6 @@ type Row = {
   backfilled?: boolean;
   similarity?: number;
   dataset?: string;
-  latency_ms?: number;
-  business_user_id?: string;
-  trace_id?: string;
-  task_id?: string;
   source_id?: string;
   related?: Row[];
   evidence?: Row[];
@@ -218,7 +207,6 @@ type Results = {
   question_count?: number;
   results: Row[];
   count: number;
-  metrics: number[];
 };
 type Target = { view: string; id: string };
 const size = 20;
@@ -320,12 +308,11 @@ function Workspace({ view }: { view: string }) {
   const home = view === "overview",
     current = home ? tab : view;
   const raw = ["sources", "timeline"].includes(current),
-    logs = current === "requests",
     op = ["jobs", "audits", "deletions", "changes", "pending"].includes(
       current,
     );
   const sessions = current === "messages";
-  const dataView = !op && !logs && !sessions;
+  const dataView = !op && !sessions;
   const scope = { uid: f.uid };
   const href = (path: string, extra: Record<string, string> = {}) =>
     "/dashboard/" + path + "?" + new URLSearchParams({ ...scope, ...extra });
@@ -454,7 +441,7 @@ function Workspace({ view }: { view: string }) {
       setError("当前租户没有该用户，未切换查询范围。");
       return;
     }
-    if (!next.uid && !logs) {
+    if (!next.uid) {
       setError("请输入用户 ID");
       return;
     }
@@ -509,9 +496,7 @@ function Workspace({ view }: { view: string }) {
               "发生时间",
               "更新时间",
               "是否回填",
-              "请求追踪 ID",
               "任务版本",
-              "耗时 (ms)",
             ],
       ];
       for (let i = 0; i < (data?.count || 0); i += 250) {
@@ -533,7 +518,7 @@ function Workspace({ view }: { view: string }) {
                   time(r.event_at),
                 ]
               : [
-                  logs ? r.business_user_id || "未知" : f.uid,
+                  f.uid,
                   r.id,
                   label(r.kind),
                   label(r.state),
@@ -542,9 +527,7 @@ function Workspace({ view }: { view: string }) {
                   time(r.event_at),
                   time(r.updated_at),
                   r.backfilled ? "是" : "否",
-                  r.trace_id || "",
-                  r.task_id || r.version || "",
-                  String(r.latency_ms ?? ""),
+                  r.version || "",
                 ],
           );
       }
@@ -596,7 +579,7 @@ function Workspace({ view }: { view: string }) {
           list="account-ids"
           value={draft.uid}
           onChange={(e) => setDraft({ ...draft, uid: e.target.value.trim() })}
-          placeholder={logs ? "全部用户" : "输入用户 ID"}
+          placeholder={"输入用户 ID"}
         />
       </label>
       <datalist id="account-ids">
@@ -622,7 +605,7 @@ function Workspace({ view }: { view: string }) {
   );
   const dateOptions = [
     "created_at",
-    ...(!["pending", "requests", "audits", "messages"].includes(current)
+    ...(!["pending", "audits", "messages"].includes(current)
       ? ["updated_at"]
       : []),
     ...(dataView || sessions ? ["event_at"] : []),
@@ -648,7 +631,7 @@ function Workspace({ view }: { view: string }) {
             2012 网站　/　
             {op
               ? "同步与治理"
-              : logs || view === "memories"
+              : view === "memories"
                 ? "系统管理"
                 : home || view === "timeline" || view === "messages"
                   ? "用户中心"
@@ -900,16 +883,7 @@ function Workspace({ view }: { view: string }) {
             </select>
           </label>
         )}
-        {sessions ? null : logs ? (
-          <label>
-            响应状态
-            <input
-              placeholder="如 200"
-              value={draft.state}
-              onChange={(e) => setDraft({ ...draft, state: e.target.value })}
-            />
-          </label>
-        ) : (
+        {sessions ? null : (
           <label>
             数据状态
             <select
@@ -944,13 +918,7 @@ function Workspace({ view }: { view: string }) {
           {draft.semantic && dataView && !raw ? "语义查询" : "关键字"}
           <input
             type="search"
-            placeholder={
-              sessions
-                ? "会话 ID / 提问 / 项目"
-                : logs
-                  ? "路径 / Trace ID / 任务"
-                  : "内容或记录 ID"
-            }
+            placeholder={sessions ? "会话 ID / 提问 / 项目" : "内容或记录 ID"}
             value={draft.keyword}
             onChange={(e) => setDraft({ ...draft, keyword: e.target.value })}
           />
@@ -996,36 +964,10 @@ function Workspace({ view }: { view: string }) {
               {n === 1 ? "今天" : n ? "最近 " + n + " 天" : "最近 3 个月"}
             </button>
           ))}
-          {logs && (
-            <button type="button" onClick={() => apply({ ...draft, uid: "" })}>
-              全部用户及未知请求
-            </button>
-          )}
           <span>北京时间 · 含起止日</span>
         </div>
       </form>
       {error && <p role="alert">{error}</p>}
-      {data && logs && (
-        <div className={styles.metrics}>
-          <span>
-            筛选范围内请求 <b>{format(data.count)}</b>
-          </span>
-          <span>
-            成功率{" "}
-            <b>
-              {data.count
-                ? ((100 * data.metrics[0]) / data.count).toFixed(1) + "%"
-                : "—"}
-            </b>
-          </span>
-          <span>
-            平均耗时{" "}
-            <b>
-              {data.count ? Number(data.metrics[1]).toFixed(1) + " ms" : "—"}
-            </b>
-          </span>
-        </div>
-      )}
       {data && (
         <>
           <div className={styles.heading}>
@@ -1086,10 +1028,9 @@ function Workspace({ view }: { view: string }) {
                   <tr>
                     <th>用户 ID</th>
                     <th>类型</th>
-                    <th>{logs ? "请求路径" : "内容摘要"}</th>
+                    <th>{"内容摘要"}</th>
                     <th>状态</th>
                     {raw && <th>同步</th>}
-                    {logs && <th>耗时</th>}
                     <th>
                       {current === "timeline"
                         ? "发生时间"
@@ -1105,7 +1046,7 @@ function Workspace({ view }: { view: string }) {
                 <tbody>
                   {data.results.map((r) => (
                     <tr key={r.id} onClick={() => open(current, r.id)}>
-                      <td>{logs ? r.business_user_id || "未知" : f.uid}</td>
+                      <td>{f.uid}</td>
                       <td>
                         {label(
                           r.direction && current !== "memories"
@@ -1125,7 +1066,6 @@ function Workspace({ view }: { view: string }) {
                         </span>
                       </td>
                       {raw && <td>{label(r.sync_state || "")}</td>}
-                      {logs && <td>{r.latency_ms} ms</td>}
                       <td>
                         {time(
                           current === "timeline" ||
@@ -1181,9 +1121,7 @@ function Workspace({ view }: { view: string }) {
       >
         <SheetContent className="w-full sm:max-w-2xl overflow-y-auto">
           <SheetTitle>{target ? titles[target.view] : "记录"}详情</SheetTitle>
-          <SheetDescription>
-            {detail?.business_user_id || f.uid || "未知用户"} · 北京时间
-          </SheetDescription>
+          <SheetDescription>{f.uid || "未知用户"} · 北京时间</SheetDescription>
           <section className={styles.drawer}>
             {stack.length > 1 && (
               <button
@@ -1232,14 +1170,6 @@ function Workspace({ view }: { view: string }) {
               <>
                 <h2>{label(detail.direction || detail.kind)}</h2>
                 <p>{detail.content}</p>
-                {target?.view === "requests" && (
-                  <>
-                    <h3>请求输入</h3>
-                    <pre>{detail.request_input ?? "未采集"}</pre>
-                    <h3>响应输出</h3>
-                    <pre>{detail.response_output ?? "未采集"}</pre>
-                  </>
-                )}
                 {detail.body && (
                   <pre>{JSON.stringify(detail.body, null, 2)}</pre>
                 )}
@@ -1287,33 +1217,12 @@ function Workspace({ view }: { view: string }) {
                       查看当前来源
                     </button>
                   )}
-                {(target?.view === "jobs" || target?.view === "audits") && (
-                  <Link
-                    href={href("requests", {
-                      task: detail.version || detail.id,
-                    })}
-                  >
-                    查看关联请求 →
-                  </Link>
-                )}
-                {detail.task_id && detail.dataset === "extended" && (
-                  <Link
-                    href={href("jobs", {
-                      uid: detail.business_user_id || f.uid,
-                      item: detail.task_id,
-                    })}
-                  >
-                    查看同步任务 →
-                  </Link>
-                )}
                 <dl>
                   {Object.entries(detail)
                     .filter(
                       ([k]) =>
                         ![
                           "content",
-                          "request_input",
-                          "response_output",
                           "body",
                           "related",
                           "evidence",

@@ -5,7 +5,7 @@ from collections import Counter
 
 import httpx
 from personainsight.core.config import configure
-from personainsight.core.credentials import DASHBOARD_URL, SERVER_URL, secret
+from personainsight.core.credentials import DASHBOARD_URL, SERVER_URL
 from personainsight.engine.knowledge import LEVELS, metadata
 from personainsight.engine.lifecycle.policy import category
 from personainsight.engine.observations import CATEGORIES, DIRECTION_GROUP, MODELS
@@ -23,7 +23,9 @@ def run(user="zhang"):
         assert client.get(SERVER_URL + "/memories").status_code == 401
         assert client.get(SERVER_URL + "/site/sources").status_code == 401
         assert read(DASHBOARD_URL + "/api/health")["status"] == "ok"
-        client.headers["X-API-Key"] = secret("server.key")
+        from tests.e2e.test_console import login
+
+        login(client)
         proxy = DASHBOARD_URL + "/mem0-api"
         settings = read(proxy + "/configure")
         assert settings["history_db_path"] == "opengauss://mem0/history"
@@ -40,7 +42,6 @@ def run(user="zhang"):
             for table in (
                 "spark_persona_core_memory_message",
                 "spark_persona_core_auth_api_key",
-                "spark_persona_core_audit_request_log",
                 "spark_persona_core_system_config",
                 "spark_persona_console_auth_refresh_token",
                 "spark_persona_core_source_record",

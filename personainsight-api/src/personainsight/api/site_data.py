@@ -3,13 +3,13 @@
 from collections import Counter
 from typing import Literal
 
-from auth import require_admin
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from personainsight.core.config import DEFAULT_USER, encode
 from personainsight.engine.lifecycle.policy import category, deadline, evaluate
 from personainsight.engine.observations import CATEGORIES, catalog
 from personainsight.engine.profiles import block_filter
+from personainsight.security.identity import require_admin
 from personainsight.services.site import Site
 
 router = APIRouter(prefix="/site", tags=["site"])

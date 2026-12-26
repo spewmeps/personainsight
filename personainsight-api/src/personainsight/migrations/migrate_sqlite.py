@@ -18,7 +18,6 @@ from personainsight.migrations.spark_tables import (
     HISTORY,
     OLD_NAMES,
 )
-from personainsight.providers.memory.mem0.upstream import install_handlers
 from personainsight.repositories.database import (
     initialize,
     legacy_files,
@@ -53,11 +52,7 @@ def migrate():
     pid = RUNTIME / "mem0.pid"
     if pid.exists() and Path(f"/proc/{int(pid.read_text())}/cmdline").exists():
         raise RuntimeError("Stop Mem0 before migration")
-    install_handlers()
-    from server_state import initialize_admin
-
     initialize()
-    initialize_admin()
     backup = RUNTIME / ("sqlite-backup-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
     backup.mkdir(mode=0o700)
     print("Backup:", backup)

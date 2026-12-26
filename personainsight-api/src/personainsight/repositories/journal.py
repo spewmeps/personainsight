@@ -19,7 +19,6 @@ def exclusive(site, automatic):
     try:
         yield True
     finally:
-        site.engine.task_id = None
         site.execute("SELECT pg_advisory_unlock(2013,hashtext(%s))", (site.subject,))
 
 
@@ -65,11 +64,7 @@ class Journal:
             AND completed_at IS NULL LIMIT 1""",
             (site.owner, site.subject),
         ).fetchone():
-            result = site.engine.request(
-                "POST",
-                "/site/index/purge",
-                json={"owner": site.owner, "subject": site.subject},
-            )
+            result = site.engine.purge(site.owner)
             self.counts["deleted"] += result["deleted"]
 
     def recover(self, previous):

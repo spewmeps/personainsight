@@ -37,16 +37,6 @@ export interface ApiKeyCreateResponse {
   created_at: string;
 }
 
-export interface ApiRequestLog {
-  id: string;
-  created_at: string;
-  method: string;
-  path: string;
-  status_code: number;
-  latency_ms: number;
-  auth_type: string;
-}
-
 export type EntityType = "user" | "agent" | "run";
 
 export interface Entity {

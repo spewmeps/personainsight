@@ -4,19 +4,19 @@
 
 ## 本地 Demo 功能概览
 
-真实调用 Mem0 Server、openGauss、阿里云 MaaS、MCP 和 Tavily。用户、行为和站内文章沿用本项目的演示输入，存入 openGauss。没有连接实际 2012 网站的生产账号、鉴权或业务数据库。回答、向量、搜索结果和导读均在运行时产生，服务不可用时不生成替代答案。
+真实调用 PersonaInsight 记忆服务、openGauss、阿里云 MaaS、MCP 和 Tavily。用户、行为和站内文章沿用本项目的演示输入，存入 openGauss。没有连接实际 2012 网站的生产账号、鉴权或业务数据库。回答、向量、搜索结果和导读均在运行时产生，服务不可用时不生成替代答案。
 
 [用户记忆与画像概念设计](../design/concept.html) · [证据追溯示例](../design/concept.html#trace) · [实现评估与验证](../design/concept.html#review)
 
 ## 从网站记录到用户画像
 
-[用户总览](http://127.0.0.1:28999/dashboard/overview) · [请求日志](http://127.0.0.1:28999/dashboard/requests) · [原始数据](http://127.0.0.1:28999/dashboard/sources) · [用户画像](http://127.0.0.1:28999/dashboard/profiles) · [同步任务](http://127.0.0.1:28999/dashboard/jobs) · [操作说明](dashboard.md)
+[用户总览](http://127.0.0.1:28999/dashboard/overview) · [原始数据](http://127.0.0.1:28999/dashboard/sources) · [用户画像](http://127.0.0.1:28999/dashboard/profiles) · [同步任务](http://127.0.0.1:28999/dashboard/jobs) · [操作说明](dashboard.md)
 
 使用业务 ID 100001 或 100002 选择用户，Dashboard 统一展示扩展集，无需选择数据集。总览整合基本资料、数据统计、用户档案和已发布画像。档案按专业能力、技术关注、参与项目、荣誉与成果展示客观记录。点击画像卡片可追溯到原始记录，再反查关联记忆。来源、观察和画像页保留分类分析入口。未发布的版本可查原始数据及同步状态。
 
 ## 代码目录
 
-本地 [命令行入口](../../example/__main__.py) 和 [MCP 入口](../../personainsight-api/src/personainsight/mcp/__main__.py) 分别启动命令行和 MCP 服务。Mem0 HTTP 服务由 [HTTP 入口](../../personainsight-api/src/personainsight/api/http_api.py) 启动，首次启动从固定的上游提交下载 12 个原版 Python 模块，校验后缓存到用户目录，后续可离线加载。[站点 API](../../personainsight-api/src/personainsight/api/application.py) 与 [Dashboard 完整源码](../../personainsight-console) 独立维护。详见[部署边界与上游校验](../deployment/mem0-upstream.md)。
+本地 [命令行入口](../../example/__main__.py) 和 [MCP 入口](../../personainsight-api/src/personainsight/mcp/__main__.py) 分别启动命令行和 MCP 服务。HTTP 服务使用项目自己的 FastAPI 路由，详见[记忆服务部署与升级](../deployment/mem0-upstream.md)。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -71,7 +71,7 @@ MEM0_AUTO_WORKER=0 ./scripts/dev/run_stack.sh  # 临时跳过 Worker
 
 ### 本地验证
 
-无需模型密钥即可运行 `./scripts/run_example.sh list`、`./scripts/run_example.sh preview` 和 `.venv/bin/python -m unittest discover`。首次运行 `.venv/bin/python -m tests.integration.test_upstream` 需要下载并校验 Mem0 模块。数据库启动后可用 `TEST_PROFILE_DB=1 .venv/bin/python -m unittest discover` 包含数据库测试。真实联调需另行配置服务。
+无需模型密钥即可运行 `./scripts/run_example.sh list`、`./scripts/run_example.sh preview` 和 `.venv/bin/python -m unittest discover`。数据库启动后可用 `TEST_PROFILE_DB=1 .venv/bin/python -m unittest discover` 包含数据库测试。真实联调需另行配置服务。
 
 本地默认使用独立的 openGauss 端口 25432、25433、API 端口 28888 和 Dashboard 端口 28999。首次启动会创建本项目自己的数据库和凭据。请勿复制其他实例的运行目录。[后端容器](../deployment/compose.md) 也从根目录 `.env` 获取资源参数，容器必须能访问配置的 API 和数据库。
 
@@ -81,7 +81,7 @@ MEM0_AUTO_WORKER=0 ./scripts/dev/run_stack.sh  # 临时跳过 Worker
 
 [DataVec 适配器](../../personainsight-api/src/personainsight/providers/vector_store.py) 使用 1024 维向量精确余弦排序和原生 BM25。每个嵌入模型与维度组合使用独立表。业务原文、发布清单、历史和管理数据均存放在同一个 openGauss 数据库中。升级 Mem0 SDK 时须复测自定义 Provider 注册。
 
-**仅从旧 OpenSearch 升级时执行一次。** 请先暂停写入、停止旧 Mem0 API，保留原 OpenSearch 在 19200 运行。依次执行 `./scripts/database/run_opengauss.sh`、`.venv/bin/python -m personainsight.migrations.migrate_opensearch`，核对成功后再启动 UI。迁移脚本仅向空表导入当前模型对应的记忆和可选实体集合，非空表只比对，不覆盖。旧库不接收切换后的写入，回退前需核对增量和撤回。全新部署跳过迁移。
+**仅从旧 OpenSearch 升级时执行一次。** 请先暂停写入、停止旧 PersonaInsight API，保留原 OpenSearch 在 19200 运行。依次执行 `./scripts/database/run_opengauss.sh`、`.venv/bin/python -m personainsight.migrations.migrate_opensearch`，核对成功后再启动 UI。迁移脚本仅向空表导入当前模型对应的记忆和可选实体集合，非空表只比对，不覆盖。旧库不接收切换后的写入，回退前需核对增量和撤回。全新部署跳过迁移。
 
 `.venv/bin/python -m tests.integration.test_opengauss` 使用独立临时测试表验证增删改查、中文关键词、过滤与分页，不调用模型。
 
@@ -110,7 +110,7 @@ cat .runtime/dashboard.password
 
 当用户明确询问本人的当前画像，且模型判定摘要足够时，Context Agent 用一次 `query_user_data` 合并读取所需字段。返回齐全后直接组装证据，缺项则继续检索。其他任务中，同一轮发出的独立工具调用可以并发执行，分页和基于结果的补查需要等待上一轮。
 
-日志中的“第 N 轮推理”在模型调用前打印，“此前已发出”统计已发出的站内查询。按“自动召回”编号计算工具请求次数，服务端的 `tool_call` 是同一请求的执行日志。合并查询直接命中时 `context_rounds=0`，任务识别和回答生成单独计。
+日志中的“第 N 轮推理”在模型调用前打印，“此前已发出”统计已发出的站内查询。按“自动召回”编号计算工具请求次数。合并查询直接命中时 `context_rounds=0`，任务识别和回答生成单独计。
 
 Context Agent 只有两个只读 MCP 工具。模型根据问题自行选择工具、知识层级、来源和时间范围。
 
@@ -128,7 +128,7 @@ Context Agent 只有两个只读 MCP 工具。模型根据问题自行选择工�
 
 openGauss 保留原始记录和治理信息。每条已发生、可见且未被纠正策略排除的记录都有独立的 Fact 向量。历史查询可包含已过期记录，当前画像只依据符合归纳条件的证据。站内文章出处来自行为记录，无法搜索站内未读目录。Dashboard 仍可查看证据。
 
-从旧版升级时先重启本项目的 Mem0 Server 和 Dashboard，再对现有用户、数据集各执行一次同步。首次扩展集同步会真实调用嵌入模型，后续复用未变化的索引。执行 `./scripts/run_example.sh ui` 时已运行的服务不会自动重启。
+从旧版升级时先重启本项目的 PersonaInsight 记忆服务 和 Dashboard，再对现有用户、数据集各执行一次同步。首次扩展集同步会真实调用嵌入模型，后续复用未变化的索引。执行 `./scripts/run_example.sh ui` 时已运行的服务不会自动重启。
 
 终端默认分色展示每轮模型调用、工具参数、查询序号、耗时和实际返回正文。【自动召回】表示 Context Agent 选择的站内工具。蓝色显示中间结果，紫色标明送入模型的内容，绿色显示最终回答。多个查询并发时按 #序号对应请求和返回。日志会包含个人画像、用户原话及文章内容，请注意终端录屏和日志文件的访问范围。
 
@@ -266,7 +266,7 @@ export MEM0_TENANT=walkthrough
 | 原始记录、策略、发布清单 | `spark_persona_core_source_record`、`spark_persona_core_sync_user_state` |
 | 同步任务、待处理标记、并发控制 | `spark_persona_core_sync_task`、`spark_persona_core_sync_pending_user`、`spark_persona_core_source_revision` |
 | 记忆历史、每个作用域最近 10 条消息 | `spark_persona_core_memory_history`、`spark_persona_core_memory_message` |
-| 管理账号、密钥、刷新令牌、请求日志、配置 | `spark_persona_console_auth_account`、`spark_persona_core_auth_api_key`、`spark_persona_console_auth_refresh_token`、`spark_persona_core_audit_request_log`、`spark_persona_core_system_config` |
+| 管理账号、密钥、刷新令牌、配置 | `spark_persona_console_auth_account`、`spark_persona_core_auth_api_key`、`spark_persona_console_auth_refresh_token`、`spark_persona_core_system_config` |
 | 正文、元数据、向量和全文索引 | `spark_persona_core_memory_vector_<模型与维度摘要>` |
 
 [存储流程图](../assets/storage-flow.svg)展示从导入到发布的过程。站点按租户、数据集、用户锁定对应的版本行。原文与待处理标记一起提交，受管记忆的向量与历史同事务提交，业务清单另行提交，发布前仍需对账。Worker 通过 openGauss 会话锁串行处理同一主体。测试隔离请设置不同的 `MEM0_TENANT`。

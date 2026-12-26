@@ -118,27 +118,27 @@ def ensure_api(progress, *, debug=False):
     timeout = number("MEM0_START_TIMEOUT", 300)
     deadline = started + timeout
     next_report = started + 5
-    progress(f"检查 Mem0 API {SERVER_URL} 的 /health 和 /ready")
+    progress(f"检查 PersonaInsight API {SERVER_URL} 的 /health 和 /ready")
     with httpx.Client(base_url=SERVER_URL, timeout=3, trust_env=False) as client:
         state = _probe(client)
         if state == "就绪":
-            progress("Mem0 API 已启动并就绪，复用现有服务")
+            progress("PersonaInsight API 已启动并就绪，复用现有服务")
             return
         if not local:
             raise RuntimeError(
-                f"Mem0 API {SERVER_URL} {state}，请检查配置的后端服务，仅自动启动本机 Demo API"
+                f"PersonaInsight API {SERVER_URL} {state}，请检查配置的后端服务，仅自动启动本机 Demo API"
             )
         with _startup_lock(deadline):
             state = _probe(client)
             child = None
             if state == "未监听":
-                progress("本地 Mem0 API 未启动，正在后台启动，日志见 .runtime/mem0.log")
+                progress("本地 PersonaInsight API 未启动，正在后台启动，日志见 .runtime/mem0.log")
                 log = RUNTIME / "mem0.log"
                 offset = log.stat().st_size if log.exists() else 0
                 child = _start()
-                progress(f"Mem0 API PID={child.pid}，最长等待 {timeout} 秒")
+                progress(f"PersonaInsight API PID={child.pid}，最长等待 {timeout} 秒")
             elif state == "等待就绪":
-                progress("Mem0 API 已启动，等待 /ready 就绪")
+                progress("PersonaInsight API 已启动，等待 /ready 就绪")
             try:
                 while state != "就绪":
                     exited = child is not None and child.poll() is not None
@@ -146,17 +146,17 @@ def ensure_api(progress, *, debug=False):
                         offset = _relay(offset, progress)
                     if exited:
                         raise RuntimeError(
-                            f"Mem0 API 启动失败，退出码 {child.returncode}，请检查 .runtime/mem0.log"
+                            f"PersonaInsight API 启动失败，退出码 {child.returncode}，请检查 .runtime/mem0.log"
                         )
                     now = time.monotonic()
                     if now >= next_report:
                         progress(
-                            f"等待 Mem0 API，已用 {now - started:.0f} 秒，{SERVER_URL} {state}，日志 .runtime/mem0.log"
+                            f"等待 PersonaInsight API，已用 {now - started:.0f} 秒，{SERVER_URL} {state}，日志 .runtime/mem0.log"
                         )
                         next_report = now + 5
                     if now >= deadline:
                         raise RuntimeError(
-                            f"Mem0 API 就绪超时（{state}），请检查 {SERVER_URL}/ready 和 .runtime/mem0.log"
+                            f"PersonaInsight API 就绪超时（{state}），请检查 {SERVER_URL}/ready 和 .runtime/mem0.log"
                         )
                     time.sleep(0.5)
                     state = _probe(client)
@@ -172,10 +172,10 @@ def ensure_api(progress, *, debug=False):
                     (RUNTIME / "mem0.pid").unlink(missing_ok=True)
                 raise
             if child is None:
-                progress("Mem0 API 已启动并就绪，复用现有服务")
+                progress("PersonaInsight API 已启动并就绪，复用现有服务")
             else:
                 if debug:
                     _relay(offset, progress)
                 progress(
-                    f"本地 Mem0 API 已自动启动并就绪，PID={child.pid}，日志见 .runtime/mem0.log"
+                    f"本地 PersonaInsight API 已自动启动并就绪，PID={child.pid}，日志见 .runtime/mem0.log"
                 )

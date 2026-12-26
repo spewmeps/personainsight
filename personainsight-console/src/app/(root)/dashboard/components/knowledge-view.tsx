@@ -351,7 +351,7 @@ function Panel({
       );
       setMatches(data.results.map((x) => x.id).filter((id) => items[id]));
     } catch {
-      setSearchError("检索失败，请检查 Mem0 Server。");
+      setSearchError("检索失败，请检查 PersonaInsight API。");
     } finally {
       setBusy(false);
     }

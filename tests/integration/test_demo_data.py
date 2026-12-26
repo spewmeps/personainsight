@@ -61,8 +61,9 @@ class DemoDataTests(TestCase):
     def test_setup_rollback_and_scoped_cleanup(self):
         self.assertEqual(self.remove(), 0)
         database.ensure_demo_tables(self.report)
-        self.assertIn("补建 30 张", self.messages[-1])
-        self.cur.execute("DROP TABLE spark_persona_core_audit_request_log")
+        self.assertIn("补建 27 张", self.messages[-1])
+        self.assertNotIn("audit_request", " ".join(self.messages))
+        self.cur.execute("DROP TABLE spark_persona_core_auth_api_key")
         database.ensure_demo_tables(self.report)
         self.assertIn("补建 1 张", self.messages[-1])
 

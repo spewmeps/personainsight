@@ -2,16 +2,12 @@
 
 import asyncio
 import inspect
-import os
-import sys
 from collections import Counter
 from contextlib import closing
 from contextvars import ContextVar
-from time import monotonic
 
 from pydantic import ConfigDict, ValidationError, create_model
 
-from personainsight.core.config import digest, encode
 from personainsight.services.site import Site
 from personainsight.tools import memory, profile, retrieval
 
@@ -78,7 +74,6 @@ def execute(name, args, site):
 
 
 async def invoke(name, arguments, site=None):
-    started = monotonic()
     outcome = "denied"
     try:
         if name not in (READ if site is not None else allowed.get()):
@@ -94,24 +89,10 @@ async def invoke(name, arguments, site=None):
         except ValueError:
             outcome = "invalid"
             raise ValueError("工具参数错误，请检查输入及版本") from None
-        except Exception:
+        except Exception:  # noqa: BLE001 - hide provider errors at the transport boundary
             raise RuntimeError("调用失败，请检查参数、来源版本及画像发布状态") from None
         outcome = "ok"
         return result
     finally:
         label = name if name in TOOLS else "unknown"
         counts[label, outcome] += 1
-        subject = principal.get(None) if site is None else site.subject
-        print(
-            encode(
-                {
-                    "event": "tool_call",
-                    "tool": label,
-                    "result": outcome,
-                    "subject": digest([os.getenv("MEM0_TENANT", "demo"), subject])[:16],
-                    "latency_ms": round((monotonic() - started) * 1000, 1),
-                }
-            ),
-            file=sys.stderr,
-            flush=True,
-        )

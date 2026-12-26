@@ -20,7 +20,7 @@
 |---|---|
 | [站点存储](../../personainsight-api/src/personainsight/repositories/local.py) | 演示源为随项目提供的 JSON。openGauss 持久保存按用户隔离的原文、策略、变更标记和发布结果。事件和授权消息可增量导入。没有生产组织、登录、ACL 服务或第三方业务数据直连 |
 | [后台加工](../../personainsight-api/src/personainsight/services/site.py) | openGauss 会话锁按主体串行。源变更与待加工标记同事务，Worker 按快照查增量，失败分别等待 5、30、120 秒。手动 sync 也会读取真实向量清单对账。可选[画像调度器](../deployment/profile-scheduling.md)支持 Agent 提权和分时调度。跨机租约与共享限额见[架构演进](production-architecture.md#4-架构演进) |
-| [记忆服务](../../personainsight-api/src/personainsight/providers/memory/mem0/client.py) | 通过带 API Key 的 HTTP 请求访问复用官方 Mem0 Server 路由的站点 API。Server 使用 Mem0 OSS 2.2.1 和 openGauss Lite 8.0.0-RC1，按嵌入模型与维度区分表，按租户、数据集、用户与实例生成主体。共享的 history 表 按记忆 ID 清理，单主体按 ID 游标分页对账。检索按发布 ID 和原文再次核验 |
+| [记忆服务](../../personainsight-api/src/personainsight/providers/memory/mem0/client.py) | 默认调用进程内 SDK，显式远程模式使用带服务密钥的站点 API。 |
 | [四层记忆与画像](knowledge-levels.md) | 事实、明确关注、行为归纳和画像共用 Mem0。画像按类型更新，消费时按主体、层级和生效状态读取并对照发布清单核验来源。六组 15 个方向按证据归纳，汇总为 4 份可独立更新的心智模型 |
 | 发布和撤回 | 快照包含数据集、主体、可见记录、模型、时间边界和控制项。变更后旧快照整体失效。撤回后按反向引用清理受影响的记忆及历史，按剩余证据重算。旧库备份与原始输入文件不在清理范围。未提供跨模型集合自动迁移 |
 | [MCP](../../personainsight-api/src/personainsight/mcp/server.py) 与 [对话运行时](../../example/agent/runtime.py) | LangGraph 串联两个 create_agent。Context Agent 自主选择只读 MCP 工具，Answer Agent 仅能使用获准的 tavily_search。导读由独立节点生成 |
@@ -36,7 +36,7 @@
 flowchart LR
   S[网站事件与授权] --> B[(openGauss 业务表)]
   B --> W[后台 Worker]
-  W -->|内部写入和清理| M[Mem0 Server]
+  W -->|内部写入和清理| M[PersonaInsight 记忆服务]
   D[项目 Dashboard] -->|管理 API| M
   M --> Q[(openGauss)]
   M --> H[(独立 history 库)]
@@ -85,7 +85,7 @@ flowchart TD
     P --> I[Context Agent · 模型识别任务、所需资料和联网需求]
     I --> C[Context Agent · create_agent 自主选择查询与补查]
     C <-->|只读 MCP| M[search_memories / query_user_data]
-    M <--> S[Mem0 Server / openGauss]
+    M <--> S[PersonaInsight 记忆服务 / openGauss]
     M -->|权限和发布清单校验| DB[(openGauss)]
     C --> K[模型选定本轮资料编号和公开检索词]
     K --> A[assemble_context · 校验授权与版本、去重、按编号取原文]
@@ -122,7 +122,7 @@ flowchart TD
 Context Agent 自主选择时间参数，工具层校验参数并绑定当前用户和站点回放日期。MCP 不允许模型设置 as_of。单日 event_date 和范围 start、end 互斥。北京时间按自然日计算，用户说“12 月 1 日至 21 日”时传 [12 月 1 日, 12 月 22 日)。历史记录的可检索性和当前生效状态相互独立。需要当前有效证据时传 status=active。
 
 1. Fact 的时间锚点取 occurred_at。Memory、Observation、Profile 使用有日期的证据中最新一条的发生时间，另存最早证据时间。无日期的记录不匹配日期范围，不指定日期时保留原分。时间窗口针对最新证据日，不能据此还原当时的历史画像。
-2. Mem0 Server 通过 POST /search 的可选 search_time 对象接收日期和模式。请求上下文隔离各自的日期范围。向量查询和 BM25 查询都在召回前应用相同的主体、元数据和日期过滤。query_user_data 的精确计数和游标分页使用相同日期边界，不参与时间评分。
+2. PersonaInsight 记忆服务 通过 POST /search 的可选 search_time 对象接收日期和模式。请求上下文隔离各自的日期范围。向量查询和 BM25 查询都在召回前应用相同的主体、元数据和日期过滤。query_user_data 的精确计数和游标分页使用相同日期边界，不参与时间评分。
 3. 未使用其他排序时，semantic 直接保留 Mem0 分数及顺序。balanced 的默认权重为 0.3，半衰期 14 天。recent 的默认权重为 0.7，半衰期 7 天。后两者允许覆盖 time_weight（0 到 1）和 half_life_days（1 到 3650）。权重为 0 时沿用原排序。
 4. 启用时间、行为或热度重排时，服务在 Mem0 的前 2,000 个候选内计算 `score = base_score × (1 − w + w × 2^(−age_days / H)) × behavior_weight`，默认按调整分降序返回 Top-K，热度模式优先按本人匹配的文章互动次数排序。base_score 是 Mem0 的原始综合分。age_days 由站点当前日期减时间锚点日期得到，最小为 0。超过候选窗口时，temporal.candidate_limit 会标记上限，终端提示缩小查询范围。只把最终命中发给模型。对更多数据需评估候选覆盖率和响应时间。
 5. 工具结果在 temporal 中返回模式、原分、参考日期、年龄、权重、半衰期和实际乘数。终端打印分数变化。回答上下文保留业务日期与证据时间，省略内部评分。详见[评分实现](../../personainsight-api/src/personainsight/engine/retrieval/temporal.py)和[真实联调测试](../../tests/evaluation/test_temporal.py)。

@@ -70,6 +70,16 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE() {
   const cookieStore = await cookies();
+  const token = cookieStore.get(COOKIE_NAME)?.value;
   cookieStore.delete(COOKIE_NAME);
+  if (token) {
+    const response = await fetch(`${getServerApiUrl()}/auth/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: token }),
+    }).catch(() => null);
+    if (!response || (!response.ok && response.status !== 401))
+      return NextResponse.json({ error: "Logout failed" }, { status: 503 });
+  }
   return NextResponse.json({ ok: true });
 }

@@ -9,12 +9,9 @@ from uuid import uuid4
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from opentelemetry.trace import SpanKind
-from starlette.datastructures import Headers, MutableHeaders
+from starlette.datastructures import MutableHeaders
 
-from personainsight.core.config import encode
 from personainsight.core.credentials import secret
-from personainsight.observability.telemetry import propagation, tracer
 from personainsight.repositories.database import SCHEMA_VERSION, transaction
 
 counts = Counter()
@@ -44,47 +41,11 @@ class Telemetry:
             await send(message)
 
         try:
-            with tracer().start_as_current_span(
-                "HTTP " + scope["method"],
-                kind=SpanKind.SERVER,
-                context=propagation.extract(Headers(scope=scope)),
-                record_exception=False,
-                set_status_on_exception=False,
-            ) as span:
-                await self.app(scope, receive, respond)
-                span.set_attribute("http.response.status_code", status)
-                span.set_attribute("persona.request_id", trace)
-                span.update_name(
-                    scope["method"]
-                    + " "
-                    + (
-                        "/mcp"
-                        if scope["path"] == "/mcp"
-                        else getattr(scope.get("route"), "path", "unmatched")
-                    )
-                )
+            await self.app(scope, receive, respond)
         finally:
             elapsed = monotonic() - started
             counts[status] += 1
             counts["elapsed"] += elapsed
-            route = (
-                "/mcp"
-                if scope["path"] == "/mcp"
-                else getattr(scope.get("route"), "path", "unmatched")
-            )
-            print(
-                encode(
-                    {
-                        "event": "http",
-                        "route": route,
-                        "method": scope["method"],
-                        "status": status,
-                        "trace_id": trace,
-                        "latency_ms": round(elapsed * 1000, 1),
-                    }
-                ),
-                flush=True,
-            )
 
 
 def install(app):

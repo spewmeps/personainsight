@@ -178,7 +178,7 @@ export default function MemoriesPage() {
             {`curl -X POST ${apiUrl}/memories \\
   -H "X-API-Key: <your-key>" \\
   -H "Content-Type: application/json" \\
-  -d '{"messages": [{"role": "user", "content": "I like hiking"}], "user_id": "alice"}'`}
+  -d '{"messages": [{"role": "user", "content": "I like hiking"}]}'`}
           </pre>
           <a
             href="https://docs.mem0.ai/open-source/features/rest-api#memory-operations"

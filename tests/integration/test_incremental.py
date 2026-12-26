@@ -109,14 +109,9 @@ def check(site, other):
     )
     verify_native_rollback(site, mid)
     apply(site, [delete])
-    native = site.engine.request
-
-    def interrupted(method, path, **kwargs):
-        if path == "/site/index/purge":
-            raise TimeoutError("Injected before purge")
-        return native(method, path, **kwargs)
-
-    with patch.object(site.engine, "request", interrupted):
+    with patch.object(
+        site.engine, "purge", side_effect=TimeoutError("Injected before purge")
+    ):
         try:
             site.sync()
         except TimeoutError:
@@ -181,18 +176,16 @@ def check(site, other):
     site.ingest_events([{**body, "event_id": "response-lost"}])
     written = []
 
-    def lost(method, path, **kwargs):
-        response = native(method, path, **kwargs)
-        if (
-            path == "/memories"
-            and kwargs.get("json", {}).get("metadata", {}).get("document_id")
-            == "event:response-lost"
-        ):
+    native = site.engine.add
+
+    def lost(text, metadata, infer):
+        response = native(text, metadata, infer)
+        if metadata.get("document_id") == "event:response-lost":
             written.extend(r["id"] for r in response["results"])
-            raise TimeoutError("Injected after HTTP commit")
+            raise TimeoutError("Injected after commit")
         return response
 
-    with patch.object(site.engine, "request", lost):
+    with patch.object(site.engine, "add", lost):
         try:
             site.sync()
         except TimeoutError:
@@ -214,10 +207,17 @@ def check(site, other):
             f"DELETE FROM {table} WHERE subject=%s AND id=%s", (site.subject, missing)
         )
         assert cur.rowcount == 1
-    assert site.engine.history(missing)
+    from personainsight.providers.memory.mem0.history import (
+        HISTORY_URI,
+        OpenGaussHistory,
+    )
+
+    assert OpenGaussHistory(HISTORY_URI).get_history(missing)
     assert next(iter(sweep(audit=True)))["state"] == "succeeded"
     recovered = site.publication()["memories"]
-    assert missing not in recovered and not site.engine.history(missing)
+    assert missing not in recovered and not OpenGaussHistory(HISTORY_URI).get_history(
+        missing
+    )
     assert any("event:response-lost" in c["refs"] for c in recovered.values())
     print(
         "PASS periodic audit repaired missing fact and cleared orphan history",

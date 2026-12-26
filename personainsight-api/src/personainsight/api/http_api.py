@@ -1,25 +1,19 @@
-"""Start the site API with the pinned, unmodified upstream Mem0 handlers."""
+"""Start the site API with PersonaInsight authentication and the local SDK."""
 
 import os
 
 from personainsight.core.config import configure
-from personainsight.core.credentials import service_env
+from personainsight.core.credentials import secret
 from personainsight.core.resources import API_HOST, API_PORT
-from personainsight.providers.memory.mem0.upstream import install_handlers
+from personainsight.providers.memory.mem0.runtime import get_memory_instance
 
 
 def create_app(*, extra_router=None, progress=None):
     configure()
-    service_env()
-    # Upstream uses absolute imports for db and server_state. Resolve these two
-    # deployment dependencies locally, then load all other modules upstream.
-    if progress:
-        progress("校验 Mem0 接口缓存")
-    install_handlers(progress)
-    if progress:
-        progress("加载向量存储和历史记录模块")
-    from personainsight.providers.memory.mem0 import history
-    from personainsight.providers.vector_store import register
+    # A server process must never call itself through the remote client.
+    os.environ["MEM0_SERVER_URL"] = ""
+    secret("jwt.key")
+    secret("server.key")
     from personainsight.repositories.database import initialize, legacy_files
 
     if legacy_files():
@@ -31,9 +25,10 @@ def create_app(*, extra_router=None, progress=None):
     initialize()
     if progress:
         progress("数据库初始化完成，注册向量存储和 API 路由")
-    history.register()
-    register()
-    from personainsight.api.application import app
+    get_memory_instance()
+    from personainsight.api.application import build_app
+
+    app = build_app()
     from personainsight.mcp import public
     from personainsight.observability import operations
 

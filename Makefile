@@ -32,7 +32,6 @@ test:
 	$(PY) -m unittest discover -s personainsight-api/tests
 	node --test personainsight-console/tests/*.test.mjs
 	$(PY) -m unittest discover
-	$(PY) -m tests.integration.test_upstream
 	cd example && ./run_demo.sh list >/dev/null
 	./scripts/run_example.sh preview >/dev/null
 integration:

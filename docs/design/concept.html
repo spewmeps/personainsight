@@ -75,7 +75,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <text class="hint" x="805.0" y="110">有效性判断、规则与模型归纳</text>
 <text class="hint" x="805.0" y="133">按主体加锁、差异写入</text>
 </a>
-<a href="#concept"><rect x="670" y="203" width="270" height="104" rx="11" fill="#e7f6f1" stroke="#8fcaba"/><text x="805.0" y="234" class="hd">Mem0 Server</text>
+<a href="#concept"><rect x="670" y="203" width="270" height="104" rx="11" fill="#e7f6f1" stroke="#8fcaba"/><text x="805.0" y="234" class="hd">PersonaInsight API</text>
 <text class="hint" x="805.0" y="261">Fact · Memory</text>
 <text class="hint" x="805.0" y="284">Observation · Profile</text>
 </a>
@@ -121,7 +121,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <div class="scroll"><table><thead><tr><th>组件</th><th>入口或端口</th><th>承担的工作</th></tr></thead><tbody>
 <tr><td>站点与同步</td><td>python -m backend.demo · sync / worker</td><td>导入模拟源，写 openGauss，计算主体与版本，组织生成和发布。整套服务默认启动 worker-all。</td></tr>
 <tr><td>MCP</td><td>python -m backend.server · stdio</td><td>由 Agent 拉起子进程。用户与数据集由父进程设置，工具参数不允许改选主体。</td></tr>
-<tr><td>Mem0 Server</td><td>127.0.0.1:28888</td><td>项目 FastAPI 服务复用原版 Server 路由，openGauss 由项目适配。校验凭据，处理记忆读写、批量事实索引和业务分页，管理历史与请求记录。</td></tr>
+<tr><td>PersonaInsight API</td><td>127.0.0.1:28888</td><td>项目使用自研 FastAPI 路由，openGauss 由项目适配。校验凭据，处理记忆读写、批量事实索引和业务分页，管理记忆历史。</td></tr>
 <tr><td>openGauss Lite 8.0.0-RC1</td><td>本地套接字 · 25432</td><td>按嵌入配置建表。使用 DataVec 精确余弦检索和原生 BM25 索引，按主体、元数据和日期过滤。</td></tr>
 <tr><td>Dashboard</td><td>127.0.0.1:28999</td><td><a href="http://127.0.0.1:28999/dashboard/overview">用户总览</a>按业务 ID 查询，页面统一展示扩展集。用户中心、记忆管理、同步与治理、系统管理分别展示档案、来源与知识、异步任务和请求追踪。</td></tr>
 <tr><td>外部模型与搜索</td><td>按本地环境配置</td><td>大模型处理归纳、意图和回答，嵌入服务生成向量。获准联网时 Tavily 接收受限公开检索词。</td></tr>
@@ -371,7 +371,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 ./scripts/run_demo.sh document event:E009 --dataset extended</pre>
 <p>首次启动与同步步骤见 <a href="../README.md">运行说明</a>。<code>python -m tests.test_temporal</code> 使用真实嵌入服务，<code>python -m tests.test_live</code> 会创建测试命名空间并调用付费接口，运行前需确认环境与额度。</p></section>
 <section id="refs" class="refs"><h2>设计与实现资料</h2>
-<h3>运行与数据</h3><a href="../README.md">运行说明 ↗</a><a href="mem0-upstream.md">上游版本与本地改动 ↗</a><a href="../data/user_data/100001.md">张三模拟记录 ↗</a><a href="../data/user_data/100001_daily.md">按日分组 ↗</a><a href="../data/fixtures/question_articles.json">导读输入 ↗</a><a href="../scripts/run_stack.sh">服务启动脚本 ↗</a>
+<h3>运行与数据</h3><a href="../README.md">运行说明 ↗</a><a href="../deployment/mem0-upstream.md">服务部署与升级 ↗</a><a href="../data/user_data/100001.md">张三模拟记录 ↗</a><a href="../data/user_data/100001_daily.md">按日分组 ↗</a><a href="../data/fixtures/question_articles.json">导读输入 ↗</a><a href="../scripts/run_stack.sh">服务启动脚本 ↗</a>
 <h3>记忆生成与治理</h3><a href="../backend/common/mem0.py">差异写入与远端对账 ↗</a><a href="../backend/common/llm.py">摘要模型调用 ↗</a><a href="../backend/storage/local.py">原文与权限 ↗</a><a href="../backend/storage/observations.py">证据分组与观察 ↗</a><a href="../backend/storage/knowledge.py">四层元数据 ↗</a><a href="../backend/sync/worker.py">同步与发布 ↗</a><a href="../backend/common/mem0.py">写入与对账 ↗</a><a href="../backend/lifecycle/policy.py">生命周期 ↗</a><a href="../backend/lifecycle/clock.py">时钟边界 ↗</a>
 <h3>检索与交互</h3><a href="../backend/retrieval/memories.py">检索与校验 ↗</a><a href="../backend/retrieval/temporal.py">时间乘数 ↗</a><a href="../backend/server/site_vectors.py">候选排序 ↗</a><a href="../backend/server/site_index.py">批量写入与统计 ↗</a><a href="../backend/server/mcp.py">MCP 工具 ↗</a><a href="../backend/agent/context.py">上下文选择 ↗</a><a href="../backend/agent/runtime.py">对话编排 ↗</a><a href="../backend/agent/guide.py">导读补查 ↗</a><a href="../backend/question_agent/agent.py">问题校验 ↗</a>
 <h3>验证与演进</h3><a href="../tests/test_stack.py">服务与数据校验 ↗</a><a href="../tests/test_temporal.py">时间检索测试 ↗</a><a href="../tests/test_live.py">端到端测试 ↗</a><a href="knowledge-levels.md">知识分层 ↗</a><a href="production-architecture.md">生产目标设计 ↗</a>

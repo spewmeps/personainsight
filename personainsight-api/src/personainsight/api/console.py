@@ -6,25 +6,24 @@ from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 
-from auth import require_admin
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, ValidationError
-from server_state import get_memory_instance
 
 from personainsight.core.config import ACCOUNTS, TZ, digest, encode
 from personainsight.engine.knowledge import LEVELS, restore
 from personainsight.engine.lifecycle.policy import category, deadline
 from personainsight.engine.observations import CATEGORIES
 from personainsight.engine.profiles import block_filter
+from personainsight.providers.memory.mem0.runtime import get_memory_instance
 from personainsight.repositories.console import (
     OPERATIONS,
-    REQUEST_SQL,
     conversation_sql,
     conversations,
     rows,
     source_sql,
 )
 from personainsight.repositories.database import owner_id, transaction
+from personainsight.security.identity import require_admin
 from personainsight.services.site import Site
 from personainsight.services.user_summary import summarize, user_row
 from personainsight.workers import policy, policy_store
@@ -44,7 +43,6 @@ VIEWS = {
     "changes",
     "deletions",
     "audits",
-    "requests",
     "pending",
     "messages",
 }
@@ -189,15 +187,7 @@ def overview(request: Request, uid: str, dataset: Dataset = "extended"):
 
 def query_data(site, view, level, sources, semantic=""):
     claims = None
-    if view == "requests":
-        if site:
-            sql, args = REQUEST_SQL + "c.subject=%s", [site.subject]
-        else:
-            sql, args = (
-                REQUEST_SQL + "(c.subject IS NULL OR c.subject IN %s)",
-                [tuple(r[3] for r in registry()) or ("",)],
-            )
-    elif view == "messages":
+    if view == "messages":
         sql, args = conversation_sql(site)
     elif view in OPERATIONS:
         sql, args = OPERATIONS[view], [site.owner]
@@ -302,7 +292,6 @@ def records(
     semantic: bool = False,
     threshold: float = Query(0, ge=0, le=1),
 ):
-    from contextlib import nullcontext
 
     if end == date.max:
         end = None
@@ -312,11 +301,7 @@ def records(
         or (level and level not in LEVELS)
     ):
         raise HTTPException(400, "查询条件不正确")
-    with (
-        nullcontext(None)
-        if view == "requests" and not uid
-        else account(request, uid, dataset)
-    ) as site:
+    with account(request, uid, dataset) as site:
         by_score = semantic and keyword.strip() and view in (*LEVEL, "memories")
         sql, args, claims = query_data(
             site, view, level, source, keyword if by_score else ""
@@ -327,7 +312,7 @@ def records(
             clock == "event_at"
             and not (raw or claims is not None or view == "messages")
             or clock == "updated_at"
-            and view in ("pending", "audits", "requests", "messages")
+            and view in ("pending", "audits", "messages")
         ):
             clock = "created_at"
         if item:
@@ -353,13 +338,7 @@ def records(
         elif keyword:
             search = (
                 "concat_ws(' ',content,id,kind"
-                + (
-                    ",trace_id,task_id"
-                    if view == "requests"
-                    else ",version"
-                    if view == "audits"
-                    else ""
-                )
+                + (",version" if view == "audits" else "")
                 + ")"
             )
             filters.append(f"strpos(lower({search}),lower(%s))>0")
@@ -376,13 +355,8 @@ def records(
         if by_score:
             order = "similarity"
         with transaction() as cur:
-            metrics = ""
-            if view == "requests":
-                metrics = (
-                    ",sum(case when state like '2%%' then 1 else 0 end),avg(latency_ms)"
-                )
-            cur.execute("SELECT count(*)" + metrics + base, args)
-            count, *extra = cur.fetchone()
+            cur.execute("SELECT count(*)" + base, args)
+            (count,) = cur.fetchone()
             cur.execute(
                 "SELECT *"
                 + base
@@ -390,16 +364,6 @@ def records(
                 [*args, limit, offset],
             )
             result = rows(cur)
-            if view == "requests" and item and result:
-                cur.execute(
-                    """SELECT request_input,response_output FROM spark_persona_core_audit_request_payload
-                    WHERE request_id=%s AND tenant_id=%s""",
-                    (result[0]["id"], os.getenv("MEM0_TENANT", "demo")),
-                )
-                if payload := cur.fetchone():
-                    result[0].update(
-                        request_input=payload[0], response_output=payload[1]
-                    )
         for row in result:
             if claims is not None:
                 p = row.pop("payload")
@@ -416,7 +380,7 @@ def records(
                 expand(site, row, claims)
             if item and site:
                 row["subject"] = site.subject
-        return {"count": count, "results": result, "metrics": extra}
+        return {"count": count, "results": result}
 
 
 @router.get("/profile-executions")
@@ -473,11 +437,7 @@ def update_profile_policy(
 ):
     if (body.config is None) == (body.restore is None):
         raise HTTPException(422, "请提交一份配置或指定回滚版本")
-    actor = (
-        getattr(admin, "email", None)
-        if getattr(request.state, "auth_type", None) != "admin_api_key"
-        else "管理员 API"
-    )
+    actor = admin.email
     try:
         version = policy_store.publish(
             os.getenv("MEM0_TENANT", "demo"),

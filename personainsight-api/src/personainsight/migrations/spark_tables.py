@@ -4,7 +4,7 @@ import re
 
 from personainsight.repositories.db_driver import sql_module
 
-ADMIN = ("users", "api_keys", "refresh_token_jtis", "settings", "request_logs")
+ADMIN = ("users", "api_keys", "refresh_token_jtis", "settings")
 HISTORY = ("history", "messages")
 V3_NAMES = {
     **{name: "spark_admin_" + name for name in ADMIN},
@@ -19,8 +19,6 @@ V3_NAMES = {
             "site_jobs",
             "site_pending",
             "site_change_log",
-            "site_request_context",
-            "site_request_payload",
             "memory_sync_state",
             "memory_compute_state",
             "memory_source_ref",
@@ -46,7 +44,6 @@ V4_NAMES = {
     "spark_admin_api_keys": "spark_persona_core_auth_api_key",
     "spark_admin_refresh_token_jtis": "spark_persona_console_auth_refresh_token",
     "spark_admin_settings": "spark_persona_core_system_config",
-    "spark_admin_request_logs": "spark_persona_core_audit_request_log",
     "spark_memory_history": "spark_persona_core_memory_history",
     "spark_memory_messages": "spark_persona_core_memory_message",
     "spark_persona_migrations": "spark_persona_core_schema_version",
@@ -56,8 +53,6 @@ V4_NAMES = {
     "spark_site_jobs": "spark_persona_core_sync_task",
     "spark_site_pending": "spark_persona_core_sync_pending_user",
     "spark_site_change_log": "spark_persona_core_source_change_log",
-    "spark_site_request_context": "spark_persona_core_audit_request_context",
-    "spark_site_request_payload": "spark_persona_core_audit_request_payload",
     "spark_memory_sync_state": "spark_persona_core_sync_source_state",
     "spark_memory_compute_state": "spark_persona_core_profile_compute_state",
     "spark_memory_source_ref": "spark_persona_core_memory_source_ref",
@@ -115,8 +110,6 @@ INDEX_NAMES = {
     "profile_runs": "spark_persona_core_schedule_execution_runs_idx",
     "profile_user_runs": "spark_persona_core_schedule_execution_user_idx",
     "ref_by_memory": "spark_persona_core_memory_source_ref_memory_idx",
-    "site_request_by_task": "spark_persona_core_audit_request_context_task_idx",
-    "site_request_by_user": "spark_persona_core_audit_request_context_subject_idx",
 }
 
 
@@ -162,7 +155,6 @@ def _rename_objects(cur, schema, new):
             "spark_persona_core_schedule_",
             "spark_persona_core_sync_",
             "spark_persona_core_profile_user_activity",
-            "spark_persona_core_audit_request_payload",
         )
     ):
         for field in sorted(columns & COLUMN_NAMES.keys()):

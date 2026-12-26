@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  Activity,
   LayoutDashboard,
   History,
   FileText,
@@ -72,7 +71,6 @@ const groups = [
     [
       ["记忆索引", "memories", GalleryVerticalEnd],
       ["实体管理", "entities", Users],
-      ["请求日志", "requests", Activity],
       ["API 密钥", "api-keys", KeyRound],
       ["MCP 工具调试", "tools", Wrench],
       ["模型配置", "configuration", Wrench],

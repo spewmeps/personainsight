@@ -1,6 +1,6 @@
 # PersonaInsight 首次建表
 
-## 一份 SQL 创建全部 32 张表
+## 一份 SQL 创建全部 29 张表
 
 只需复制 [init_all.sql](init_all.sql)。在目标 openGauss 数据库中用有建模式、转移属主和授权权限的 DBA 账号整份执行。数据库及 `mem0app`、`spark` 角色需预先存在，脚本不创建账号或设置密码。需要 DataVec、BM25 和 PL/pgSQL，默认模型为 `text-embedding-v4`，向量维度为 1024。
 
@@ -8,7 +8,7 @@
 gsql -h db.example.internal -p 15432 -U db_admin -d mem0 -v ON_ERROR_STOP=1 -f db/init_all.sql
 ```
 
-也可用支持 openGauss 和 PL/pgSQL 的客户端执行完整脚本。脚本在一个事务中创建 `mem0app` 下的 28 张核心表和 2 张控制台表，以及 `spark2012` 下的 2 张外部来源表。两张来源表都存在时跳过整个来源模块，保留原数据、权限、注释和触发器。仅存在一张时回滚并提示检查。应用模式已有表时拒绝执行。
+也可用支持 openGauss 和 PL/pgSQL 的客户端执行完整脚本。脚本在一个事务中创建 `mem0app` 下的 25 张核心表和 2 张控制台表，以及 `spark2012` 下的 2 张外部来源表。两张来源表都存在时跳过整个来源模块，保留原数据、权限、注释和触发器。仅存在一张时回滚并提示检查。应用模式已有表时拒绝执行。
 
 维护模块 SQL 后，在项目根目录运行 `python3 scripts/database/build_init_sql.py` 更新合集和 Navicat 向量表脚本。执行合集不需要 Python 或其他 SQL 文件。
 
@@ -55,7 +55,6 @@ gsql -h db.example.internal -p 15432 -U mem0app -d mem0 -v ON_ERROR_STOP=1 -f db
 | [core/05_profile.sql](core/05_profile.sql) | 增量计算和用户活跃信号 |
 | [core/06_schedule.sql](core/06_schedule.sql) | 调度策略、队列、执行记录、批次、模型调用和租约 |
 | [core/07_auth.sql](core/07_auth.sql) | API 密钥，签发人关联控制台账号 |
-| [core/08_audit.sql](core/08_audit.sql) | 请求日志、业务上下文和报文 |
 | [core/09_vector.sql](core/09_vector.sql) | 当前模型的向量表和 BM25 索引 |
 
 ## 索引与查询
@@ -63,7 +62,7 @@ gsql -h db.example.internal -p 15432 -U mem0app -d mem0 -v ON_ERROR_STOP=1 -f db
 - 任务历史按租户、状态和执行编号翻页。定时任务统计只索引用户 ID 为空的记录，按时完成率只索引已成功且有结束时间的有效优先级记录。
 - 调度队列支持按租户和用户、租户和截止时间筛选。待同步列表按优先级、变更时间排序。
 - 未确认来源变更使用部分索引。变更和同步审计各有时间索引，支持控制台跨用户统计。
-- 请求日志按时间和编号翻页，API 密钥按前缀查找。使用 `EXPLAIN` 检查真实查询，少量记录时优化器可能选择顺序扫描。
+- API 密钥按前缀查找。使用 `EXPLAIN` 检查真实查询，少量记录时优化器可能选择顺序扫描。
 
 ## 验收
 
@@ -75,6 +74,6 @@ WHERE schemaname IN (current_schema(), 'spark2012')
 GROUP BY schemaname;
 ```
 
-当前版本为 4。空库首次安装包含 28 张核心表和 2 张控制台表，启用来源同步后另有 2 张来源表。新增嵌入模型或实体集合后表数可能增加。
+当前版本为 4。空库首次安装包含 25 张核心表和 2 张控制台表，启用来源同步后另有 2 张来源表。新增嵌入模型或实体集合后表数可能增加。
 
 [数据字典](gaussdb-dictionary.md)和[历史快照](snapshots/gaussdb-schema.sql)保留旧版归档表的说明，仅用于对照。请勿将快照用于首次安装。

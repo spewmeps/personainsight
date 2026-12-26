@@ -6,13 +6,10 @@ base=${OFFLINE_BASE:-profile-python:cp313}
 docker image inspect "$base" >/dev/null
 uv pip check
 make check-lock
-.venv/bin/python -m tests.integration.test_upstream
 mkdir -p .runtime
 work=$(mktemp -d "$PWD/.runtime/images.XXXXXXXX")
 trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$work"' EXIT
-mkdir -p "$work"/{backend/app,backend/cache/mem0-demo,console,ui}
-archive=$(.venv/bin/python -c 'from personainsight.providers.memory.mem0.upstream import server_archive; print(server_archive())')
-cp "$archive" "$work/backend/cache/mem0-demo"
+mkdir -p "$work"/{backend/app,console,ui}
 .venv/bin/python scripts/release/export_runtime.py "$work/backend/packages"
 tar --exclude=__pycache__ --exclude=.ruff_cache --exclude=".env*" -cf - personainsight-api/src db/core db/console licenses config/*.yaml config/memory/*.yaml | tar -C "$work/backend/app" -xf -
 chmod -R a+rX "$work/backend"
@@ -20,9 +17,8 @@ cat > "$work/backend/Dockerfile" <<'EOF'
 ARG BASE=python:3.13-slim
 FROM ${BASE}
 WORKDIR /app
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp XDG_CACHE_HOME=/opt/cache MEM0_TELEMETRY=false PYTHONPATH=/app/personainsight-api/src:/opt/packages
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp MEM0_TELEMETRY=false PYTHONPATH=/app/personainsight-api/src:/opt/packages
 COPY packages /opt/packages
-COPY cache /opt/cache
 COPY app/ ./
 RUN mkdir -p .runtime .demo-data && chown -R 10001:10001 .runtime .demo-data
 USER 10001:10001

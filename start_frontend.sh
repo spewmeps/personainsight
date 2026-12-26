@@ -30,7 +30,7 @@ if (( with_api )); then
   stage=Mem0后端启动
   bash example/run_demo.sh "${args[@]}"
 elif [[ $action == start || $action == --foreground ]]; then
-  echo "仅启动前端。需要同时检查或启动 Mem0 后端时请加 --with-api。"
+  echo "仅启动前端。需要同时检查或启动 PersonaInsight 后端时请加 --with-api。"
 fi
 stage=环境检查
 # Read only numeric port settings. Never source backend credentials into Node.

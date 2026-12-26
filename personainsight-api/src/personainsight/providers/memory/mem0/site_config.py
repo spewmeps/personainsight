@@ -1,4 +1,4 @@
-"""Mem0 Server provider configuration."""
+"""Memory SDK provider configuration."""
 
 import os
 

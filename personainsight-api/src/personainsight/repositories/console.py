@@ -46,9 +46,6 @@ OPERATIONS = {
         created_at,completed_at AS updated_at,memory_id AS content FROM spark_persona_core_memory_delete_task WHERE owner_id=%s""",
     "audits": """SELECT audit_id::text AS id,'同步审计' AS kind,state,created_at,counters AS content,watermark,version,error_message AS error FROM spark_persona_core_sync_audit_log WHERE owner_id=%s""",
 }
-REQUEST_SQL = """SELECT r.id::text AS id,coalesce(c.request_type,r.method) AS kind,r.status_code::text AS state,
-    r.created_at,r.method||' '||r.path AS content,r.latency_ms,r.auth_type,c.trace_id,c.task_id,c.business_user_id,c.dataset
-    FROM spark_persona_core_audit_request_log r LEFT JOIN spark_persona_core_audit_request_context c ON c.request_id=r.id WHERE """
 
 
 def conversation_sql(site):

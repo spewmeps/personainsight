@@ -11,9 +11,9 @@
 
 ## 首次运行、注入进度和清理
 
-在项目根目录运行。执行 `bash example/run_demo.sh 01 --debug` 时，程序先检查目标库当前模式下的应用表，缺表时按项目 DDL 补建，再检查 Mem0 API 的 `/health` 和 `/ready`，就绪后才准备默认用户 `zhang` 的 `extended` 样本。完整的首次安装包含 30 张应用表，需要建表权限和向量类型，GaussDB 的 floatvector 路径使用应用端 BM25。不会创建数据库、账号或两张 Spark 业务来源表。旧版库请先按安装指南升级。补建表结构不能恢复丢失的历史数据。
+在项目根目录运行。执行 `bash example/run_demo.sh 01 --debug` 时，程序先检查目标库当前模式下的应用表，缺表时按项目 DDL 补建，默认直接调用本地记忆服务，准备默认用户 `zhang` 的 `extended` 样本。完整的首次安装包含 27 张应用表，需要建表权限和向量类型，GaussDB 的 floatvector 路径使用应用端 BM25。不会创建数据库、账号或两张 Spark 业务来源表。旧版库请先按安装指南升级。补建表结构不能恢复丢失的历史数据。
 
-前端 `28999` 和 Mem0 API `28888` 分开检查。可运行 `bash example/run_demo.sh start-api --debug` 单独启动或复用 API，检查并补建应用表，不注入样本。也可用 `bash start_frontend.sh --with-api --debug` 先检查后端再启动前端。调试模式会显示后端启动阶段，等待期间约每 5 秒报告一次状态。首次启动或缓存失效时需从 `raw.githubusercontent.com` 下载并校验固定版本的 Mem0 接口文件，若停在这一步，请核对 Python 环境的代理和证书。
+前端 `28999` 和 PersonaInsight API `28888` 分开检查。可运行 `bash example/run_demo.sh start-api --debug` 单独启动或复用 API，检查并补建应用表，不注入样本。也可用 `bash start_frontend.sh --with-api --debug` 先检查后端再启动前端。调试模式会显示后端启动阶段，等待期间约每 5 秒报告一次状态。默认留空 `MEM0_SERVER_URL` 时，Demo 01 不启动 API。显式配置该地址才使用 HTTP。参见[记忆服务升级说明](../docs/deployment/mem0-upstream.md)。
 
 服务已就绪时，命令会提示复用。若本机回环地址的配置端口拒绝连接，程序会使用当前 Python 环境在后台启动 `python -m example.api`，显示 PID 和日志路径。默认等待最多 300 秒，可用 `MEM0_START_TIMEOUT` 调整。启动失败时查看 `tail -n 60 .runtime/mem0.log`。远程地址或其他服务占用的端口不会触发自动启动。状态提示写入标准错误，不影响 `--json`。
 

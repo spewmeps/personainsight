@@ -196,25 +196,6 @@ CREATE TABLE IF NOT EXISTS spark_persona_core_auth_api_key (
 );
 CREATE INDEX IF NOT EXISTS spark_persona_core_auth_api_key_prefix_idx ON spark_persona_core_auth_api_key(key_prefix);
 
--- core/08_audit.sql
-CREATE TABLE IF NOT EXISTS spark_persona_core_audit_request_context (
-    request_id uuid PRIMARY KEY, trace_id text NOT NULL, subject text,
-    business_user_id text, dataset text, request_type text NOT NULL,
-    task_id text, created_at timestamptz DEFAULT current_timestamp
-);
-CREATE INDEX IF NOT EXISTS spark_persona_core_audit_request_context_subject_idx ON spark_persona_core_audit_request_context(subject,created_at);
-CREATE INDEX IF NOT EXISTS spark_persona_core_audit_request_context_task_idx ON spark_persona_core_audit_request_context(task_id);
-CREATE TABLE IF NOT EXISTS spark_persona_core_audit_request_payload (
-    request_id uuid PRIMARY KEY REFERENCES spark_persona_core_audit_request_context(request_id) ON DELETE CASCADE,
-    tenant_id text NOT NULL, request_input text NOT NULL, response_output text NOT NULL
-);
-CREATE TABLE IF NOT EXISTS spark_persona_core_audit_request_log (
-    id uuid PRIMARY KEY, method varchar(16) NOT NULL, path varchar(512) NOT NULL,
-    status_code integer NOT NULL, latency_ms double precision NOT NULL,
-    auth_type varchar(32) NOT NULL, created_at timestamptz NOT NULL
-);
-CREATE INDEX IF NOT EXISTS spark_persona_core_audit_request_log_time_idx ON spark_persona_core_audit_request_log(created_at,id);
-
 -- core/09_vector.sql
 CREATE TABLE spark_persona_core_memory_vector_4945b24d5de5 (
     id varchar(128) PRIMARY KEY, subject text, day_key integer,
@@ -251,9 +232,6 @@ ALTER TABLE mem0app.spark_persona_core_schedule_policy_revision OWNER TO mem0app
 ALTER TABLE mem0app.spark_persona_core_schedule_policy_runtime OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_schedule_lease OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_auth_api_key OWNER TO mem0app;
-ALTER TABLE mem0app.spark_persona_core_audit_request_context OWNER TO mem0app;
-ALTER TABLE mem0app.spark_persona_core_audit_request_payload OWNER TO mem0app;
-ALTER TABLE mem0app.spark_persona_core_audit_request_log OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_memory_vector_4945b24d5de5 OWNER TO mem0app;
 
 -- 两张来源表均已存在时跳过整个来源模块，包括权限、索引和触发器。

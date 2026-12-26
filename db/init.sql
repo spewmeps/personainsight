@@ -23,6 +23,5 @@ INSERT INTO spark_persona_core_schema_version(version) VALUES (1), (2), (3), (4)
 \ir core/05_profile.sql
 \ir core/06_schedule.sql
 \ir core/07_auth.sql
-\ir core/08_audit.sql
 \ir core/09_vector.sql
 COMMIT;

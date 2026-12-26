@@ -42,7 +42,7 @@ class GaussDBTests(TestCase):
             self.assertEqual(cur.fetchone(), (1,))
 
     def test_admin_engine(self):
-        from personainsight.providers.memory.mem0.adapters.db import engine
+        from personainsight.repositories.orm import engine
         from sqlalchemy import text
 
         for _ in range(2):

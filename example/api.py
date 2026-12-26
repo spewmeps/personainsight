@@ -35,21 +35,15 @@ if __name__ == "__main__":
         raise SystemExit("本地 Agent 调试要求 MEM0_API_HOST=127.0.0.1")
     report("校验模型配置和服务凭据")
     app = create_app(extra_router=router, progress=report)
-    from auth import require_admin
-    from fastapi import Depends, HTTPException
-    from server_state import get_memory_instance
+    from fastapi import Depends
+    from personainsight.security.identity import require_publisher
+    from personainsight.services.memory import clear_experiment as clear_session
 
-    @app.delete("/site/experiments/{subject}", dependencies=[Depends(require_admin)])
+    @app.delete(
+        "/site/experiments/{subject}", dependencies=[Depends(require_publisher)]
+    )
     def clear_experiment(subject: str):
-        import re
-
-        from mem0.memory.main import _build_session_scope
-
-        if not re.fullmatch("infer-[0-9a-f]{32}", subject):
-            raise HTTPException(400, "Invalid experiment")
-        memory = get_memory_instance()
-        memory.db.clear_session(_build_session_scope({"user_id": subject}))
-        return {"cleared": True}
+        return clear_session(subject)
 
     report(f"启动 Uvicorn，准备监听 {API_HOST}:{API_PORT}")
     uvicorn.run(

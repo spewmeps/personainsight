@@ -11,7 +11,7 @@ PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画�
 
 ## 首次安装与建表
 
-数据库文件集中在根目录 [db/](db/README.md)。**一次创建全部 32 张表用 [db/init_all.sql](db/init_all.sql)**，DBA 可单独复制执行。仅安装 30 张应用表时使用 [db/init.sql](db/init.sql)。通过 Compose 安装时，后端第一次启动会按 `.env` 配置自动建表，通常只需 `make build` 和 `make up`。
+数据库文件集中在根目录 [db/](db/README.md)。**一次创建全部 29 张表用 [db/init_all.sql](db/init_all.sql)**，DBA 可单独复制执行。仅安装 27 张应用表时使用 [db/init.sql](db/init.sql)。通过 Compose 安装时，后端第一次启动会按 `.env` 配置自动建表，通常只需 `make build` 和 `make up`。
 
 | 用途 | 入口 |
 |---|---|
@@ -68,7 +68,7 @@ python3.12 -m venv .venv  # 使用 3.13 时改为 python3.13
 - MCP 地址为 `http://127.0.0.1:28888/mcp`。运行 `.venv/bin/python example/clients/mcp_client.py`，按提示输入令牌并列出工具。
 - HTTP 通过 `GET /api/v1/tools` 获取工具定义，使用 `POST /api/v1/tools/{name}` 调用。参见 [HTTP 示例](example/clients/tools.http)。
 - 进入 `example/` 后可沿用原项目的 `./run_demo.sh`，详见[原命令对照表](example/README.md#沿用-mem0_demo-命令)。在项目根目录运行 `make example` 列出原有 10 个场景，`make example ARGS=preview` 预览导读。问答、联网、逐步工具输出和本地 SSE 入口见 [示例手册](example/README.md)。
-- `make test` 运行无需模型的测试和上游校验，`make integration` 启动本机 openGauss 并执行数据库用例。真实服务联调另行执行，会消耗模型额度。
+- `make test` 运行无需模型的测试，`make integration` 启动本机 openGauss 并执行数据库用例。真实服务联调另行执行，会消耗模型额度。
 
 ## 目录
 
@@ -87,4 +87,4 @@ python3.12 -m venv .venv  # 使用 3.13 时改为 python3.13
 
 根目录 `.env` 保存本机配置，`.runtime/` 存放数据库、日志和凭据，`.demo-data/` 存放运行数据。不要提交这些文件或移动已初始化的数据库目录。
 
-Mem0 的 Apache 2.0 许可随[后端](licenses/LICENSE.mem0)和[控制台](personainsight-console/LICENSE)分别分发。详见[上游说明](docs/deployment/mem0-upstream.md)。
+Mem0 的 Apache 2.0 许可随[后端](licenses/LICENSE.mem0)和[控制台](personainsight-console/LICENSE)分别分发。详见[记忆服务部署与升级](docs/deployment/mem0-upstream.md)。

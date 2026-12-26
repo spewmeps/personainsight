@@ -49,8 +49,8 @@ class DatabaseInitTests(TestCase):
         self.assertNotRegex(
             bundle, r"(?m)^\\|:(collection|dimensions|scope_index|bm_index)\b"
         )
-        self.assertEqual(bundle.count("CREATE TABLE "), 32)
-        self.assertEqual(bundle.count(" OWNER TO mem0app;"), 30)
+        self.assertEqual(bundle.count("CREATE TABLE "), 29)
+        self.assertEqual(bundle.count(" OWNER TO mem0app;"), 27)
         self.assertNotIn("DROP TRIGGER", bundle)
         self.assertNotIn("CREATE OR REPLACE", bundle)
         self.assertEqual(bundle.count("COMMIT;"), 1)

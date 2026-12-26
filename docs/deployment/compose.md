@@ -65,7 +65,7 @@ docker compose --env-file .env -f docker/compose.yaml exec -T backend cat .runti
 docker compose --env-file .env -f docker/compose.yaml down
 ```
 
-`docker compose --env-file .env -f docker/compose.yaml config` 完整输出可能包含密钥，请用 --quiet 或 --services。两个镜像按 PERSONA_VERSION 选取版本。标准构建需要下载基础镜像、锁定依赖和通过摘要校验的 Mem0 上游模块。本机已有镜像时可加 --no-build。网络受限时，已有本机 Python 3.13 虚拟环境、Node 22、前端依赖及兼容的本地 Linux CPython 镜像，可执行 `OFFLINE_BASE=profile-python:cp313 ./scripts/release/build_offline.sh`。该脚本仅供同平台可信构建机使用，需保证本机依赖和镜像来源可信。
+`docker compose --env-file .env -f docker/compose.yaml config` 完整输出可能包含密钥，请用 --quiet 或 --services。两个镜像按 PERSONA_VERSION 选取版本。标准构建需要下载基础镜像和锁定依赖。本机已有镜像时可加 --no-build。网络受限时，已有本机 Python 3.13 虚拟环境、Node 22、前端依赖及兼容的本地 Linux CPython 镜像，可执行 `OFFLINE_BASE=profile-python:cp313 ./scripts/release/build_offline.sh`。该脚本仅供同平台可信构建机使用，需保证本机依赖和镜像来源可信。
 
 Compose 的端口映射采用根目录 MEM0_API_HOST、MEM0_API_PORT、MEM0_DASHBOARD_HOST、MEM0_DASHBOARD_PORT。服务间使用固定容器地址。两个应用默认共同启动，单独启动后端可执行 `./compose.sh up -d --wait backend`。MEM0_AUTO_API、MEM0_AUTO_DASHBOARD 用于本机 Demo 脚本。MEM0_AUTO_DB=0 会跳过本机数据库自动启动，需已有可用套接字。切换本机库与外部库前先 down，分别保管对应状态目录或卷。不要使用 down -v 删除持久卷。
 
@@ -88,7 +88,7 @@ Compose 的端口映射采用根目录 MEM0_API_HOST、MEM0_API_PORT、MEM0_DASH
 ## 监控、备份和发布
 
 - /health 检查 API 进程，/ready 检查数据库版本及后端启动状态。Dashboard 通过 /api/health 探活。容器健康状态无法证明真实模型额度或外部数据库高可用。
-- /metrics 要求独立 Bearer 凭据 METRICS_TOKEN，留空则自动生成 .runtime/metrics.key。可接入已有 [Prometheus](../../monitoring/prometheus/prometheus.yml) 和 [Grafana](../../monitoring/grafana/grafana.json)。指标按状态码、队列状态汇总。HTTP 日志含路由、请求 ID 和延迟。填写 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT 后导出 OTLP HTTP 追踪。管理端审计记录可能包含用户内容，请限制访问及保留时间。
+- /metrics 要求独立 Bearer 凭据 METRICS_TOKEN，留空则自动生成 .runtime/metrics.key。可接入已有 [Prometheus](../../monitoring/prometheus/prometheus.yml) 和 [Grafana](../../monitoring/grafana/grafana.json)。指标按状态码、队列状态汇总。填写 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT 后导出 OTLP HTTP 追踪。
 - API 启动时通过数据库锁和 spark_persona_core_schema_version 顺序执行结构升级。可在部署前单独运行 `./compose.sh run --rm --no-deps backend python -c 'from personainsight.repositories.database import initialize; initialize()'`。版本 1 建立业务基线，版本 2 新增任务租约，版本 3 引入 spark 前缀，版本 4 [统一表名](install.md#旧库升级到版本-4)。首次建表使用 [db/core/](../../db/core) 和 [db/console/](../../db/console) 下的 SQL，管理表和当前模型向量表一并创建。新增模型的向量表按需创建。
 - 本机备份使用 `./scripts/database/run_opengauss.sh backup`，归档位于 .runtime/backups，自动检验归档目录并输出 SHA-256。另行安全备份 .env、运行密钥和配置。恢复时使用同版本 gs_restore 在隔离空库中还原，先准备角色与扩展，再核对表、画像、索引和鉴权后切换 DSN。外部库使用其自身的备份工具。
 - [CI](../../.github/workflows/ci.yml) 运行测试并构建两个镜像。发布时为两张镜像使用相同不可变标签，执行 `PERSONA_VERSION=v1 ./compose.sh build` 和 `./scripts/release/release.sh v1`。健康检查失败时回到上次由脚本记录的成功标签。该脚本只回退应用镜像。数据库降级需要另行恢复已验证的备份。发布成功后在 .env 中同步 PERSONA_VERSION。

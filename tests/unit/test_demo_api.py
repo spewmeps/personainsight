@@ -87,6 +87,7 @@ class DemoApiTests(TestCase):
         with (
             patch.dict(cli.ACCOUNTS, zhang="100001"),
             patch.object(sys, "argv", ["example", "01"]),
+            patch.dict("os.environ", MEM0_SERVER_URL="http://remote.invalid"),
             patch.object(cli, "configure"),
             patch.object(cli, "configure_backend"),
             patch.object(cli, "ensure_demo_tables"),
@@ -128,3 +129,20 @@ class DemoApiTests(TestCase):
             stream.write(b"tial\n")
         api._relay(offset, self.messages.append)
         self.assertEqual(self.messages, ["[demo-api] loading", "[demo-api] partial"])
+
+    def test_local_demo_does_not_require_http(self):
+        with (
+            patch.dict(cli.ACCOUNTS, zhang="100001"),
+            patch.dict("os.environ", MEM0_SERVER_URL=""),
+            patch.object(sys, "argv", ["example", "01"]),
+            patch.object(cli, "configure"),
+            patch.object(cli, "configure_backend") as backend,
+            patch.object(cli, "ensure_demo_tables"),
+            patch.object(cli, "ensure_api") as api_check,
+            patch.object(cli, "Site"),
+            patch.object(cli, "execute", return_value={}) as execute,
+        ):
+            cli.main(cli.Diagnostics(()))
+        execute.assert_called_once()
+        api_check.assert_not_called()
+        backend.assert_not_called()

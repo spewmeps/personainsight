@@ -14,17 +14,12 @@ export const MEMORY_ENDPOINTS = {
   HISTORY: (memoryId: string) => `/memories/${memoryId}/history`,
   CONFIGURE: "/configure",
   CONFIGURE_PROVIDERS: "/configure/providers",
-  RESET: "/reset",
   GENERATE_INSTRUCTIONS: "/generate-instructions",
 } as const;
 
 export const API_KEY_ENDPOINTS = {
   BASE: "/api-keys",
   BY_ID: (keyId: string) => `/api-keys/${keyId}`,
-} as const;
-
-export const REQUEST_ENDPOINTS = {
-  BASE: "/requests",
 } as const;
 
 export const ENTITY_ENDPOINTS = {

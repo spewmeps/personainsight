@@ -35,8 +35,8 @@ def evaluate_native():
     finally:
         try:
             for row in engine.rows():
-                engine.request("DELETE", "/memories/" + row["id"])
-            engine.request("DELETE", "/site/experiments/" + engine.subject)
+                engine.mutate(row["id"])
+            engine.clear_experiment()
             if engine.rows():
                 raise RuntimeError("实验向量未清空")
         finally:

@@ -10,7 +10,7 @@
 flowchart TB
   Site[2012 网站与个人中心] -->|变更通知| Queue[持久任务队列]
   Queue --> Worker[画像 Worker 集群]
-  Worker -->|内部写入| Memory[Mem0 Server]
+  Worker -->|内部写入| Memory[PersonaInsight 记忆服务]
   Worker -->|版本与证据| DB[(业务状态与证据库)]
   Dashboard[项目 Dashboard] -->|管理 API| Memory
   Memory --> V[(openGauss)]
