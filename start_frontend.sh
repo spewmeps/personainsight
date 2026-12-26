@@ -5,15 +5,17 @@ stage=参数检查
 trap 'rc=$?; printf "错误：%s失败（第 %s 行，退出码 %s）\n" "$stage" "$LINENO" "$rc" >&2; exit "$rc"' ERR
 fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
 debug=0
+with_api=0
 action=start
 for arg in "$@"; do
   case "$arg" in
     --debug) debug=1 ;;
+    --with-api) with_api=1 ;;
     --status|--stop|--logs|--foreground)
       [[ $action == start ]] || fail "一次只能指定一个操作"
       action=$arg ;;
     -h|--help)
-      echo "用法：bash start_frontend.sh [--debug] [--foreground|--status|--logs|--stop]"
+      echo "用法：bash start_frontend.sh [--debug] [--with-api] [--foreground|--status|--logs|--stop]"
       echo "默认后台启动 Next.js，--foreground 前台运行。可设置 MEM0_DASHBOARD_PORT 和 MEM0_API_PORT。"
       exit 0 ;;
     *) fail "未知选项 $arg，请使用 --help" ;;
@@ -21,6 +23,15 @@ for arg in "$@"; do
 done
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
+if (( with_api )); then
+  [[ $action == start || $action == --foreground ]] || fail "--with-api 仅用于启动"
+  args=(start-api)
+  if (( debug )); then args+=(--debug); fi
+  stage=Mem0后端启动
+  bash example/run_demo.sh "${args[@]}"
+elif [[ $action == start || $action == --foreground ]]; then
+  echo "仅启动前端。需要同时检查或启动 Mem0 后端时请加 --with-api。"
+fi
 stage=环境检查
 # Read only numeric port settings. Never source backend credentials into Node.
 read_port() {

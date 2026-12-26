@@ -192,6 +192,7 @@ def main(debug):
             "list",
             "preview",
             "check-db",
+            "start-api",
             "seed-demo",
             "delete-demo",
             "ui",
@@ -350,6 +351,7 @@ def main(debug):
     configure_backend()
     ensure_demo_tables(progress)
     if a.command.isdigit() or a.command in (
+        "start-api",
         "demo",
         "ask",
         "sync",
@@ -360,7 +362,9 @@ def main(debug):
         "worker-all",
         "questions",
     ):
-        ensure_api(progress)
+        ensure_api(progress, debug=debug.enabled)
+        if a.command == "start-api":
+            return
     if a.command in ("worker", "worker-all"):
         from personainsight.workers.scheduler import serve
 

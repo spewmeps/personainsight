@@ -39,13 +39,19 @@ def _download(name):
     raise ValueError(f"Unexpected upstream contents for {name}")
 
 
-def server_archive():
+def server_archive(progress=None):
     base = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "mem0-demo"
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = base / f"handlers-{COMMIT}.zip"
     try:
         verify(target)
+        if progress:
+            progress("Mem0 接口缓存校验通过")
     except (FileNotFoundError, BadZipFile, ValueError):
+        if progress:
+            progress(
+                f"缓存缺失或无效，从 raw.githubusercontent.com 下载 {len(MODULES)} 个 Mem0 接口文件，请检查 Python 的 HTTPS_PROXY 和证书配置"
+            )
         with NamedTemporaryFile(dir=base, delete=False) as tmp:
             path = Path(tmp.name)
         try:
@@ -57,6 +63,8 @@ def server_archive():
                     MODULES, pool.map(_download, MODULES), strict=True
                 ):
                     archive.writestr(name, data)
+                    if progress:
+                        progress(f"Mem0 已下载并校验 {name}")
             verify(path)
             path.replace(target)
         finally:
@@ -64,9 +72,9 @@ def server_archive():
     return target
 
 
-def install_handlers():
+def install_handlers(progress=None):
     """The pinned server imports db and server_state by their top-level names."""
-    paths = [str(Path(__file__).with_name("adapters")), str(server_archive())]
+    paths = [str(Path(__file__).with_name("adapters")), str(server_archive(progress))]
     for path in reversed(paths):
         if path not in sys.path:
             sys.path.insert(0, path)

@@ -98,3 +98,33 @@ class DemoApiTests(TestCase):
         ):
             cli.main(cli.Diagnostics(()))
         site.assert_not_called()
+
+    def test_api_only_never_seeds(self):
+        with (
+            patch.object(sys, "argv", ["example", "start-api", "--debug"]),
+            patch.object(cli, "configure"),
+            patch.object(cli, "configure_backend"),
+            patch.object(cli, "ensure_demo_tables") as tables,
+            patch.object(cli, "ensure_api") as ensure,
+            patch.object(cli, "Site") as site,
+            patch.object(cli.Diagnostics, "describe"),
+        ):
+            cli.main(cli.Diagnostics(()))
+        tables.assert_called_once()
+        ensure.assert_called_once()
+        self.assertTrue(ensure.call_args.kwargs["debug"])
+        site.assert_not_called()
+
+    def test_relay_only_current_stages(self):
+        log = api.RUNTIME / "mem0.log"
+        log.write_bytes(b"[demo-api] old\n")
+        offset = log.stat().st_size
+        with log.open("ab") as stream:
+            stream.write(
+                b"private exception details\n[demo-api] loading\n[demo-api] par"
+            )
+        offset = api._relay(offset, self.messages.append)
+        with log.open("ab") as stream:
+            stream.write(b"tial\n")
+        api._relay(offset, self.messages.append)
+        self.assertEqual(self.messages, ["[demo-api] loading", "[demo-api] partial"])
