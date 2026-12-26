@@ -99,12 +99,20 @@ bash "$D/check.sh" "$mode"
 
 ## 5. 让 Demo、API 和 Worker 使用华为驱动
 
-独立验证通过后，在项目根目录的 `.env` 中设置以下三项，保留已经验证成功的 `MEM0_DB_DSN`。每个配置项只保留一行。以下示例沿用分布式测试包，集中式请改成 `Centralized`。已经完成前四步的环境无需重复下载或运行 check.sh。
+项目根目录的 [`.env.example`](../../.env.example) 已提供以下配置模板。默认使用 psycopg2，华为驱动示例保留为注释。分布式使用 `Distributed`，集中式使用 `Centralized`。
 
 ```dotenv
-MEM0_DB_DRIVER=gaussdb
-MEM0_GAUSSDB_MODE=Distributed
-MEM0_GAUSSDB_DRIVER_DIR=.runtime/gaussdb-check
+# MEM0_DB_DRIVER=gaussdb
+# MEM0_GAUSSDB_MODE=Distributed
+# MEM0_GAUSSDB_DRIVER_DIR=.runtime/gaussdb-check
+```
+
+程序读取进程环境变量和本地 `.env`，不会自动读取模板。已有环境请保留验证成功的 `MEM0_DB_DSN`，无需覆盖本地文件或重新下载驱动。若只想在当前终端启用华为驱动，可执行以下命令。
+
+```bash
+export MEM0_DB_DRIVER=gaussdb
+export MEM0_GAUSSDB_MODE=Distributed
+export MEM0_GAUSSDB_DRIVER_DIR=.runtime/gaussdb-check
 ```
 
 在根目录重新运行项目自带的连接检查。终端导出的同名变量优先于 `.env`。
