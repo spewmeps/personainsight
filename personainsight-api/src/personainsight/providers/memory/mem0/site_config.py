@@ -2,6 +2,7 @@
 
 import os
 
+from personainsight.core.resources import flag
 from personainsight.migrations import collection_name
 from personainsight.providers.llm import endpoint
 from personainsight.providers.memory.mem0.history import HISTORY_URI
@@ -23,7 +24,10 @@ def configuration():
         }
 
     embedder = model("EMBEDDING")
-    embedder["config"]["embedding_dims"] = dim
+    # Mem0 sends dimensions whenever embedding_dims is supplied, even at native size.
+    name = embedder["config"]["model"].rsplit("/", 1)[-1].lower()
+    if flag("EMBEDDING_SEND_DIMENSIONS", default=name != "bge-m3"):
+        embedder["config"]["embedding_dims"] = dim
     return {
         "version": "v1.1",
         "llm": model("LLM"),

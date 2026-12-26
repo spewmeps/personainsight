@@ -44,6 +44,7 @@ MEM0_EXECUTORS=1
 MCP_CLIENTS=
 ```
 
+- `EMBEDDING_SEND_DIMENSIONS` 控制单条与批量请求是否携带 `dimensions`。未设置时，`bge-m3` 和 `BAAI/bge-m3` 自动省略该参数，其余模型沿用原行为。其他固定维度模型或网关别名可设为 `false`。支持指定维度时可设为 `true`。修改后重启常驻 API 和 Worker。仅切换此开关不会改变向量表名或列维度。
 - `VECTOR_DIMENSION` 要与嵌入服务输出一致。更换嵌入模型或维度会切换向量表，需重新同步并验证检索。
 - 两个租户值相同会启用该租户的 Spark 扫描。暂不接入来源表时，将 `MEM0_SOURCE_TENANT` 设为其他租户。只验收接口和页面时可设 `MEM0_AUTO_WORKER=0`。启用前确认数据允许发送到模型服务。
 - `MEM0_EXECUTORS` 控制执行进程数。`MEM0_AUTO_API`、`MEM0_AUTO_DASHBOARD` 用于宿主机脚本。Compose 按服务名选择启动范围。

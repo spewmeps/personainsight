@@ -28,7 +28,11 @@ def _build(overrides):
     config = configuration()
     for key in EDITABLE_SETTINGS & overrides.keys():
         if key in ("llm", "embedder"):
-            config[key]["config"].update(overrides[key].get("config", {}))
+            settings = dict(overrides[key].get("config", {}))
+            if key == "embedder":
+                # Older saved settings must not override the deployment's dimension policy.
+                settings.pop("embedding_dims", None)
+            config[key]["config"].update(settings)
         else:
             config[key] = overrides[key]
     return config, Memory.from_config(deepcopy(config))

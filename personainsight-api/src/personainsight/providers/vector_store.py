@@ -101,7 +101,10 @@ class OpenGaussStore(VectorStoreBase):
 
     def vector(self, values):
         if values is None or len(values) != self.embedding_model_dims:
-            raise ValueError("Embedding dimension mismatch")
+            actual = len(values) if values is not None else "空"
+            raise ValueError(
+                f"模型返回向量维度为 {actual}，与 VECTOR_DIMENSION={self.embedding_model_dims} 不一致"
+            )
         try:
             numbers = [float(x) for x in values]
         except (TypeError, ValueError, OverflowError) as exc:
