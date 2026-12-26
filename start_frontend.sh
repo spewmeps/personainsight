@@ -5,12 +5,16 @@ stage=参数检查
 trap 'rc=$?; printf "错误：%s失败（第 %s 行，退出码 %s）\n" "$stage" "$LINENO" "$rc" >&2; exit "$rc"' ERR
 fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
 debug=0
+action=start
 for arg in "$@"; do
   case "$arg" in
     --debug) debug=1 ;;
+    --status|--stop|--logs|--foreground)
+      [[ $action == start ]] || fail "一次只能指定一个操作"
+      action=$arg ;;
     -h|--help)
-      echo "用法：bash start_frontend.sh [--debug]"
-      echo "安装前端依赖并在本机前台运行 Next.js。可设置 MEM0_DASHBOARD_PORT 和 MEM0_API_PORT。"
+      echo "用法：bash start_frontend.sh [--debug] [--foreground|--status|--logs|--stop]"
+      echo "默认后台启动 Next.js，--foreground 前台运行。可设置 MEM0_DASHBOARD_PORT 和 MEM0_API_PORT。"
       exit 0 ;;
     *) fail "未知选项 $arg，请使用 --help" ;;
   esac
@@ -18,11 +22,6 @@ done
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 stage=环境检查
-command -v node >/dev/null || fail "未找到 Node.js，请安装 Node.js 22（含 npm）。"
-node -e 'const [major, minor] = process.versions.node.split(".").map(Number);
-  if (major < 18 || (major === 18 && minor < 18) || (major === 19 && minor < 8)) process.exit(1)' ||
-  fail "当前 Node.js $(node -v) 不兼容 Next.js，请使用 Node.js 22。"
-
 # Read only numeric port settings. Never source backend credentials into Node.
 read_port() {
   local name=$1 value=${!1:-}
@@ -39,6 +38,56 @@ read_port() {
   printf '%s' "$value"
 }
 port=$(read_port MEM0_DASHBOARD_PORT 28999)
+url="http://127.0.0.1:$port"
+runtime="$PWD/.runtime"
+pidfile="$runtime/frontend-$port.pid"
+log="$runtime/frontend-$port.log"
+if [[ $action == --logs ]]; then
+  [[ -f $log ]] || fail "没有启动日志 $log"
+  exec tail -n 80 -F "$log"
+fi
+mkdir -p "$runtime"
+exec 9>"$runtime/frontend-$port.lock"
+flock -w 120 9 || fail "等待前端启动锁超时"
+managed() {
+  [[ $pid =~ ^[1-9][0-9]*$ && $(readlink "/proc/$pid/cwd") == "$PWD" ]] &&
+    grep -Fqxz -- "PERSONA_FRONTEND_PORT=$port" "/proc/$pid/environ" 2>/dev/null
+}
+ready() {
+  curl -fsS --noproxy '*' --max-time 3 "$url/api/health" 2>/dev/null |
+    grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'
+}
+cd personainsight-console
+pid=""
+if [[ -f $pidfile ]]; then pid=$(cat "$pidfile"); fi
+if managed; then
+  if [[ $action == --stop ]]; then
+    kill -TERM "$pid"
+    for ((i=0; i<100; i++)); do
+      if ! managed; then
+        rm -f "$pidfile"
+        echo "前端已停止，PID=$pid"
+        exit 0
+      fi
+      sleep 0.2
+    done
+    fail "前端进程仍在退出，PID=$pid，请检查 $log"
+  fi
+  ready || fail "前端进程存在但未就绪，PID=$pid，请检查 $log"
+  echo "前端已运行，复用 $url ，PID=$pid，日志 $log"
+  exit 0
+fi
+rm -f "$pidfile"
+case "$action" in
+  --stop) echo "该端口没有本脚本启动的前端"; exit 0 ;;
+  --status) echo "本脚本管理的前端未运行，端口 $port"; exit 1 ;;
+esac
+command -v node >/dev/null || fail "未找到 Node.js，请安装 Node.js 22（含 npm）。"
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number);
+  if (major < 18 || (major === 18 && minor < 18) || (major === 19 && minor < 8)) process.exit(1)' ||
+  fail "当前 Node.js $(node -v) 不兼容 Next.js，请使用 Node.js 22。"
+
+cd ..
 api_port=$(read_port MEM0_API_PORT 28888)
 [[ $port != "$api_port" ]] || fail "前端和后端不能使用同一端口"
 cd personainsight-console
@@ -83,5 +132,30 @@ server.on("error", err => {
 });
 server.listen(port, "127.0.0.1", () => server.close());
 JS
-echo "[3/3] 启动 http://127.0.0.1:$port ，按 Ctrl+C 停止"
-"${frontend[@]}" ./node_modules/.bin/next dev -H 127.0.0.1 -p "$port"
+command=(node ./node_modules/next/dist/bin/next dev -H 127.0.0.1 -p "$port")
+if [[ $action == --foreground ]]; then
+  echo "[3/3] 前台启动 $url ，按 Ctrl+C 停止"
+  exec "${frontend[@]}" "${command[@]}" 9>&-
+fi
+for tool in nohup setsid curl; do
+  command -v "$tool" >/dev/null || fail "缺少命令 $tool"
+done
+echo "[3/3] 后台启动 $url ，日志 $log"
+nohup setsid "${frontend[@]}" PERSONA_FRONTEND_PORT="$port" "${command[@]}"   9>&- </dev/null >"$log" 2>&1 &
+pid=$!
+printf '%s\n' "$pid" >"$pidfile"
+deadline=$((SECONDS + 120))
+while kill -0 "$pid" 2>/dev/null && (( SECONDS < deadline )); do
+  if ready && managed; then
+    if (( debug )); then tail -n 30 "$log"; fi
+    echo "前端已就绪 $url ，PID=$pid。脚本退出后服务继续运行。"
+    echo "查看日志：bash start_frontend.sh --logs"
+    echo "停止服务：bash start_frontend.sh --stop"
+    exit 0
+  fi
+  sleep 1
+done
+if managed; then kill -TERM "$pid"; fi
+rm -f "$pidfile"
+tail -n 60 "$log" >&2
+fail "前端启动失败或等待就绪超时，请检查 $log"
