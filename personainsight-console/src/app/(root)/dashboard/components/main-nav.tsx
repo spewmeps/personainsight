@@ -32,7 +32,7 @@ import {
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-const groups = [
+export const groups = [
   [
     "用户中心",
     [

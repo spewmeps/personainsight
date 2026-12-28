@@ -1,6 +1,7 @@
 "use client";
 
 import { MainNav } from "./main-nav";
+import UsageGuide from "./usage-guide";
 import { PanelRight, LogOut, Settings, HelpCircle } from "lucide-react";
 import { useCallback } from "react";
 import {
@@ -75,6 +76,7 @@ export default function NavWrapper() {
 
           <MainNav className="w-full" />
         </div>
+        <UsageGuide collapsed={isSidebarCollapsed} />
 
         {!isSidebarCollapsed && (
           <div className="flex flex-col shrink-0">
