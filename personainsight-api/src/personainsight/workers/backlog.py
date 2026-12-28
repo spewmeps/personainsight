@@ -14,6 +14,12 @@ from personainsight.repositories.spark import FEED, PROFILE
 from personainsight.workers import spark
 from personainsight.workers.diagnostics import schedule_step
 
+SOURCE_EPOCH = """CASE
+    WHEN trim(update_time::text) ~ '^[0-9]{10}$' THEN trim(update_time::text)::double precision
+    WHEN trim(update_time::text) ~ '^[0-9]{13}$' THEN trim(update_time::text)::double precision / 1000.0
+    ELSE extract(epoch from coalesce(update_time::timestamptz,current_timestamp))
+END"""
+
 
 def install(cur):
     cur.execute(ddl("05_profile.sql"))
@@ -41,7 +47,7 @@ def source_query(cur, sql, params):
         cur.execute(sql, params)
         rows = cur.fetchall() if cur.description else None
     except Exception as exc:
-        if sqlstate(exc) not in ("22007", "22008", "22009", "0A000"):
+        if sqlstate(exc) not in ("22007", "22008", "22009", "22P02", "0A000"):
             raise
         cur.execute("ROLLBACK TO SAVEPOINT spark_dates")
         cur.execute("""CREATE OR REPLACE FUNCTION pg_temp.persona_source_time(raw_value text)
@@ -86,7 +92,7 @@ def seed(cur, tenant, p, now):
           greatest(coalesce(a.accessed_at,0),coalesce(f.viewed,0),
            CASE WHEN p.last_login_time>100000000000 THEN p.last_login_time/1000 ELSE coalesce(p.last_login_time,0) END) recent
           FROM {PROFILE} p LEFT JOIN (
-            SELECT uid,max(extract(epoch from coalesce(update_time::timestamptz,current_timestamp))) viewed FROM {FEED}
+            SELECT uid,max({SOURCE_EPOCH}) viewed FROM {FEED}
             WHERE type=1 AND coalesce(del_flag,0)=0 GROUP BY uid
           ) f ON f.uid=p.uid LEFT JOIN spark_persona_core_profile_user_activity a ON a.owner_id=%s||p.uid::text
           WHERE coalesce(p.del_flag,0)=0) x
@@ -328,10 +334,10 @@ def scan(cur, tenant, p, now):
         cur,
         f"""SELECT f.uid,min(f.rank_no),min(f.stamp),max(f.stamp),max(a.accessed_at)
         FROM (
-          SELECT uid,CASE WHEN del_flag=1 THEN -1 ELSE 4 END rank_no,extract(epoch from coalesce(update_time::timestamptz,current_timestamp)) stamp
+          SELECT uid,CASE WHEN del_flag=1 THEN -1 ELSE 4 END rank_no,{SOURCE_EPOCH} stamp
           FROM {PROFILE} WHERE is_flash=0 OR is_flash IS NULL
           UNION ALL SELECT uid,CASE WHEN del_flag=1 THEN -1 WHEN type=1 THEN 4 ELSE 3 END,
-          extract(epoch from coalesce(update_time::timestamptz,current_timestamp)) FROM {FEED} WHERE is_flash=0 OR is_flash IS NULL
+          {SOURCE_EPOCH} FROM {FEED} WHERE is_flash=0 OR is_flash IS NULL
         ) f LEFT JOIN spark_persona_core_profile_user_activity a ON a.owner_id=%s||f.uid::text
         LEFT JOIN spark_persona_core_sync_user_state s ON s.owner_id=%s||f.uid::text AND s.key='instance'
         LEFT JOIN spark_persona_core_schedule_queue q ON q.owner_id=s.owner_id

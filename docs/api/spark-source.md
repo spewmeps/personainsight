@@ -16,6 +16,8 @@
 
 ## 写入约定
 
+两张表的 `update_time` 均支持 ISO 8601 日期时间、10 位 Unix 秒级时间戳字符串和 13 位 Unix 毫秒级时间戳字符串。例如 `1798441707`、`1798441707000` 与 `2026-12-28T15:08:27+08:00` 表示同一时刻。建议优先写带时区的日期时间，或使用统一单位的时间戳。
+
 - `spark_ai_assistant_user_portrait` 每人一行，`portrait_data` 是完整快照。支持字符串数组、所在部门字符串，以及带 record_id、occurred_at 的结构化记录数组。替换时移除的条目会撤回。缺少发生时间时按 update_time 处理，无时区按北京时间解释。建议保留每条真实事件的时间和稳定编号。
 - `spark_ai_assistant_user_portrait_feed` 每个行为一行，id 和 uid 不变。按业务 DDL 写入 type、uni_entity_id、entity_context 即可。本机额外保留可空的 source_id 用于迁移原编号，Worker 也支持无此列的表。行为时间取 update_time。文章只提供标题和已有摘要，禁止传正文。entity_context 最多 255 字符，超长应由上游精简，导入不会自动截断。
 - 默认 is_flash=0。本机业务列更新触发器自动置 0，未指定新时间时更新 update_time。外部表如未安装触发器，写入方须同时置 0 并维护 update_time。请使用 del_flag=1 软删除，物理 DELETE 无法触发轮询。用户软删除撤回该用户的扩展数据，不删除源表行。恢复用户会重新读取未删除的行为。

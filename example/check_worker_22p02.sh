@@ -30,6 +30,7 @@ from personainsight.core.resources import DB_SCHEMA, SPARK_SCHEMA
 from personainsight.repositories.database import connect
 from personainsight.repositories.db_driver import atomic, sqlstate
 from personainsight.repositories.spark import FEED, PROFILE
+from personainsight.workers.backlog import SOURCE_EPOCH
 
 failures = []
 
@@ -88,15 +89,14 @@ with closing(connection) as conn:
     check("行为表：浏览筛选", f"SELECT count(*) AS views FROM {FEED} WHERE {views}")
     check("行为表：按用户聚合浏览时间", f"""
         SELECT count(*) AS users, max(viewed) AS latest_epoch FROM (
-            SELECT uid, max(extract(epoch FROM coalesce(update_time::timestamptz,
-                                                       current_timestamp))) AS viewed
+            SELECT uid, max({SOURCE_EPOCH}) AS viewed
             FROM {FEED} WHERE {views} GROUP BY uid
         ) grouped_views
     """)
     suspicious("行为表：浏览时间格式初筛", FEED, "id, uid, update_time",
                views + """ AND update_time IS NOT NULL AND
                (trim(update_time::text) = '' OR
-                trim(update_time::text) !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}')""")
+                trim(update_time::text) !~ '^([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{10}$|[0-9]{13}$)')""")
 
     check("画像表：删除标记筛选",
           f"SELECT count(*) AS profiles FROM {PROFILE} WHERE coalesce(del_flag, 0) = 0")

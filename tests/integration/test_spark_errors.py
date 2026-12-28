@@ -9,7 +9,7 @@ from uuid import uuid4
 from personainsight.cli import spark_sync
 from personainsight.repositories import database, local
 from personainsight.services.site import Site
-from personainsight.workers import backlog, spark
+from personainsight.workers import backlog, policy, spark
 from personainsight.workers.diagnostics import Issues
 from sqlalchemy.pool import QueuePool
 
@@ -81,12 +81,33 @@ class SparkErrors(TestCase):
             self.assertEqual(set(site.get("spark_feed_keys")), {"1", "2", "4"})
             self.assertEqual(set(site.get("spark_ack")), {"2"})
 
+    def test_epoch_seed_and_incremental_scan(self):
+        with (
+            patch.multiple(backlog, PROFILE="portrait", FEED="feed"),
+            database.transaction() as cur,
+        ):
+            settings = policy.load()
+            cur.execute("UPDATE feed SET is_flash=1")
+            cur.execute("UPDATE portrait SET update_time='1798441707000'")
+            cur.execute("UPDATE feed SET type=1, update_time='1798441707' WHERE id=1")
+            backlog.scan(cur, self.tenant, settings, 1798441710)
+            cur.execute("SELECT activity FROM spark_persona_core_schedule_queue WHERE user_id='41'")
+            self.assertEqual(cur.fetchall(), [(1798441707,)])
+            cur.execute("UPDATE portrait SET update_time='1798441711'")
+            cur.execute("UPDATE feed SET is_flash=0, update_time='1798441712123' WHERE id=1")
+            backlog.scan(cur, self.tenant, settings, 1798441715)
+            cur.execute("""SELECT last_seen_at FROM spark_persona_core_schedule_queue
+                           WHERE user_id='41'""")
+            self.assertEqual(cur.fetchall(), [(1798441712.123,)])
+
     def test_bad_time_does_not_abort_scan(self):
         with database.transaction() as c:
+            c.execute("UPDATE feed SET update_time='1798441707123' WHERE id=1")
             rows = backlog.source_query(
-                c, "SELECT id,update_time::timestamptz FROM feed ORDER BY id", ()
+                c, f"SELECT id,{backlog.SOURCE_EPOCH} FROM feed ORDER BY id", ()
             )
             self.assertEqual(len(rows), 4)
+            self.assertEqual(rows[0], (1, 1798441707.123))
             c.execute("SELECT 1")
 
     def test_partial_and_all_invalid(self):

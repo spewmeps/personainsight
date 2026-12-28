@@ -43,7 +43,14 @@ def pending(cur):
 def local_time(raw):
     if not raw:
         raise ValueError("空的来源时间")
-    dt = raw if isinstance(raw, datetime) else datetime.fromisoformat(raw)
+    if isinstance(raw, datetime):
+        dt = raw
+    else:
+        value = str(raw).strip()
+        if len(value) in (10, 13) and value.isascii() and value.isdecimal():
+            seconds = int(value) / 1000 if len(value) == 13 else int(value)
+            return datetime.fromtimestamp(seconds, TZ).isoformat()
+        dt = datetime.fromisoformat(value)
     return (dt if dt.tzinfo else dt.replace(tzinfo=TZ)).astimezone(TZ).isoformat()
 
 
