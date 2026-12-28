@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 996" width="1000" height="996" role="img" aria-labelledby="title desc">
+<title id="title">场景 10 从命令行到推荐卡片</title>
+<desc id="desc">按个性化等级读取画像，合并本地文章并一次请求模型，逐条校验。文章导读绑定原文，画像探索只保留检索请求。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#57748b"/></marker></defs>
+<rect width="1000" height="996" rx="18" fill="#f6f9fc"/>
+<g font-family="WenQuanYi Zen Hei, Microsoft YaHei, sans-serif" text-anchor="middle" fill="#16344e">
+<text x="500" y="42" font-size="25" font-weight="bold">场景 10　从命令行到推荐卡片</text>
+<g transform="translate(180,66)"><rect width="640" height="72" fill="#dbeafe" stroke="#85afe0" rx="12"/><text x="320" y="29" font-size="19" font-weight="bold">01　CLI · remote_execute</text><text x="320" y="55" font-size="16">10 → MENU[-1] + 文章文件路径 + 超时预算</text></g>
+<path d="M500 138V162" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<g transform="translate(180,162)"><rect width="640" height="72" fill="#d9f5ec" stroke="#72bfae" rx="12"/><text x="320" y="29" font-size="19" font-weight="bold">02　MCP · get_agent_state → prepare</text><text x="320" y="55" font-size="16">核对用户、数据集、版本和个性化开关，确定有效等级</text></g>
+<path d="M500 234V252H174V272" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M174 344V364H338V388" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M500 234V252H500V272" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M500 344V364H338V388" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M500 234V252H826V272" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M826 344V364H338V388" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<g transform="translate(24,272)"><rect width="300" height="72" fill="#d9f5ec" stroke="#72bfae" rx="12"/><text x="150" y="29" font-size="19" font-weight="bold">L3 · get_profile</text><text x="150" y="55" font-size="16">全部已发布画像正文</text></g>
+<g transform="translate(350,272)"><rect width="300" height="72" fill="#d9f5ec" stroke="#72bfae" rx="12"/><text x="150" y="29" font-size="19" font-weight="bold">L2 · query_user_data</text><text x="150" y="55" font-size="16">仅查询 preferences</text></g>
+<g transform="translate(676,272)"><rect width="300" height="72" fill="white" stroke="#b3c6d5" rx="12"/><text x="150" y="29" font-size="19" font-weight="bold">L0 / L1 或关闭个性化</text><text x="150" y="55" font-size="16">跳过画像读取</text></g>
+<g transform="translate(112,388)"><rect width="452" height="72" fill="#dbeafe" stroke="#85afe0" rx="12"/><text x="226" y="29" font-size="19" font-weight="bold">03　read_profile → context</text><text x="226" y="55" font-size="16">原始问题 + 过滤空值后的画像正文</text></g>
+<g transform="translate(604,388)"><rect width="372" height="72" fill="white" stroke="#b3c6d5" rx="12"/><text x="186" y="29" font-size="19" font-weight="bold">本地文件 · articles_from</text><text x="186" y="55" font-size="16">校验文章，URL 留在本地</text></g>
+<path d="M338 460V478H500V500" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M790 460V478H500V500" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<g transform="translate(180,500)"><rect width="640" height="72" fill="#efeafe" stroke="#aa99df" rx="12"/><text x="320" y="29" font-size="19" font-weight="bold">04　guide_node → recommend → stream_model</text><text x="320" y="55" font-size="16">按画像选择提示词，单次请求生成五条推荐</text></g>
+<path d="M500 572V600" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<g transform="translate(180,600)"><rect width="640" height="72" fill="#efeafe" stroke="#aa99df" rx="12"/><text x="320" y="29" font-size="19" font-weight="bold">05　SSE → candidates → build_card</text><text x="320" y="55" font-size="16">每解析出一个完整对象就校验，跳过无效候选</text></g>
+<path d="M500 672V690H262V712" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M500 672V690H738V712" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<g transform="translate(40,712)"><rect width="444" height="72" fill="#d9f5ec" stroke="#72bfae" rx="12"/><text x="222" y="29" font-size="19" font-weight="bold">文章导读 · 单篇 / 联读</text><text x="222" y="55" font-size="16">按编号绑定 1～3 篇文章，补全篇名与链接</text></g>
+<g transform="translate(516,712)"><rect width="444" height="72" fill="#d9f5ec" stroke="#72bfae" rx="12"/><text x="222" y="29" font-size="19" font-weight="bold">画像探索 · profile_discovery</text><text x="222" y="55" font-size="16">须有画像，保留检索请求，不附文章</text></g>
+<path d="M262 784V804H500V826" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M738 784V804H500V826" stroke="#57748b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<g transform="translate(180,826)"><rect width="640" height="72" fill="#dbeafe" stroke="#85afe0" rx="12"/><text x="320" y="29" font-size="19" font-weight="bold">06　display → recommendations</text><text x="320" y="55" font-size="16">逐条预览，收满五条或流结束、超时即停止，不补题</text></g>
+<text x="500" y="936" font-size="17">状态校验贯穿流程。get_agent_state 单独执行，不计入画像读取次数。</text>
+<text x="500" y="966" font-size="17">命令行到此结束。用户点击后的 AI 问答或检索由接入方执行。</text>
+</g></svg>

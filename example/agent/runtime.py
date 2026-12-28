@@ -102,10 +102,6 @@ class Run:
         if name == "tavily_search":
             if not self.online or self.phase != "answer_agent":
                 raise PermissionError("本轮不允许联网")
-        elif (
-            self.phase == "guide" and name == "query_user_data" and not self.agent_tools
-        ):
-            self.agent_tools.append(name)
         elif self.phase != "context_agent":
             raise RuntimeError("站内数据只能在上下文准备阶段读取")
         start = time.monotonic()
@@ -391,7 +387,7 @@ class Run:
                         for item in self.trace
                         if item["phase"] == "context_agent"
                     ],
-                    context_rounds=self.calls - len(self.agent_tools),
+                    context_rounds=self.calls,
                     context=state["context"],
                 )
             }
@@ -417,11 +413,6 @@ class Run:
         timing["total"] = round((time.monotonic() - start) * 1000)
         timing["startup"] = round((self.start - start) * 1000)
         if guide_input:
-            supplement_ms = sum(
-                item["ms"] for item in self.trace if item["phase"] == "guide"
-            )
-            timing["retrieval"] += supplement_ms
-            timing["generation"] -= supplement_ms
             timing["planning_rounds"] = []
             timing["retrieval_rounds"] = [item["ms"] for item in self.trace]
             timing["assembly"] = max(
@@ -433,12 +424,12 @@ class Run:
                 "guide_model_calls": self.guide_model_calls,
                 "retrieval_rounds": self.calls,
                 "tool_calls": self.calls,
-                "supplement_calls": len(self.agent_tools),
+                "supplement_calls": 0,
                 "duplicates_skipped": 0,
             }
             self.write.event(
                 "调用统计",
-                f"画像读取 {self.calls - len(self.agent_tools)} 次 · 补查 {len(self.agent_tools)}/1 次 · 导读模型 {self.guide_model_calls} 次",
+                f"画像读取 {self.calls} 次 · 导读模型 {self.guide_model_calls} 次 · 有效推荐 {final['result']['model_count']}/5 条",
             )
             return {**final["result"], "timing_ms": timing, "call_stats": stats}
         timing["assembly"] = max(

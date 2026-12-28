@@ -19,11 +19,21 @@ from personainsight.tools import registry
 from example.agent.runtime import Run
 from example.cli import run
 
-GUIDE = """1|分块预填充如何影响首字延迟？|对比连续批处理的实验结果，可以判断生成间隔和延迟之间的取舍。
-2|推测解码何时减少草稿长度？|文章比较动态方案的加速比，可以判断置信度变化带来的计算开销。
-3|路由怎样兼顾前缀缓存与负载均衡？|对比多副本推理服务的吞吐量，可以帮助选择请求分配策略。
-4|静态图捕获何时回退到即时执行？|文章分析了资源消耗和捕获尺寸之间的关系，便于评估部署成本。
-5|推理代理和引擎的首字延迟为何不同？|从排队耗时与链路追踪的对比，可以区分组件内部处理与等待。"""
+GUIDE = """1|读完《重新审视 vLLM 推理性能》，我们该怎样衡量回答是否流畅？|对比连续批处理的实验结果，可以判断生成间隔和延迟之间的取舍。|为什么模型更快开始回答，用户反而觉得生成过程更卡？
+2|《动态推测解码》能给智能体的推理加速带来哪些新思路？|文章比较动态方案的加速比，可以判断置信度变化带来的计算开销。|在哪些场景下让小模型提前猜答案反而会拖慢推理？
+4|《昇腾 ACL 图优化》揭示了哪些容易被忽视的性能瓶颈？|文章分析了资源消耗和捕获尺寸之间的关系，便于评估部署成本。|同一台设备上执行方式不同，为什么会影响模型的运行效率？
+2,3|如何在算力不变时服务更多智能体？|对比动态推测解码与多副本推理服务的请求路由，可以判断各自的优化空间。|推测解码和请求调度分别适合解决哪些推理瓶颈？
+1,3,5|智能体响应慢，真的是模型的问题吗？|结合分块预填充、负载均衡与链路追踪，对比各阶段耗时。|怎样区分智能体响应慢是因为模型计算、请求分配还是排队？"""
+
+
+def discovery_card(topic):
+    return {
+        "type": "profile_discovery",
+        "article_ids": [],
+        "recommendation": f"根据你对推理的关注，想了解{topic}的新进展吗？",
+        "reason": f"通过近期实践了解{topic}的适用范围。",
+        "question": f"帮我查找本周发布的{topic}相关文章，精选三篇并附原文链接。",
+    }
 
 
 class RemoteDemoTests(TestCase):
@@ -109,13 +119,21 @@ class RemoteDemoTests(TestCase):
         requests = []
 
         def respond(request):
-            messages = json.loads(request.content)["messages"]
+            payload = json.loads(request.content)
+            self.assertEqual(payload["response_format"], {"type": "json_object"})
+            messages = payload["messages"]
             requests.append(
                 (messages[0]["content"], json.loads(messages[1]["content"]))
             )
-            data = {"choices": [{"delta": {"content": next(replies)}}]}
+            chunks = next(replies)
+            if isinstance(chunks, str):
+                chunks = [chunks]
+            events = [
+                json.dumps({"choices": [{"delta": {"content": chunk}}]})
+                for chunk in chunks
+            ]
             return httpx.Response(
-                200, text=f"data: {json.dumps(data)}\n\ndata: [DONE]\n"
+                200, text="".join(f"data: {event}\n\n" for event in [*events, "[DONE]"])
             )
 
         endpoint = self.enterContext(
@@ -126,6 +144,7 @@ class RemoteDemoTests(TestCase):
         endpoint.chat_url = "https://test.invalid/chat/completions"
         transport = self.enterContext(patch("example.question_agent.agent.httpx"))
         transport.HTTPError = httpx.HTTPError
+        transport.HTTPStatusError = httpx.HTTPStatusError
         transport.AsyncClient.side_effect = lambda **kwargs: self.client(
             transport=httpx.MockTransport(respond)
         )
@@ -147,7 +166,10 @@ class RemoteDemoTests(TestCase):
         self.site.profiles.assert_called_once()
         self.retrieve.assert_not_called()
         prompt, data = requests[0]
-        self.assertIn("尽量不要调用工具", prompt)
+        self.assertIn("每条推荐都先从画像出发", prompt)
+        self.assertIn("不限定个性化条数", prompt)
+        self.assertIn("推荐你阅读", prompt)
+        self.assertEqual(result["call_stats"]["guide_model_calls"], 1)
         self.assertEqual(data["question"], MENU[-1])
         self.assertEqual(len(data["articles"]), 5)
         self.assertEqual(
@@ -161,34 +183,226 @@ class RemoteDemoTests(TestCase):
         self.assertEqual(result["call_stats"]["tool_calls"], 1)
         self.assertEqual(len(result["questions"]), 5)
 
-    def test_guide_supplement_once_across_retries(self):
-        self.retrieve.return_value = {
-            "version": "v1",
-            "items": [{"text": "正在评估推理延迟", "refs": ["a"]}],
-        }
-        requests = self.guide_requests(iter(["补查|current_focus\n"] * 3 + [GUIDE]))
-        result = self.cli("questions", "--json", "--tool-mode", "direct")
-        self.assertEqual(self.requests.count("/api/v1/tools/get_profile"), 1)
-        self.retrieve.assert_called_once()
-        filters = self.retrieve.call_args.args[1]
-        self.assertEqual(filters.knowledge_level, "observation")
-        self.assertEqual(filters.status, "active")
-        self.assertIn("当前任务", filters.IN["observation_direction"])
-        for prompt, data in requests[1:]:
-            self.assertIn("禁止调用工具", prompt)
+    def test_guide_discovery_only(self):
+        rows = [
+            discovery_card(topic)
+            for topic in ("推理成本", "推理框架", "模型量化", "端侧部署", "推理评测")
+        ]
+        requests = self.guide_requests(
+            iter([json.dumps({"recommendations": rows}, ensure_ascii=False)])
+        )
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertIn("profile_discovery", requests[0][0])
+        self.retrieve.assert_not_called()
+        self.assertEqual(result["model_count"], 5)
+        self.assertEqual(result["sources"], [{"articles": []}] * 5)
+        for card, row in zip(result["recommendations"], rows, strict=True):
             self.assertEqual(
-                data["supplement"], {"current_focus": ["正在评估推理延迟"]}
+                card, {**row, "articles": [], "dispatch_prompt": row["question"]}
             )
-        self.assertEqual(result["call_stats"]["supplement_calls"], 1)
-        self.assertEqual(result["call_stats"]["guide_model_calls"], 4)
+
+    def test_guide_mixed_batch_validates_bindings(self):
+        discovery = discovery_card("推理成本")
+        rows = [
+            {**discovery, "article_ids": [1]},
+            {**discovery, "type": "single_article"},
+            {**discovery, "reason": "https://example.com"},
+            {**discovery, "recommendation": "请阅读《未提供的文章》"},
+            discovery,
+        ]
+        for line in GUIDE.splitlines()[1:]:
+            ids, recommendation, reason, question = line.split("|")
+            rows.append(
+                {
+                    "type": "multi_article" if "," in ids else "single_article",
+                    "article_ids": list(map(int, ids.split(","))),
+                    "recommendation": recommendation,
+                    "reason": reason,
+                    "question": question,
+                }
+            )
+        requests = self.guide_requests(
+            iter([json.dumps({"recommendations": rows}, ensure_ascii=False)])
+        )
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result["model_count"], 5)
+        for card, row in zip(result["recommendations"], rows[4:], strict=True):
+            self.assertEqual(card["type"], row["type"])
+            self.assertEqual(
+                card["recommendation"].split("联读：")[0].rstrip("。"),
+                row["recommendation"].rstrip("。"),
+            )
+            self.assertEqual(card["reason"], row["reason"])
+            self.assertEqual(
+                card["dispatch_prompt"].count("https://"), len(row["article_ids"])
+            )
+
+    def test_guide_partial_batch_never_retries(self):
+        lines = GUIDE.splitlines()
+        requests = self.guide_requests(iter(["\n".join(lines[:3])]))
+        result = self.cli("questions", "--json", "--tool-mode", "direct")
+        self.assertEqual(len(requests), 1)
+        self.retrieve.assert_not_called()
+        self.assertEqual(result["call_stats"]["guide_model_calls"], 1)
+        self.assertEqual(result["call_stats"]["supplement_calls"], 0)
+        self.assertEqual(result["model_count"], 3)
+        self.assertTrue(result["stop_reason"])
+
+    def test_guide_json_across_chunks_skips_only_invalid_items(self):
+        rows = []
+        for line in GUIDE.splitlines():
+            ids, recommendation, reason, question = line.split("|")
+            rows.append(
+                {
+                    "article_ids": [int(value) for value in ids.split(",")],
+                    "recommendation": recommendation,
+                    "reason": reason,
+                    "question": question,
+                }
+            )
+        rows[0]["reason"] += "对比 A | B。"
+        payload = json.dumps(
+            {
+                "recommendations": [
+                    {"article_ids": [1]},
+                    {**rows[0], "article_ids": [0]},
+                    *rows,
+                ]
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        chunks = [payload[offset : offset + 7] for offset in range(0, len(payload), 7)]
+        requests = self.guide_requests(iter([chunks]))
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result["model_count"], 5)
+        self.assertEqual(result["reasons"][0], rows[0]["reason"])
+        self.assertEqual(result["recommendations"][-1]["article_ids"], [1, 3, 5])
+
+    def test_guide_truncated_json_keeps_complete_cards(self):
+        ids, text, reason, question = GUIDE.splitlines()[0].split("|")
+        card = {
+            "article_ids": [int(ids)],
+            "recommendation": text,
+            "reason": reason,
+            "question": question,
+        }
+        response = '{"recommendations":[' + json.dumps(card) + ',{"article_ids":'
+        requests = self.guide_requests(iter([response]))
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result["questions"], [question])
+        self.assertIn("不完整", result["stop_reason"])
+
+    def test_guide_legacy_markdown_table(self):
+        table = "\n".join(f"| {line} |" for line in GUIDE.splitlines())
+        requests = self.guide_requests(iter([table]))
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result["model_count"], 5)
+
+    def test_guide_streams_one_batch_and_rejects_duplicates(self):
+        lines = GUIDE.splitlines()
+        wrong_title = lines[1].replace("动态推测解码", "更聪明的推理请求路由")
+        duplicate = "|".join([*lines[1].split("|")[:3], lines[0].split("|")[3]])
+        repeated_article = lines[0].replace("读完", "看过").replace("为什么", "为何")
+        chunks = [
+            lines[0][:9],
+            lines[0][9:] + "\n",
+            f"{wrong_title}\n{duplicate}\n{repeated_article}\n",
+            "\n".join(lines[1:]),
+        ]
+        requests = self.guide_requests(iter([chunks]))
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result["questions"], [line.split("|")[3] for line in lines])
+        self.assertIn("dynamic_speculation", result["sources"][1]["url"])
+
+    def test_guide_preserves_model_paraphrase(self):
+        lines = GUIDE.splitlines()
+        reason = "摘要提到的取舍，能帮你判断让助手提前猜答案究竟值不值得。"
+        lines[1] = lines[1].replace(lines[1].split("|")[2], reason)
+        requests = self.guide_requests(iter(["\n".join(lines)]))
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result["recommendations"][1]["reason"], reason)
+
+    def test_guide_rejects_missing_title(self):
+        lines = GUIDE.splitlines()
+        missing_title = lines[1].replace("《动态推测解码》", "动态推测解码")
+        requests = self.guide_requests(
+            iter(["\n".join([missing_title, lines[0], *lines[2:]])])
+        )
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(len(result["questions"]), 4)
+
+    def test_guide_joint_titles_and_dispatch(self):
+        requests = self.guide_requests(iter([GUIDE]))
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertNotIn("url", requests[0][1]["articles"][0])
+        cards = result["recommendations"]
+        self.assertEqual(
+            [card["article_ids"] for card in cards], [[1], [2], [4], [2, 3], [1, 3, 5]]
+        )
+        for card in cards:
+            question = card["question"]
+            self.assertLessEqual(len(question), 50)
+            self.assertNotEqual(question, card["recommendation"])
+            self.assertTrue(card["dispatch_prompt"].startswith(question + "\n\n"))
+            for article in card["articles"]:
+                label = f"《{article['short_title']}》"
+                self.assertEqual(card["recommendation"].count(label), 1)
+                self.assertIn(f"[{label}]({article['url']})", card["dispatch_prompt"])
+            self.assertEqual(
+                card["dispatch_prompt"].count("https://"), len(card["articles"])
+            )
+
+    def test_guide_rejects_invalid_dispatch(self):
+        lines = GUIDE.splitlines()
+        joint = lines[-1]
+        invalid = [
+            joint.replace("1,3,5", ids) for ids in ("1,1,5", "1,3,9", "1,2,3,5", "0,5")
+        ]
+        invalid.extend(
+            [
+                joint.replace("智能体响应慢", "《动态推测解码》中的智能体响应慢"),
+                joint + " https://fake.invalid",
+                joint.rsplit("|", 1)[0] + "|" + "长" * 50 + "？",
+                joint.rsplit("|", 1)[0] + "|怎样判断响应慢的原因？又该优先做哪些优化？",
+            ]
+        )
+        self.guide_requests(iter(["\n".join(invalid + lines)]))
+        result = self.cli("10", "--json")
+        self.assertEqual(result["questions"], [line.split("|")[3] for line in lines])
+
+    def test_guide_empty_profile_uses_article_only_prompt(self):
+        self.site.profiles.return_value = {"interests": {"text": "  ", "refs": []}}
+        rows = [discovery_card("推理成本"), *GUIDE.splitlines()]
+        requests = self.guide_requests(
+            iter([json.dumps({"recommendations": rows}, ensure_ascii=False)])
+        )
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0][1]["profile"], {})
+        self.assertIn("直接围绕原始问题", requests[0][0])
+        self.assertTrue(all(card["articles"] for card in result["recommendations"]))
+        self.assertNotIn("推荐你阅读", requests[0][0])
+        self.assertEqual(result["model_count"], 5)
 
     def test_guide_disabled_no_personal_data(self):
         self.site.get.return_value = False
-        requests = self.guide_requests(iter(["补查|current_focus", GUIDE]))
+        requests = self.guide_requests(iter(["补查|current_focus\n" + GUIDE]))
         self.cli("10", "--json")
         self.site.profiles.assert_not_called()
         self.retrieve.assert_not_called()
         self.assertEqual(requests[0][1]["profile"], {})
+        self.assertNotIn("推荐你阅读", requests[0][0])
+        self.assertEqual(len(requests), 1)
 
     def test_guide_level_two_only_reads_preferences(self):
         self.retrieve.return_value = {

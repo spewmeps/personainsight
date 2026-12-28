@@ -1,8 +1,6 @@
 import json
 import time
 
-from personainsight.models.registry import OBSERVATIONS, PROFILES
-
 from example.question_agent.agent import articles_from, recommend
 
 
@@ -22,7 +20,11 @@ async def guide_profile(run):
         )
     else:
         result = await run.call("get_profile")
-    return {row["field"]: row["text"] for row in result["items"] if row.get("text")}
+    return {
+        row["field"]: row["text"].strip()
+        for row in result["items"]
+        if row.get("text") and row["text"].strip()
+    }
 
 
 async def generate_guide(self, path, timeout, context):
@@ -38,105 +40,45 @@ async def generate_guide(self, path, timeout, context):
     def log_guide(message, *, result=False):
         self.write.event("中间结果" if result else "执行", message)
 
-    reasons, sources, times = [], [], []
-    self.write("\n【导读问题】\n")
+    self.write.profiles(context["user_profile_context"])
+    first_ms = None
+    self.write("\n【个性化阅读推荐】\n")
 
-    def question(q):
+    def display(number, card):
+        nonlocal first_ms
         if not self.remote:
             self.check()
-        if not times:
+        if first_ms is None:
             self.first_output = time.monotonic()
-        times.append(round((time.monotonic() - self.start) * 1000))
-        self.write(f"\n{len(times)}. {q}\n")
+            first_ms = round((self.first_output - self.start) * 1000)
+        self.write(f"\n{number}. {card['recommendation']}\n")
+        self.write(f"   推荐理由　{card['reason']}\n")
+        action = "探索相关内容" if card["type"] == "profile_discovery" else "问问 AI"
+        self.write(f"   {action}（下发预览）\n{card['dispatch_prompt']}\n", "出处")
 
-    def reason(value):
-        reasons.append(value)
-        source = sources[-1]
-        self.write(f"   {value}\n")
-        self.write(f"   出处　《{source['title']}》 {source['url'] or ''}\n", "出处")
-
-    qs = []
-    remaining = articles
-    deadline = time.monotonic() + timeout
-    fields = context["user_profile_context"]
-    directions = {
-        key: [
-            OBSERVATIONS[code].name
-            for code in model.observations
-            if OBSERVATIONS[code].enabled
-        ]
-        for key, model in PROFILES.items()
-        if self.level == 3 and model.enabled and key not in fields
-    }
-    missing = [key for key, names in directions.items() if names]
-    self.write.profiles(fields)
-    attempts = 0
-    while attempts < 3:
-        if attempts:
-            self.write.event(
-                "执行", f"重新生成尚未通过校验的 {len(remaining)} 篇文章的导读…"
-            )
-        await self.verify()
-        self.guide_model_calls += 1
-        batch, _, stop = await recommend(
-            remaining,
-            context,
-            question,
-            missing=missing,
-            timeout=max(0, deadline - time.monotonic()),
-            sources=sources,
-            trace=log_guide,
-            emit_reason=reason,
-            distinct=len(articles) >= 5,
-            target=5 - len(qs),
-        )
-        requested = stop.removeprefix("补查|")
-        if stop.startswith("补查|") and requested in missing:
-            self.write.event("执行", f"导读补查 1/1 · {requested}")
-            evidence = await self.call(
-                "query_user_data",
-                filters={
-                    "knowledge_level": "observation",
-                    "status": "active",
-                    "IN": {"observation_direction": directions[requested]},
-                },
-                fields=["field", "text", "refs"],
-                limit=3,
-            )
-            context["supplement"] = {
-                requested: [row["text"] for row in evidence["items"] if row.get("text")]
-            }
-            missing = []
-            continue
-        missing = []
-        attempts += 1
-        qs.extend(batch)
-        remaining = [
-            a
-            for a in remaining
-            if not any(
-                a["title"] == r["title"] and a.get("url") == r["url"] for r in sources
-            )
-        ]
-        if (
-            len(qs) >= 5
-            or not remaining
-            or len(articles) < 5
-            or time.monotonic() >= deadline
-            or stop != "模型有效结果不足五组"
-        ):
-            break
-    count = len(qs)
+    await self.verify()
+    self.write.event("执行", "单次请求生成五条推荐，逐条显示")
+    self.guide_model_calls += 1
+    cards, stop = await recommend(
+        articles, context, display, timeout=timeout, trace=log_guide
+    )
+    count = len(cards)
     await self.verify()
     result.update(
-        questions=qs,
-        reasons=reasons,
-        sources=sources,
+        recommendations=cards,
+        questions=[card["question"] for card in cards],
+        reasons=[card["reason"] for card in cards],
+        sources=[
+            {"title": card["articles"][0]["title"], "url": card["articles"][0]["url"]}
+            if len(card["articles"]) == 1
+            else {"articles": card["articles"]}
+            for card in cards
+        ],
         model_count=count,
         stop_reason=stop,
-        first_question_ms=times[0] if times else None,
+        first_question_ms=first_ms,
     )
     if stop:
-        self.write(f"\n本次通过校验 {count} 题 · {stop}\n")
+        self.write(f"\n本次通过校验 {count} 条推荐 · {stop}\n")
     result["agent_trace"] = self.trace
     return result
