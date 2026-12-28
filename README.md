@@ -36,19 +36,19 @@ Compose 管理两个应用服务，数据库独立运行。应用表按 `spark_p
 
 ## 仅安装 Python 依赖
 
-支持 Python 3.12 和 3.13。在项目根目录执行以下命令，安装后端包和本地 Agent 示例依赖。已有对应版本的虚拟环境时，激活后直接运行 `python -m pip install -r requirements.txt`。
+项目默认使用 Python 3.12.10，同时兼容 3.13。在项目根目录执行以下命令，安装后端包和本地 Agent 示例依赖。已有对应版本的虚拟环境时，激活后直接运行 `python -m pip install -r requirements.txt`。
 
 ```bash
-python3.12 -m venv .venv  # 使用 3.13 时改为 python3.13
+uv venv --python 3.12.10 --seed .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pip check
 ```
 
-[requirements.txt](requirements.txt) 以可编辑模式安装本地包，依赖版本范围由 [pyproject.toml](personainsight-api/pyproject.toml) 管理。已有 uv 虚拟环境或需要按锁定版本安装时，在根目录运行 `UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --project personainsight-api --locked --extra demo`。
+[requirements.txt](requirements.txt) 以可编辑模式安装本地包，依赖版本范围由 [pyproject.toml](personainsight-api/pyproject.toml) 管理。已有 uv 虚拟环境或需要按锁定版本安装时，在根目录运行 `UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --python 3.12.10 --project personainsight-api --locked --extra demo`。
 
 ## 如何启动
 
-本机开发需要 Python 3.12 或 3.13、uv、Node 22、pnpm 10 和 Docker Compose。自建测试库另需满足[本机数据库条件](docs/deployment/install.md#本机数据库)。首次执行 `make install` 和 `make build`，再按用途选择一种启动方式。
+本机开发需要 Python 3.12.10、uv、Node 22、pnpm 10 和 Docker Compose。自建测试库另需满足[本机数据库条件](docs/deployment/install.md#本机数据库)。首次执行 `make install` 和 `make build`，再按用途选择一种启动方式。
 
 | 场景 | 启动命令 |
 |---|---|

@@ -1,6 +1,7 @@
 PY := .venv/bin/python
-UV := UV_PROJECT_ENVIRONMENT="$(CURDIR)/.venv" uv
-EXPORT := uv export --project personainsight-api --locked --no-emit-project --no-annotate --no-header
+PROJECT_PYTHON := $(shell cat .python-version)
+UV := UV_PYTHON="$(PROJECT_PYTHON)" UV_PROJECT_ENVIRONMENT="$(CURDIR)/.venv" uv
+EXPORT := $(UV) export --project personainsight-api --locked --no-emit-project --no-annotate --no-header
 .PHONY: init init-db install build up dev dev-restart down restart status logs test integration migrate backup example demo check-lock lock tools-docs
 init:
 	@test -e .env || (umask 077 && cp .env.example .env)
@@ -8,7 +9,7 @@ install: init
 	$(UV) sync --project personainsight-api --locked --extra demo
 	cd personainsight-console && pnpm install --frozen-lockfile
 lock:
-	uv lock --project personainsight-api
+	$(UV) lock --project personainsight-api
 	$(EXPORT) --output-file personainsight-api/requirements.lock >/dev/null
 check-lock:
 	$(EXPORT) | diff -u personainsight-api/requirements.lock -

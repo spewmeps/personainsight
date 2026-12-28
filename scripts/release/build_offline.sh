@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Build with an existing CPython 3.13 Linux runtime, the locked local venv and installed pnpm modules.
+# Build with an existing CPython 3.12.10 Linux runtime, the locked local venv and installed pnpm modules.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-base=${OFFLINE_BASE:-profile-python:cp313}
+base=${OFFLINE_BASE:-profile-python:cp312}
 docker image inspect "$base" >/dev/null
-uv pip check
+expected=$(cat .python-version)
+actual=$(docker run --rm --network=none --entrypoint python "$base" -c 'import platform; print(platform.python_version())')
+[[ "$actual" == "$expected" ]] || { echo "Expected Python $expected in $base, found $actual" >&2; exit 1; }
+uv pip check --python .venv/bin/python
 make check-lock
 mkdir -p .runtime
 work=$(mktemp -d "$PWD/.runtime/images.XXXXXXXX")
@@ -14,7 +17,7 @@ mkdir -p "$work"/{backend/app,console,ui}
 tar --exclude=__pycache__ --exclude=.ruff_cache --exclude=".env*" -cf - personainsight-api/src db/core db/console licenses config/*.yaml config/memory/*.yaml | tar -C "$work/backend/app" -xf -
 chmod -R a+rX "$work/backend"
 cat > "$work/backend/Dockerfile" <<'EOF'
-ARG BASE=python:3.13-slim
+ARG BASE=python:3.12.10-slim-bookworm
 FROM ${BASE}
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp MEM0_TELEMETRY=false PYTHONPATH=/app/personainsight-api/src:/opt/packages
@@ -39,7 +42,7 @@ cp -a "$work/ui/.next/standalone" "$work/console/app"
 cp -a "$work/ui/.next/static" "$work/console/app/.next/"
 cp -a personainsight-console/public personainsight-console/LICENSE "$work/console/app/"
 cat > "$work/console/Dockerfile" <<'EOF'
-ARG BASE=python:3.13-slim
+ARG BASE=python:3.12.10-slim-bookworm
 FROM ${BASE}
 COPY node /usr/local/bin/node
 COPY app /app

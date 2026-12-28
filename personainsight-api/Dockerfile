@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.12.10-slim-bookworm
 WORKDIR /app
 ARG WITH_GAUSSDB=0
 # The vendor GSSAPI libraries depend on these system runtimes.

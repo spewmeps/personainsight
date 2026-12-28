@@ -5,12 +5,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 umask 077
 if [[ -n ${PYTHON:-} ]]; then
   python_bin=$PYTHON
+elif [[ -x .venv/bin/python ]]; then
+  python_bin=.venv/bin/python
 elif [[ -n ${VIRTUAL_ENV:-} ]]; then
   python_bin="$VIRTUAL_ENV/bin/python"
 elif [[ -n ${CONDA_PREFIX:-} && ${CONDA_DEFAULT_ENV:-} != base ]]; then
   python_bin="$CONDA_PREFIX/bin/python"
-elif [[ -x .venv/bin/python ]]; then
-  python_bin=.venv/bin/python
 else
   python_bin=$(command -v python3 || command -v python) || { echo "请激活 Python 环境" >&2; exit 1; }
 fi

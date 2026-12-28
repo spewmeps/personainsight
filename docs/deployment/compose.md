@@ -65,7 +65,7 @@ docker compose --env-file .env -f docker/compose.yaml exec -T backend cat .runti
 docker compose --env-file .env -f docker/compose.yaml down
 ```
 
-`docker compose --env-file .env -f docker/compose.yaml config` 完整输出可能包含密钥，请用 --quiet 或 --services。两个镜像按 PERSONA_VERSION 选取版本。标准构建需要下载基础镜像和锁定依赖。本机已有镜像时可加 --no-build。网络受限时，已有本机 Python 3.13 虚拟环境、Node 22、前端依赖及兼容的本地 Linux CPython 镜像，可执行 `OFFLINE_BASE=profile-python:cp313 ./scripts/release/build_offline.sh`。该脚本仅供同平台可信构建机使用，需保证本机依赖和镜像来源可信。
+`docker compose --env-file .env -f docker/compose.yaml config` 完整输出可能包含密钥，请用 --quiet 或 --services。两个镜像按 PERSONA_VERSION 选取版本。后端基于 `python:3.12.10-slim-bookworm` 构建，标准构建需要下载基础镜像和锁定依赖。本机已有镜像时可加 --no-build。网络受限时，已有本机 Python 3.12.10 虚拟环境、Node 22、前端依赖及同版本的本地 Linux CPython 镜像，可执行 `OFFLINE_BASE=profile-python:cp312 ./scripts/release/build_offline.sh`。该脚本仅供同平台可信构建机使用，需保证本机依赖和镜像来源可信。
 
 Compose 的端口映射采用根目录 MEM0_API_HOST、MEM0_API_PORT、MEM0_DASHBOARD_HOST、MEM0_DASHBOARD_PORT。服务间使用固定容器地址。两个应用默认共同启动，单独启动后端可执行 `./compose.sh up -d --wait backend`。MEM0_AUTO_API、MEM0_AUTO_DASHBOARD 用于本机 Demo 脚本。MEM0_AUTO_DB=0 会跳过本机数据库自动启动，需已有可用套接字。切换本机库与外部库前先 down，分别保管对应状态目录或卷。不要使用 down -v 删除持久卷。
 

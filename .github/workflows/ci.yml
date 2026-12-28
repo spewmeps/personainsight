@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.12", "3.13"]
+        python: ["3.12.10", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,11 +18,12 @@ jobs:
           node-version: "22"
       - run: pip install uv==0.11.6
       - run: UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --python "${{ matrix.python }}" --locked --project personainsight-api --extra demo
-      - run: make init check-lock test tools-docs
+      - run: make PROJECT_PYTHON="${{ matrix.python }}" init check-lock test tools-docs
       - run: git diff --exit-code -- docs/api/tools.md
-      - if: matrix.python == '3.13'
+      - if: matrix.python == '3.12.10'
         run: |
           compose() { docker compose --env-file .env -f docker/compose.yaml "$@"; }
           test "$(compose config --services | sort | xargs)" = "backend dashboard"
           compose build
+          compose run --rm --no-deps backend python -c 'import platform; assert platform.python_version() == "3.12.10"'
           compose run --rm --no-deps backend python -c 'from importlib.util import find_spec; from personainsight.mcp.server import create_server; assert not find_spec("example") and not find_spec("demo") and not find_spec("langchain")'

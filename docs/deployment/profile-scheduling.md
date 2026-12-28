@@ -6,7 +6,7 @@
 
 ## 独立启动和手动同步
 
-在 Linux 或 WSL 项目根目录激活已安装项目依赖的 Python 环境。检查根目录 `.env` 中的数据库、模型及租户配置。同步 Spark 时 `MEM0_TENANT` 与 `MEM0_SOURCE_TENANT` 必须一致。启动时会补建缺失的应用表并检查已启用的 Spark 来源表。
+在 Linux 或 WSL 项目根目录运行脚本。脚本默认优先使用项目 `.venv`（Python 3.12.10）。如需使用其他环境，可显式设置 `PYTHON` 指向已安装项目依赖的解释器。检查根目录 `.env` 中的数据库、模型及租户配置。同步 Spark 时 `MEM0_TENANT` 与 `MEM0_SOURCE_TENANT` 必须一致。启动时会补建缺失的应用表并检查已启用的 Spark 来源表。
 
 ```bash
 bash start_worker.sh                     # 后台运行，首次扫描完成后返回

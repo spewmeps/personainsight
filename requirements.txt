@@ -1,4 +1,4 @@
-# Python 3.12 or 3.13. Run from the repository root to include the local demo.
+# Default Python 3.12.10, also compatible with 3.13. Run from the repository root to include the local demo.
 # Optional GaussDB wheel + native libraries: docs/deployment/gaussdb-driver.md
 # Memory SDK (Python import: mem0). Keep in sync with personainsight-api/pyproject.toml.
 mem0ai==2.2.1

@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -34,9 +35,16 @@ class ExampleTests(unittest.TestCase):
                 TEST_PYTHON=sys.executable,
                 PYTHONPATH=sysconfig.get_path("purelib"),
             )
+            # Exercise the Conda fallback in a checkout without a project venv.
+            root = Path(__file__).resolve().parents[2]
+            checkout = Path(prefix) / "checkout"
+            (checkout / "scripts").mkdir(parents=True)
+            shutil.copy2(root / "scripts/run_example.sh", checkout / "scripts")
+            for name in ("example", "personainsight-api"):
+                (checkout / name).symlink_to(root / name, target_is_directory=True)
             menu = subprocess.check_output(
-                ["bash", "run_demo.sh", "list"],
-                cwd=Path(__file__).resolve().parents[2] / "example",
+                ["bash", "example/run_demo.sh", "list"],
+                cwd=checkout,
                 env=env,
                 text=True,
             )
