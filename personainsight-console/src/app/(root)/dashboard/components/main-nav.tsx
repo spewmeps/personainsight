@@ -10,17 +10,12 @@ import {
   ListChecks,
   CalendarClock,
   GitCompare,
-  Trash2,
-  ClipboardList,
   Timer,
   BookOpen,
   ScanEye,
   Database,
   GalleryVerticalEnd,
-  KeyRound,
   Settings,
-  Users,
-  Wrench,
 } from "lucide-react";
 import { useSelector } from "react-redux";
 import { RootState } from "@/store/store";
@@ -62,18 +57,12 @@ const groups = [
       ["调度策略", "jobs/policy", CalendarClock],
       ["待处理队列", "pending", Timer],
       ["数据变更", "changes", GitCompare],
-      ["删除与补偿", "deletions", Trash2],
-      ["同步审计", "audits", ClipboardList],
     ],
   ],
   [
     "系统管理",
     [
       ["记忆索引", "memories", GalleryVerticalEnd],
-      ["实体管理", "entities", Users],
-      ["API 密钥", "api-keys", KeyRound],
-      ["MCP 工具调试", "tools", Wrench],
-      ["模型配置", "configuration", Wrench],
       ["系统设置", "settings", Settings],
     ],
   ],

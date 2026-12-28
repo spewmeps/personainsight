@@ -769,7 +769,7 @@ function Workspace({ view }: { view: string }) {
       )}
       {view === "jobs" && (
         <p>
-          历史任务缺少创建时间时显示为「—」。可在同步审计中查看实际执行时间。
+          历史任务缺少创建时间时显示为「—」。
         </p>
       )}
       {view === "memories" && (
