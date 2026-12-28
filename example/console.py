@@ -10,6 +10,7 @@ from personainsight.engine.observations import MODELS
 COLORS = {
     "问题": "1;97",
     "执行": "96",
+    "调用统计": "96",
     "调用工具": "1;93",
     "自动召回": "93",
     "查询": "93",
@@ -46,8 +47,8 @@ class Console:
         if not self.write:
             return
         text = CONTROL.sub("", text)
-        if self.color:
-            text = f"\033[{COLORS[stage]}m{text}\033[0m"
+        if self.color and (code := COLORS.get(stage)):
+            text = f"\033[{code}m{text}\033[0m"
         self.write(text)
 
     def event(self, stage, text):
