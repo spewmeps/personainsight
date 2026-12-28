@@ -29,6 +29,41 @@ export const kinds: Record<string, string> = {
   checkpoint: "定时核对",
   dispatch: "任务调度",
 };
+export const purposes: Record<string, string> = {
+  forecast: "统计积压和逾期任务，估算紧急任务能否按时完成。",
+  checkpoint: "核对未确认的变更，把遗漏的同步任务补入队列。",
+  scan: "找出有数据变更的用户，把需要同步的任务加入队列。",
+  dispatch: "按优先级分配用户同步任务，并保存执行结果。",
+};
+
+export function Failure({
+  error,
+  latest = false,
+}: {
+  error?: string | null;
+  latest?: boolean;
+}) {
+  const legacy = error && /^[A-Za-z]+(?:Error|Exception)$/.test(error);
+  const parts = error?.split(" · ") ?? [];
+  const location = parts.at(-1)?.includes(".py:") ? parts.pop() : null;
+  return (
+    <div className={s.failure}>
+      <strong>{latest ? "最近一次异常原因" : "异常原因"}</strong>
+      <div>
+        {legacy || !error
+          ? (error === "TypeError"
+              ? "数据类型不匹配（TypeError）。"
+              : error
+                ? "仅记录了异常类型 " + error + "。"
+                : "未记录具体原因。") +
+            "错误信息中没有具体步骤和来源记录编号，无法确定涉及哪条数据。请按执行时间核对调度服务日志。"
+          : parts.join(" · ")}
+      </div>
+      {location && <small>代码位置　{location}</small>}
+    </div>
+  );
+}
+
 export const levelName = (level: number) =>
   level < 0
     ? "治理任务"
@@ -114,16 +149,20 @@ const labels: Record<string, string> = {
   deleted: "删除",
   kept: "保留",
   oldest: "最早待办",
-  calls_last_hour: "近一小时调用",
+  calls_last_hour: "近一小时模型调用次数",
+  skipped: "跳过的来源数",
+  recovered: "补入队列的任务数",
   overdue: "逾期",
-  pending: "待处理",
-  p0_due_15m: "15 分钟内到期 P0",
-  p0_estimated_capacity: "预计 P0 容量",
+  pending: "队列总数",
+  p0_due_15m: "15 分钟内到期的紧急任务（含逾期）",
+  p0_estimated_capacity: "15 分钟内预计最多可处理的紧急任务",
 };
 function describe(fields: Record<string, unknown>): string {
   return Object.entries(fields)
+    .filter(([key]) => key !== "issues")
     .map(([key, value]): string => {
-      const label = labels[key] || key.replace(/^due_(\d+)m$/, "$1 分钟内到期");
+      const label =
+        labels[key] || key.replace(/^due_(\d+)m$/, "$1 分钟内到期（含逾期）");
       const val = Array.isArray(value)
         ? value.join("、")
         : value && typeof value === "object"
@@ -148,9 +187,25 @@ function scanResult(details: Run["details"]) {
   return "本轮暂无可执行任务";
 }
 
+function resultText(run: Run) {
+  const { source_kind: kind, state, details: d } = run;
+  const status = states[state] || state;
+  if (state !== "succeeded") return status;
+  if (kind === "scan") return scanResult(d);
+  if (kind === "checkpoint" && typeof d.recovered === "number")
+    return d.recovered ? "已补入 " + d.recovered + " 项任务" : "未发现遗漏任务";
+  if (
+    (kind === "forecast" || kind === "checkpoint") &&
+    typeof d.pending === "number"
+  ) {
+    if (!d.pending) return "队列为空";
+    return "队列 " + d.pending + " 项 · 逾期 " + (d.overdue ?? "未知") + " 项";
+  }
+  return status;
+}
+
 function ScanStatus({ scan }: { scan: Snapshot["latest_scan"] }) {
   const failed = scan && scan.state !== "succeeded";
-  const interval = scan?.details.interval_seconds;
   return (
     <div
       role="status"
@@ -164,7 +219,7 @@ function ScanStatus({ scan }: { scan: Snapshot["latest_scan"] }) {
             ? "最近一次定时扫描失败"
             : scan.stale
               ? "定时扫描未按期更新"
-              : "定时任务已执行"}
+              : "最近一次扫描成功"}
       </strong>
       {scan ? (
         <>
@@ -173,11 +228,7 @@ function ScanStatus({ scan }: { scan: Snapshot["latest_scan"] }) {
               ? scan.error || states[scan.state]
               : scanResult(scan.details)}
           </span>
-          <small>
-            最近扫描 {stamp(scan.finished)}
-            {typeof interval === "number" &&
-              ` · 每 ${interval % 60 === 0 ? interval / 60 + " 分钟" : interval + " 秒"}扫描`}
-          </small>
+          <small>最近扫描 {stamp(scan.finished)}</small>
         </>
       ) : (
         <span>请确认调度器已启动，首次扫描结束后会显示结果。</span>
@@ -200,6 +251,7 @@ export function History({
   tick: number;
 }) {
   const [pages, setPages] = useState<number[]>([]),
+    [source, setSource] = useState(""),
     [state, setState] = useState(""),
     [uid, setUid] = useState(""),
     [input, setInput] = useState("");
@@ -220,6 +272,7 @@ export function History({
           before,
           uid: uid || undefined,
           kind: kind || undefined,
+          source_kind: source || undefined,
           state: state || undefined,
           batch: batch || undefined,
           day: day || undefined,
@@ -236,7 +289,7 @@ export function History({
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [tick, before, uid, kind, state, batch, day, since]);
+  }, [tick, before, uid, kind, source, state, batch, day, since]);
   return (
     <section className={s.history}>
       <div className={s.row}>
@@ -262,6 +315,23 @@ export function History({
               <button>查询</button>
             </>
           )}
+          {kind === "timer" && (
+            <select
+              aria-label="任务类型"
+              value={source}
+              onChange={(e) => {
+                setSource(e.target.value);
+                setPages([]);
+              }}
+            >
+              <option value="">全部任务类型</option>
+              {Object.keys(purposes).map((k) => (
+                <option key={k} value={k}>
+                  {kinds[k]}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             aria-label="执行状态"
             value={state}
@@ -272,7 +342,11 @@ export function History({
           >
             <option value="">全部状态</option>
             {Object.entries(states)
-              .filter(([k]) => k !== "queued")
+              .filter(([k]) =>
+                kind === "timer"
+                  ? ["succeeded", "failed", "error", "interrupted"].includes(k)
+                  : k !== "queued",
+              )
               .map(([key, v]) => (
                 <option key={key} value={key}>
                   {v}
@@ -296,71 +370,115 @@ export function History({
           <p>当前筛选条件下没有匹配的执行记录</p>
         ) : null
       ) : (
-        data.items.map((run) => (
-          <details key={run.id} className={s.item}>
-            <summary>
-              <span>{stamp(run.started)}</span>
-              <b>
-                {kinds[run.source_kind] || run.source_kind} {run.uid}
-              </b>
-              <span className={run.overdue || run.error ? s.warn : ""}>
-                {run.source_kind === "scan" && run.state === "succeeded"
-                  ? scanResult(run.details)
-                  : states[run.state] || run.state}
-                {run.error && " · 查看原因"}
-                {run.overdue ? " · 逾期" : ""}
-              </span>
-              <small>
-                {run.duration_ms === null ? "—" : run.duration_ms + " ms"}
-              </small>
-            </summary>
-            <div className={s.detail}>
-              <b>
-                执行 #{run.id}　
-                {run.level_no !== null && levelName(run.level_no)}　
-                {run.dataset} {run.batch}
-              </b>
-              <p>
-                结束 {stamp(run.finished)}　截止 {stamp(run.due)}　模型调用{" "}
-                {run.calls} 次{" "}
-                {run.attempt !== null && " · 第 " + run.attempt + " 次尝试"}
-              </p>
-              <p>{describe(run.details || {}) || "本次未记录变更明细"}</p>
-              {run.error && (
-                <section
-                  className={s.warn}
-                  style={{ overflowWrap: "anywhere" }}
-                >
-                  <strong>错误详情</strong>
-                  <p>{run.error}</p>
-                  {Array.isArray(run.details?.issues) && (
-                    <>
-                      <p>
-                        跳过 {String(run.details.skipped)} 条，最多展示 10
-                        条。请修复来源后重新同步。
-                      </p>
-                      <ol>
-                        {run.details.issues.map((issue, index) => (
-                          <li key={index}>{String(issue)}</li>
-                        ))}
-                      </ol>
-                    </>
-                  )}
-                </section>
-              )}
-              {run.version && <small>版本 {run.version}</small>}
-              {run.uid && (
-                <p>
-                  <Link
-                    href={"/dashboard/jobs?uid=" + encodeURIComponent(run.uid)}
-                  >
-                    查看单用户任务 ›
-                  </Link>
-                </p>
-              )}
+        <>
+          {kind === "timer" && (
+            <div className={s.timerHeader}>
+              <span>开始时间</span>
+              <span>任务名称</span>
+              <span>任务说明</span>
+              <span>执行结果</span>
+              <span>耗时</span>
             </div>
-          </details>
-        ))
+          )}
+          {data.items.map((run) => (
+            <details key={run.id} className={s.item}>
+              <summary className={kind === "timer" ? s.timerRow : undefined}>
+                <span>{stamp(run.started)}</span>
+                <b>
+                  {kinds[run.source_kind] || run.source_kind} {run.uid}
+                </b>
+                {kind === "timer" && (
+                  <span className={s.purpose}>
+                    {purposes[run.source_kind] || "—"}
+                  </span>
+                )}
+                <span
+                  className={
+                    run.overdue ||
+                    run.error ||
+                    Number(run.details?.overdue) > 0 ||
+                    ["failed", "error", "interrupted"].includes(run.state)
+                      ? s.warn
+                      : ""
+                  }
+                >
+                  {resultText(run)}
+                  {run.error && " · 查看原因"}
+                  {run.overdue ? " · 逾期" : ""}
+                </span>
+                <small>
+                  {run.duration_ms === null ? "—" : run.duration_ms + " ms"}
+                </small>
+              </summary>
+              <div className={s.detail}>
+                <b>
+                  执行 #{run.id}　
+                  {run.level_no !== null && levelName(run.level_no)}　
+                  {run.dataset} {run.batch}
+                </b>
+                {kind !== "timer" && !run.uid && purposes[run.source_kind] && (
+                  <p>{purposes[run.source_kind]}</p>
+                )}
+                {!run.uid ? (
+                  <p>结束 {stamp(run.finished)}</p>
+                ) : (
+                  <p>
+                    结束 {stamp(run.finished)}　截止 {stamp(run.due)}　模型调用{" "}
+                    {run.calls} 次{" "}
+                    {run.attempt !== null && " · 第 " + run.attempt + " 次尝试"}
+                  </p>
+                )}
+                {Object.keys(run.details || {}).length > 0 && (
+                  <p>{describe(run.details)}</p>
+                )}
+                {typeof run.details?.p0_due_15m === "number" &&
+                  run.details.p0_due_15m > 0 && (
+                    <p>
+                      紧急任务指首次检索时缺少画像的用户任务。
+                      {typeof run.details.p0_estimated_capacity === "number"
+                        ? (run.details.p0_due_15m >
+                          run.details.p0_estimated_capacity
+                            ? "预计部分任务可能逾期。"
+                            : "") +
+                          "估算依据为过去 24 小时的平均耗时和未来 15 分钟的并发额度。"
+                        : "本次未得到处理量估算。"}
+                    </p>
+                  )}
+                {(run.error ||
+                  ["failed", "error", "interrupted"].includes(run.state)) && (
+                  <section>
+                    <Failure error={run.error} />
+                    {Array.isArray(run.details?.issues) && (
+                      <>
+                        <p>
+                          跳过 {String(run.details.skipped)} 条，最多展示 10
+                          条。请修复来源后重新同步。
+                        </p>
+                        <ol>
+                          {run.details.issues.map((issue, index) => (
+                            <li key={index}>{String(issue)}</li>
+                          ))}
+                        </ol>
+                      </>
+                    )}
+                  </section>
+                )}
+                {run.version && <small>版本 {run.version}</small>}
+                {run.uid && (
+                  <p>
+                    <Link
+                      href={
+                        "/dashboard/jobs?uid=" + encodeURIComponent(run.uid)
+                      }
+                    >
+                      查看单用户任务 ›
+                    </Link>
+                  </p>
+                )}
+              </div>
+            </details>
+          ))}
+        </>
       )}
       <div className={s.tools}>
         <button

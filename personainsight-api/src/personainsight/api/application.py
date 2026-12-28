@@ -395,7 +395,7 @@ def site_profile(
 ):
     from personainsight.engine.knowledge import profile_fields, verified_claims
 
-    if knowledge_level not in ("profile", "observation"):
+    if knowledge_level not in ("profile", "observation", "memory"):
         raise HTTPException(400, "Invalid knowledge level")
     from personainsight.core.config import valid_subject
     from personainsight.services.site import Site

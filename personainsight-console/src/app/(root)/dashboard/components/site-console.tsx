@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/sheet";
 import { api } from "@/utils/api";
 import UserOverview from "./user-overview";
+import UserPicker from "./user-picker";
 import Native from "./original-memories";
 import { Identity, UserArchive } from "./user-archive";
 import KnowledgeView from "./knowledge-view";
@@ -108,8 +109,9 @@ const labels: Record<string, string> = {
   content: "内容",
 };
 const label = (s: string) => labels[s] || s;
-const analysis: Record<string, "source" | "observation" | "profile"> = {
+const analysis: Record<string, "source" | "memory" | "observation" | "profile"> = {
   sources: "source",
+  notes: "memory",
   observations: "observation",
   profiles: "profile",
 };
@@ -166,7 +168,7 @@ export type Info = {
   profiles: { type: string; text: string; refs: number; id: string }[];
   as_of: string;
 };
-type Account = { uid: string; dataset: string };
+type Account = { uid: string; user: string; dataset: string };
 type Turn = {
   source_id: string;
   content: string;
@@ -337,10 +339,12 @@ function Workspace({ view }: { view: string }) {
         const stored = JSON.parse(
           sessionStorage.getItem("site-filters") || "{}",
         );
+        const legacyUser = search.get("user");
         const uid =
-          search.get("uid") ||
-          (search.get("user") === "yi"
-            ? "100002"
+          search.get("uid") ??
+          (legacyUser
+            ? (accounts.find((account) => account.user === legacyUser)?.uid ??
+              legacyUser)
             : stored.uid || accounts[0]?.uid || initial.uid);
         const next = {
           ...initial,
@@ -564,30 +568,17 @@ function Workspace({ view }: { view: string }) {
         <Native />
       </>
     );
-  if (search.get("analysis") === "1" && analysis[view])
-    return (
-      <>
-        <Link href={"/dashboard/" + view}>← 返回明细</Link>
-        <KnowledgeView level={analysis[view]} />
-      </>
-    );
   const picker = (
-    <>
-      <label>
-        用户 ID
-        <input
-          list="account-ids"
-          value={draft.uid}
-          onChange={(e) => setDraft({ ...draft, uid: e.target.value.trim() })}
-          placeholder={"输入用户 ID"}
-        />
-      </label>
-      <datalist id="account-ids">
-        {Array.from(new Set(options.accounts.map((a) => a.uid))).map((uid) => (
-          <option key={uid} value={uid} />
-        ))}
-      </datalist>
-    </>
+    <div className={styles.userField}>
+      <span>用户 ID</span>
+      <UserPicker
+        accounts={ready ? options.accounts : undefined}
+        uid={draft.uid}
+        align="start"
+        className={styles.userPicker}
+        onSelect={(uid) => setDraft({ ...draft, uid })}
+      />
+    </div>
   );
   const actions = (
     <>
@@ -635,7 +626,9 @@ function Workspace({ view }: { view: string }) {
                 ? "系统管理"
                 : home || view === "timeline" || view === "messages"
                   ? "用户中心"
-                  : "记忆管理"}
+                  : view === "sources"
+                    ? "数据来源"
+                    : "记忆管理"}
           </small>
           <h1>{home ? "用户详情" : titles[view]}</h1>
         </div>
@@ -651,13 +644,8 @@ function Workspace({ view }: { view: string }) {
               其他 Mem0 记忆 <ArrowUpRight />
             </Link>
           )}
-          {analysis[view] && (
-            <Link
-              href={href(view, {
-                analysis: "1",
-                user: f.uid === "100002" ? "yi" : "zhang",
-              })}
-            >
+          {ready && analysis[view] && (
+            <Link href={href(view, { analysis: "1" })}>
               分类与证据分析 <ArrowUpRight />
             </Link>
           )}
@@ -1249,6 +1237,8 @@ function Workspace({ view }: { view: string }) {
 }
 function ConsoleRoute({ view }: { view: string }) {
   const search = useSearchParams();
+  if (search.get("analysis") === "1" && analysis[view])
+    return <KnowledgeView level={analysis[view]} />;
   if (
     view === "overview" &&
     !search.get("uid") &&

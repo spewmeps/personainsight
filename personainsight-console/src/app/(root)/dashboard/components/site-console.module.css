@@ -140,11 +140,18 @@
   gap: 12px;
   margin: 15px 0;
 }
-.filters label {
+.filters label,
+.userField {
   display: grid;
   gap: 5px;
   color: var(--muted);
   font-size: 12px;
+}
+.filters .userPicker {
+  min-width: 138px;
+  justify-content: space-between;
+  padding: 6px 9px;
+  font-weight: 400;
 }
 .filters input,
 .filters select {
@@ -448,7 +455,8 @@
   .filters {
     padding: 12px;
   }
-  .filters > label {
+  .filters > label,
+  .userField {
     width: 100%;
   }
   .filters :is(input, select) {

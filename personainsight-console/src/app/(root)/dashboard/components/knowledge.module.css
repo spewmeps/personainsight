@@ -74,7 +74,7 @@
 .models {
   display: grid;
   gap: 14px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .steps a,
 .models article,
@@ -84,6 +84,12 @@
   border: 1px solid var(--line, #e4e5e8);
   border-radius: 12px;
   background: white;
+}
+.explanation {
+  margin-top: 14px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.8;
 }
 .steps a {
   display: flex;
@@ -319,7 +325,7 @@
   font-size: 12px;
   padding: 12px;
 }
-@media (max-width: 1050px) {
+@media (max-width: 1200px) {
   .steps a {
     padding: 12px;
     gap: 8px;
@@ -336,15 +342,17 @@
   .observation {
     flex-wrap: wrap;
   }
-  .steps small {
-    display: none;
+  .steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@media (max-width: 750px) {
+@media (max-width: 540px) {
   .steps {
     grid-template-columns: 1fr;
     gap: 6px;
   }
+}
+@media (max-width: 750px) {
   .direction {
     grid-template-columns: 1fr;
   }

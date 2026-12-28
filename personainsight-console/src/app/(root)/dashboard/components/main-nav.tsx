@@ -45,10 +45,10 @@ const groups = [
       ["行为时间线", "timeline", History],
     ],
   ],
+  ["数据来源", [["原始数据", "sources", Database]]],
   [
     "记忆管理",
     [
-      ["原始数据", "sources", Database],
       ["事实记录", "facts", FileText],
       ["用户记忆", "notes", Brain],
       ["行为观察", "observations", ScanEye],

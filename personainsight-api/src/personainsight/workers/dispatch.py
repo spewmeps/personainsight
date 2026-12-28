@@ -20,7 +20,7 @@ from personainsight.observability.telemetry import tracer
 from personainsight.repositories.database import connect, transaction
 from personainsight.services.site import DeferredCall, Site
 from personainsight.workers import backlog, policy, policy_store, spark
-from personainsight.workers.diagnostics import Issues, diagnostic
+from personainsight.workers.diagnostics import Issues, diagnostic, schedule_step
 from personainsight.workers.execution import admission
 from personainsight.workers.pools import Resources
 
@@ -262,7 +262,10 @@ class Dispatcher:
                 result = {"state": "deferred"}
             except Exception as exc:  # noqa: BLE001 - persist an isolated job failure
                 result = {"state": "error", "error": diagnostic(exc)}
-            self.finish(w, result, time())
+            with schedule_step(
+                "保存用户同步结果并更新队列", uid=w.uid, dataset=w.data, run=w.run
+            ):
+                self.finish(w, result, time())
             if self.on_scan:
                 log.log(
                     logging.WARNING if result.get("error") else logging.INFO,
@@ -362,37 +365,38 @@ class Dispatcher:
             w = rows[lane].pop(0)
             if w.owner in self.active:
                 continue
-            c.execute(
-                "UPDATE spark_persona_core_schedule_queue SET state='running' WHERE owner_id=%s AND state='queued'",
-                (w.owner,),
-            )
-            if not c.rowcount:
-                continue
-            mode = (p.initialization if w.init else p.daily).mode
-            c.execute(
-                """INSERT INTO spark_persona_core_schedule_execution(tenant_id,owner_id,user_id,dataset,batch_id,lane,priority_level,source_kind,mode,state,first_seen_at,due_at,started_at,attempt_count)
-              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'running',%s,%s,%s,%s) RETURNING id""",
-                (
-                    self.tenant,
-                    w.owner,
-                    w.uid,
-                    w.data,
-                    w.batch,
-                    lane,
-                    w.rank,
-                    w.kind,
-                    mode,
-                    w.first,
-                    w.due,
-                    now,
-                    w.attempts + 1,
-                ),
-            )
-            w.run = c.fetchone()[0]
-            c.execute(
-                "INSERT INTO spark_persona_core_schedule_lease VALUES(%s,%s,%s,%s)",
-                (w.run, self.tenant, w.owner, now + self.ttl),
-            )
+            with schedule_step("领取用户任务并登记执行记录", uid=w.uid, dataset=w.data):
+                c.execute(
+                    "UPDATE spark_persona_core_schedule_queue SET state='running' WHERE owner_id=%s AND state='queued'",
+                    (w.owner,),
+                )
+                if not c.rowcount:
+                    continue
+                mode = (p.initialization if w.init else p.daily).mode
+                c.execute(
+                    """INSERT INTO spark_persona_core_schedule_execution(tenant_id,owner_id,user_id,dataset,batch_id,lane,priority_level,source_kind,mode,state,first_seen_at,due_at,started_at,attempt_count)
+                  VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'running',%s,%s,%s,%s) RETURNING id""",
+                    (
+                        self.tenant,
+                        w.owner,
+                        w.uid,
+                        w.data,
+                        w.batch,
+                        lane,
+                        w.rank,
+                        w.kind,
+                        mode,
+                        w.first,
+                        w.due,
+                        now,
+                        w.attempts + 1,
+                    ),
+                )
+                w.run = c.fetchone()[0]
+                c.execute(
+                    "INSERT INTO spark_persona_core_schedule_lease VALUES(%s,%s,%s,%s)",
+                    (w.run, self.tenant, w.owner, now + self.ttl),
+                )
             used[w.init] += 1
             claimed.append(w)
         return claimed
@@ -435,24 +439,33 @@ class Dispatcher:
                 self.next_scan, monotonic() + self.p.daily.scan_minutes * 60
             )
         with transaction() as c:
-            recover(c, self.tenant, time())
-            backlog.safety(c, self.tenant, self.p, time())
-            backlog.signals(c, self.tenant, self.p, time())
-            work = (
-                self.claim(c, time())
-                if len(self.active) < self.p.model.max_concurrency
-                else []
-            )
+            with schedule_step("回收超时的执行记录"):
+                recover(c, self.tenant, time())
+            with schedule_step("检查权限变更与撤回请求"):
+                backlog.safety(c, self.tenant, self.p, time())
+            with schedule_step("检查用户检索记录并调整优先级"):
+                backlog.signals(c, self.tenant, self.p, time())
+            with schedule_step("按优先级选择待执行任务"):
+                work = (
+                    self.claim(c, time())
+                    if len(self.active) < self.p.model.max_concurrency
+                    else []
+                )
         for w in work:
-            self.active[w.owner] = (w, self.pool.submit(self.execute, w))
+            with schedule_step("启动用户同步", uid=w.uid, dataset=w.data, run=w.run):
+                self.active[w.owner] = (w, self.pool.submit(self.execute, w))
 
     def maintenance(self):
         if monotonic() < self.next_scan:
             return
         with transaction() as c:
             started = time()
-            backlog.scan(c, self.tenant, self.p, started)
-            backlog.record_scan(c, self.tenant, started, self.p.daily.scan_minutes * 60)
+            with schedule_step("扫描待同步的用户和来源变更"):
+                backlog.scan(c, self.tenant, self.p, started)
+            with schedule_step("保存本轮扫描结果"):
+                backlog.record_scan(
+                    c, self.tenant, started, self.p.daily.scan_minutes * 60
+                )
             c.execute(
                 "DELETE FROM spark_persona_core_schedule_model_call WHERE tenant_id=%s AND started_at<%s",
                 (self.tenant, time() - 7200),
@@ -465,7 +478,8 @@ class Dispatcher:
         with transaction() as c:
             now = time()
             if kind == "checkpoint":
-                backlog.reconcile(c, self.tenant, self.p, now)
+                with schedule_step("核对未确认的变更并补入队列"):
+                    recovered = backlog.reconcile(c, self.tenant, self.p, now)
             c.execute(
                 """SELECT count(*),sum(CASE WHEN due_at<%s THEN 1 ELSE 0 END),min(first_seen_at)
               FROM spark_persona_core_schedule_queue WHERE tenant_id=%s""",
@@ -473,6 +487,8 @@ class Dispatcher:
             )
             total, late, oldest = c.fetchone()
             summary = {"pending": total, "overdue": late or 0, "oldest": oldest}
+            if kind == "checkpoint":
+                summary["recovered"] = recovered
             c.execute(
                 "SELECT count(*) FROM spark_persona_core_schedule_queue WHERE tenant_id=%s AND priority_level=0 AND due_at<=%s AND state='queued'",
                 (self.tenant, now + 900),
@@ -569,7 +585,14 @@ def serve(role="all", *, on_scan=None):
         )
 
         def failed(event):
-            log.error("%s", diagnostic(event.exception, event.job_id))
+            step = getattr(event.exception, "schedule_step", None) or {
+                "dispatch": "分配用户同步任务",
+                "scan": "扫描来源变更与维护队列",
+                "checkpoint": "核对变更与统计队列",
+                "forecast": "统计队列与估算紧急任务处理量",
+            }.get(event.job_id, event.job_id)
+            message = diagnostic(event.exception, step)
+            log.error("%s", message)
             with transaction() as c:
                 c.execute(
                     """INSERT INTO spark_persona_core_schedule_execution(tenant_id,source_kind,state,started_at,finished_at,error_message)
@@ -579,7 +602,7 @@ def serve(role="all", *, on_scan=None):
                         event.job_id,
                         event.scheduled_run_time.timestamp(),
                         time(),
-                        diagnostic(event.exception, event.job_id),
+                        message,
                     ),
                 )
 

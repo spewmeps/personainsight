@@ -12,6 +12,7 @@ from personainsight.repositories.database import transaction
 from personainsight.repositories.db_driver import execute_values, sqlstate
 from personainsight.repositories.spark import FEED, PROFILE
 from personainsight.workers import spark
+from personainsight.workers.diagnostics import schedule_step
 
 
 def install(cur):
@@ -121,30 +122,43 @@ def seed(cur, tenant, p, now):
 def enqueue(cur, tenant, p, rows, now):
     values = []
     for key, data, rank, kind, first, last, token in rows:
-        first, last = min(first, now), min(last, now)
-        due = first + p.scheduler.deadlines_minutes[f"P{max(0, rank)}"] * 60
-        ready = (
-            min(last + p.merge, first + p.daily.max_merge_minutes * 60, due - 60)
-            if rank == 4
-            else now
-        )
-        values.append(
-            (
-                key,
-                tenant,
-                key.split(":")[1],
-                data,
-                rank,
-                kind,
-                first,
-                last,
-                due,
-                ready,
-                token,
+        with schedule_step(
+            "计算用户任务的执行时间和截止时间", uid=key.partition(":")[2], dataset=data
+        ):
+            first, last = min(first, now), min(last, now)
+            due = first + p.scheduler.deadlines_minutes[f"P{max(0, rank)}"] * 60
+            ready = (
+                min(last + p.merge, first + p.daily.max_merge_minutes * 60, due - 60)
+                if rank == 4
+                else now
             )
-        )
+            values.append(
+                (
+                    key,
+                    tenant,
+                    key.split(":")[1],
+                    data,
+                    rank,
+                    kind,
+                    first,
+                    last,
+                    due,
+                    ready,
+                    token,
+                )
+            )
     if not values:
         return
+    # Each caller supplies one dataset. A bulk write cannot identify a bad row.
+    with schedule_step(
+        f"写入同步队列（本批 {len(values)} 项）",
+        uid=values[0][2] if len(values) == 1 else None,
+        dataset=values[0][3],
+    ):
+        _write_queue(cur, p, values)
+
+
+def _write_queue(cur, p, values):
     execute_values(
         cur,
         """INSERT INTO spark_persona_core_schedule_queue(owner_id,tenant_id,user_id,dataset,priority_level,source_kind,
@@ -207,6 +221,7 @@ def signals(cur, tenant, p, now):
 
 def reconcile(cur, tenant, p, now):
     # Rebuild a lost local outbox entry from unconfirmed change records.
+    recovered = 0
     for data in ("baseline", "extended"):
         cur.execute(
             """SELECT l.owner_id,min(extract(epoch from l.created_at)),max(extract(epoch from l.created_at)),
@@ -216,13 +231,10 @@ def reconcile(cur, tenant, p, now):
             GROUP BY l.owner_id""",
             (prefix(tenant, data) + "%",),
         )
-        enqueue(
-            cur,
-            tenant,
-            p,
-            [(k, data, n, "reconcile", f, t, str(t)) for k, f, t, n in cur],
-            now,
-        )
+        rows = [(k, data, n, "reconcile", f, t, str(t)) for k, f, t, n in cur]
+        enqueue(cur, tenant, p, rows, now)
+        recovered += len(rows)
+    return recovered
 
 
 def safety(cur, tenant, p, now):
@@ -410,6 +422,7 @@ def history(
     kind=None,
     day=None,
     since=None,
+    source_kind=None,
 ):
     where = ["tenant_id=%s"]
     args = [tenant]
@@ -424,6 +437,7 @@ def history(
             args.append(start.timestamp() + 86400)
     for condition, value in [
         ("user_id=%s", uid),
+        ("source_kind=%s", source_kind),
         ("state=%s", state),
         ("id<%s", before),
         ("batch_id=%s", batch),

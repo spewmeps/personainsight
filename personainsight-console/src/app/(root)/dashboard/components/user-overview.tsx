@@ -47,6 +47,8 @@ type Summary = {
     sync: Status;
   }[];
 };
+const analysisUrl = (uid: string) =>
+  "/dashboard/sources?" + new URLSearchParams({ uid, analysis: "1" });
 const pageSize = 10;
 const statuses = Object.keys(states) as Status[];
 const number = (n: number) => n.toLocaleString("zh-CN");
@@ -376,15 +378,25 @@ export default function UserOverview() {
                           <span className={css.avatar}>
                             {u.name?.[0] || "—"}
                           </span>
-                          {u.name || "—"}
+                          <Link
+                            href={analysisUrl(u.uid)}
+                            title="查看分类与证据分析"
+                          >
+                            {u.name || "未命名用户"}
+                          </Link>
                         </td>
-                        <td>{u.uid}</td>
+                        <td>
+                          <Link href={analysisUrl(u.uid)}>{u.uid}</Link>
+                        </td>
                         <td>{u.department || "—"}</td>
                         <td>{u.last_active ? time(u.last_active) : "—"}</td>
                         <td>
                           <span className={css[u.sync]}>{states[u.sync]}</span>
                         </td>
                         <td>
+                          <Link href={analysisUrl(u.uid)} className="mr-4">
+                            分类与证据分析
+                          </Link>
                           <Link
                             href={
                               "/dashboard/overview?uid=" +

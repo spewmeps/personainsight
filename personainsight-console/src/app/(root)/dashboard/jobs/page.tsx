@@ -7,6 +7,8 @@ import { api } from "@/utils/api";
 import Console from "../components/site-console";
 import {
   History,
+  Failure,
+  purposes,
   type Snapshot,
   kinds,
   states,
@@ -555,13 +557,14 @@ function Monitor() {
           {view === "timer" && (
             <section>
               <p>
-                统计已记录的定时执行结果。执行成功不代表所有用户画像均已发布。
+                这里统计系统检查和调度的执行次数。同一个用户可能涉及多次检查。要确认画像是否发布，请查看「画像发布」。
               </p>
               {timers.length > 0 && (
                 <>
                   <h2>每日执行情况</h2>
                   <small>
-                    点击日期筛选执行记录 · ✓ 全部成功 · ! 存在异常 · — 无记录
+                    点击日期筛选下方执行记录 · ✓ 成功次数 · ! 异常次数 · —
+                    无记录
                   </small>
                   <div className={s.timeline}>
                     {daily.map((d) => (
@@ -585,24 +588,33 @@ function Monitor() {
               {!timers.length && (
                 <p>新调度器暂无记录，请确认调度服务是否启用。</p>
               )}
-              {timers.map((t) => (
-                <div className={s.row + " " + s.item} key={t.kind + t.state}>
-                  <b>
-                    {kinds[t.kind] || t.kind} · {states[t.state] || t.state}{" "}
-                    {t.count} 次
-                  </b>
-                  <small>最近 {stamp(t.last)}</small>
-                  {t.error && (
-                    <details
-                      className={s.warn}
-                      style={{ overflowWrap: "anywhere" }}
-                    >
-                      <summary>最近一次错误详情</summary>
-                      <p>{t.error}</p>
-                    </details>
-                  )}
-                </div>
-              ))}
+              {timers.length > 0 && (
+                <h2>任务汇总 · {days === 1 ? "今天" : "近 " + days + " 天"}</h2>
+              )}
+              {[...timers]
+                .sort(
+                  (a, b) =>
+                    Number(a.state === "succeeded") -
+                    Number(b.state === "succeeded"),
+                )
+                .map((t) => (
+                  <div className={s.item} key={t.kind + t.state}>
+                    <div className={s.row}>
+                      <b>
+                        {kinds[t.kind] || t.kind}　
+                        <span className={t.state === "succeeded" ? "" : s.warn}>
+                          {states[t.state] || t.state} {number(t.count)} 次
+                        </span>
+                      </b>
+                      <small>最近 {stamp(t.last)}</small>
+                    </div>
+                    <small>{purposes[t.kind]}</small>
+                    {(t.error ||
+                      ["failed", "error", "interrupted"].includes(t.state)) && (
+                      <Failure latest error={t.error} />
+                    )}
+                  </div>
+                ))}
             </section>
           )}
           {(view === "daily" || view === "user") && (

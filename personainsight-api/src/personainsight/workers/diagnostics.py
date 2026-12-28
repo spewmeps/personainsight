@@ -2,7 +2,47 @@
 
 import re
 import traceback
+from contextlib import contextmanager
 from pathlib import Path
+
+
+@contextmanager
+def schedule_step(step, *, uid=None, dataset=None, run=None):
+    """Attach only known scheduling metadata. Keep the innermost failing step."""
+    try:
+        yield
+    except Exception as exc:
+        if not hasattr(exc, "schedule_step"):
+            parts = [step]
+            if uid is not None and re.fullmatch(r"[0-9]{1,20}", str(uid)):
+                parts.append(f"用户 ID {uid}")
+            if dataset in ("baseline", "extended"):
+                parts.append(f"数据集 {dataset}")
+            if isinstance(run, int) and run > 0:
+                parts.append(f"用户任务 #{run}")
+            exc.schedule_step = " · ".join(parts)
+        raise
+
+
+def type_reason(msg):
+    # Only render known Python types and operators, never arbitrary exception text.
+    types = r"(NoneType|int|float|Decimal|str|dict|list|tuple|bytes|datetime|bool|set)"
+    match = re.fullmatch(
+        rf"(?:unsupported operand type\(s\) for ([+*/%-]+):|'([<>]=?)' not supported between instances of) '{types}' and '{types}'",
+        msg,
+    )
+    if match:
+        op, comparison, left, right = match.groups()
+        return (
+            f"{left} 和 {right} 无法进行 {op or comparison} 运算，请检查空值和字段类型"
+        )
+    if re.fullmatch(rf"Object of type {types} is not JSON serializable", msg):
+        return f"{msg.split()[3]} 类型无法直接写入 JSON，请先转换数据类型"
+    if "'NoneType' object is not iterable" == msg:
+        return "需要一组数据，实际收到空值"
+    if msg == "'NoneType' object is not subscriptable":
+        return "读取字段或列表元素时遇到空值"
+    return "数据类型不匹配，请检查该步骤的输入和参数"
 
 
 def diagnostic(exc, stage="同步", debug=False):
@@ -65,7 +105,9 @@ def diagnostic(exc, stage="同步", debug=False):
                 "content",
             ):
                 reason += f" ({exc.args[0]})"
-        elif isinstance(exc, (TypeError, AttributeError)):
+        elif isinstance(exc, TypeError):
+            reason = type_reason(msg)
+        elif isinstance(exc, AttributeError):
             reason = "字段类型或 JSON 结构不符合约定"
         elif msg in (
             "未知画像分类",

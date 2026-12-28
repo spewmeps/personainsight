@@ -84,13 +84,37 @@ def registry():
 
 @router.get("/options")
 def options():
-    return {
-        "accounts": [
-            {"uid": uid, "dataset": data, "subject": subject}
-            for uid, _, data, subject in registry()
-        ],
-        "sources": list(CATEGORIES) + ["基本信息"],
+    accounts = [
+        {"uid": uid, "user": user, "dataset": data, "subject": subject}
+        for uid, user, data, subject in registry()
+    ]
+    scope = digest([os.getenv("MEM0_TENANT", "demo"), "extended", None])
+    by_owner = {
+        owner_id(scope, a["uid"]): a for a in accounts if a["dataset"] == "extended"
     }
+    # Load only registered users' identities, without scanning their activity history.
+    if by_owner:
+        with transaction() as cur:
+            cur.execute(
+                """SELECT r.owner_id, r.body, b.value, v.value
+                FROM spark_persona_core_source_record r
+                LEFT JOIN spark_persona_core_sync_user_state b
+                  ON b.owner_id=r.owner_id AND b.key='blocked'
+                LEFT JOIN spark_persona_core_sync_user_state v
+                  ON v.owner_id=r.owner_id AND v.key='revoked'
+                WHERE r.id='profile:P01:v1' AND r.owner_id IN %s""",
+                (tuple(by_owner),),
+            )
+            for owner, raw, blocked, revoked in cur:
+                identity = json.loads(raw)
+                if identity.get("article_id") in json.loads(revoked or "[]"):
+                    continue
+                if block_filter(json.loads(blocked or "[]"))(encode(identity)):
+                    continue
+                name = identity.get("name")
+                if isinstance(name, str) and name.strip():
+                    by_owner[owner]["name"] = name.strip()
+    return {"accounts": accounts, "sources": list(CATEGORIES) + ["基本信息"]}
 
 
 @contextmanager
@@ -400,6 +424,7 @@ def profile_executions(
     kind: Literal["timer", "user"] | None = None,
     day: date | None = None,
     since: date | None = None,
+    source_kind: Literal["scan", "dispatch", "forecast", "checkpoint"] | None = None,
 ):
     """Tenant-scoped execution history and live backlog. Unix times are seconds."""
     from personainsight.workers.backlog import history
@@ -414,6 +439,7 @@ def profile_executions(
         kind,
         day,
         since,
+        source_kind,
     )
 
 

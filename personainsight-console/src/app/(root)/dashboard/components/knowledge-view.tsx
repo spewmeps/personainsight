@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
+  Brain,
   BriefcaseBusiness,
   ChevronDown,
   ChevronRight,
@@ -19,6 +20,7 @@ import {
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import UserPicker from "./user-picker";
 import {
   Sheet,
   SheetContent,
@@ -28,7 +30,7 @@ import {
 } from "@/components/ui/sheet";
 import styles from "./knowledge.module.css";
 
-type Level = "source" | "observation" | "profile";
+type Level = "source" | "memory" | "observation" | "profile";
 type Source = {
   id: number;
   name: string;
@@ -96,25 +98,40 @@ const tabs = [
   {
     level: "source",
     path: "sources",
-    label: "类来源",
+    label: "实时记录",
+    unit: "类来源",
     desc: "网站记录了什么？",
     icon: Database,
   },
   {
+    level: "memory",
+    path: "notes",
+    label: "用户记忆",
+    unit: "类记忆",
+    desc: "用户明确表达了什么？",
+    icon: Brain,
+  },
+  {
     level: "observation",
     path: "observations",
-    label: "个观察方向",
-    desc: "从记录中能看出什么？",
+    label: "行为观察",
+    unit: "个观察方向",
+    desc: "从行为中能推断出什么？",
     icon: Layers,
   },
   {
     level: "profile",
     path: "profiles",
-    label: "份心智模型",
-    desc: "下次服务需要知道什么？",
+    label: "用户画像",
+    unit: "份心智模型",
+    desc: "综合证据，如何理解用户？",
     icon: BookOpen,
   },
-];
+] as const;
+const memoryLabels: Record<string, string> = {
+  interests: "明确关注",
+  preferences: "长期偏好",
+};
 const icons = [Fingerprint, Compass, BriefcaseBusiness, SlidersHorizontal];
 const states: Record<string, string> = {
   active: "有效",
@@ -170,57 +187,104 @@ function Records({ items }: { items: RecordItem[] }) {
   );
 }
 
-export default function KnowledgeView({ level }: { level: Level }) {
-  return (
-    <Suspense fallback={<p>加载中…</p>}>
-      <Workspace level={level} />
-    </Suspense>
-  );
-}
+type Account = { uid: string; user: string; dataset: string; subject: string };
 
-function Workspace({ level }: { level: Level }) {
+export default function KnowledgeView({ level }: { level: Level }) {
   const params = useSearchParams();
-  const [scope, setScope] = useState(
-    params.get("user") === "yi" || params.get("uid") === "100002"
-      ? "yi"
-      : "zhang",
+  const pathname = usePathname();
+  const router = useRouter();
+  const [accounts, setAccounts] = useState<Account[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .get<{ accounts: Account[] }>("/site/console/options", {
+        signal: controller.signal,
+      })
+      .then(({ data }) =>
+        setAccounts(
+          data.accounts.filter((account) => account.dataset === "extended"),
+        ),
+      )
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, []);
+  const account = accounts?.find((item) =>
+    params.has("uid")
+      ? item.uid === params.get("uid")
+      : item.user === params.get("user"),
   );
+  const analysisUrl = (uid: string) => {
+    const next = new URLSearchParams(params.toString());
+    next.delete("user");
+    next.set("uid", uid);
+    return pathname + "?" + next;
+  };
+  const canonical =
+    account && params.has("user") ? analysisUrl(account.uid) : null;
+  useEffect(() => {
+    if (canonical) router.replace(canonical, { scroll: false });
+  }, [canonical, router]);
+  const uid = account?.uid ?? params.get("uid");
   return (
-    <section className={styles.workspace}>
-      <header className={styles.row}>
-        <div>
-          <div className={styles.eyebrow}>2012 网站 · 用户记忆</div>
-          <h1>从网站记录到用户画像</h1>
-        </div>
-        <select
-          aria-label="用户 ID"
-          value={scope}
-          onChange={(e) => setScope(e.target.value)}
+    <>
+      <div className="mb-4 flex gap-4 text-sm">
+        <Link href="/dashboard/overview">← 用户总览</Link>
+        <Link
+          href={uid ? pathname + "?" + new URLSearchParams({ uid }) : pathname}
         >
-          <option value="zhang">100001</option>
-          <option value="yi">100002</option>
-        </select>
-      </header>
-      <Panel
-        key={scope + level + params.toString()}
-        scope={scope}
-        level={level}
-        initial={params.get("group") || ""}
-      />
-    </section>
+          查看当前维度明细
+        </Link>
+      </div>
+      <section className={styles.workspace}>
+        <header className={styles.row}>
+          <div>
+            <div className={styles.eyebrow}>
+              2012 网站 · {level === "source" ? "数据来源" : "记忆管理"}
+            </div>
+            <h1>从网站记录到用户画像</h1>
+          </div>
+          <UserPicker
+            accounts={accounts}
+            uid={uid}
+            onSelect={(id) => router.push(analysisUrl(id), { scroll: false })}
+          />
+        </header>
+        {failed ? (
+          <p role="alert">用户列表加载失败，请刷新重试。</p>
+        ) : !accounts ? (
+          <p role="status">正在读取用户列表…</p>
+        ) : !account ? (
+          <p role="alert">
+            {params.has("uid") || params.has("user")
+              ? "当前租户没有该用户，请重新选择。"
+              : "请选择要分析的用户。"}
+          </p>
+        ) : (
+          <Panel
+            key={[account.subject, level, params.get("group")].join(":")}
+            account={account}
+            level={level}
+            initial={params.get("group") || ""}
+          />
+        )}
+      </section>
+    </>
   );
 }
 
 function Panel({
-  scope,
+  account,
   level,
   initial,
 }: {
-  scope: string;
+  account: Account;
   level: Level;
   initial: string;
 }) {
-  const user = scope;
+  const { user, uid, subject } = account;
   const dataset = "extended";
   const [cat, setCat] = useState<Catalog>();
   const [pub, setPub] = useState<Publication>();
@@ -241,6 +305,7 @@ function Panel({
     const opts = { params: { user, dataset }, signal: controller.signal };
     async function load() {
       const { data } = await api.get<Catalog>("/site/sources", opts);
+      if (data.subject !== subject) throw Error();
       setCat(data);
       if (level !== "source") {
         const response = await api.get<Publication>("/site/profile", {
@@ -262,7 +327,7 @@ function Panel({
         );
     });
     return () => controller.abort();
-  }, [dataset, user, level]);
+  }, [dataset, user, level, subject]);
   useEffect(() => {
     if (!source || !cat) return;
     const controller = new AbortController();
@@ -274,7 +339,8 @@ function Panel({
         signal: controller.signal,
       })
       .then(({ data }) => {
-        if (data.version !== cat.version) throw Error();
+        if (data.subject !== cat.subject || data.version !== cat.version)
+          throw Error();
         setPage(data);
       })
       .catch(() => {
@@ -291,16 +357,17 @@ function Panel({
   const sources = cat.sources.filter(
     (s) => !filter || s.groups.includes(filter),
   );
-  const counts = [
-    cat.sources.length,
-    cat.groups.flatMap((g) => g.directions).length,
-    cat.models.length,
-  ];
+  const counts = {
+    source: cat.sources.length,
+    memory: Object.keys(memoryLabels).length,
+    observation: cat.groups.flatMap((g) => g.directions).length,
+    profile: cat.models.length,
+  };
   const link = (path: string, key = "") =>
     "/dashboard/" +
     path +
     "?" +
-    new URLSearchParams({ user, group: key, analysis: "1" });
+    new URLSearchParams({ uid, analysis: "1", ...(key ? { group: key } : {}) });
   const items = pub?.memories || {};
   const ids = (matches ?? Object.keys(items)).filter(
     (id) =>
@@ -356,7 +423,7 @@ function Panel({
       setBusy(false);
     }
   }
-  function observation(id: string) {
+  function evidenceRow(id: string) {
     const c = items[id];
     return (
       <button
@@ -375,7 +442,7 @@ function Panel({
   return (
     <>
       <nav className={styles.steps}>
-        {tabs.map((t, i) => (
+        {tabs.map((t) => (
           <Link
             key={t.path}
             aria-current={level === t.level ? "page" : undefined}
@@ -383,15 +450,19 @@ function Panel({
           >
             <t.icon size={18} />
             <div>
-              <strong>
-                {counts[i]} {t.label}
-              </strong>
+              <strong>{t.label}</strong>
+              <small>
+                {counts[t.level]} {t.unit}
+              </small>
               <small>{t.desc}</small>
             </div>
             <ArrowRight size={16} />
           </Link>
         ))}
       </nav>
+      <p className={styles.explanation}>
+        网站记录经校验后可作为事实检索。用户记忆来自明确表达，行为观察来自分析推断。两者都可与基本资料一起用于生成画像。
+      </p>
       <div className={styles.context}>
         截至 {cat.as_of.slice(0, 10)}　·　{number(cat.count)} 条网站记录　·　
         {number(cat.active)} 条有效　·　基本资料单列
@@ -483,12 +554,18 @@ function Panel({
         <>
           <div className={styles.row}>
             <h2>
-              {level === "profile" ? "心智模型" : "认知与观察"}{" "}
+              {level === "profile"
+                ? "心智模型"
+                : level === "memory"
+                  ? "用户记忆"
+                  : "认知与观察"}{" "}
               <small>
                 {matches ? "检索命中 " : ""}
                 {level === "profile"
                   ? ids.length + " 份"
-                  : ids.length + " 条 · 覆盖 " + directionCount + " 个方向"}
+                  : level === "memory"
+                    ? ids.length + " 条"
+                    : ids.length + " 条 · 覆盖 " + directionCount + " 个方向"}
               </small>
             </h2>
             <form
@@ -522,7 +599,27 @@ function Panel({
           </div>
           {searchError && <p role="alert">{searchError}</p>}
           {matches && !ids.length && <p>没有匹配结果</p>}
-          {level === "profile" ? (
+          {level === "memory" ? (
+            <div className={styles.group}>
+              <div className={styles.inset}>
+                {!matches && !ids.length && (
+                  <p>当前用户暂无已发布的明确关注或长期偏好。</p>
+                )}
+                {Array.from(new Set(ids.map((id) => items[id].field))).map(
+                  (field) => (
+                    <div className={styles.direction} key={field}>
+                      <strong>{memoryLabels[field] || field}</strong>
+                      <div>
+                        {ids
+                          .filter((id) => items[id].field === field)
+                          .map(evidenceRow)}
+                      </div>
+                    </div>
+                  ),
+                )}
+              </div>
+            </div>
+          ) : level === "profile" ? (
             <div className={styles.models}>
               {cat.models.map((model, i) => {
                 const id = ids.find((key) => items[key].field === model.key);
@@ -599,7 +696,7 @@ function Panel({
                               </td>
                               <td>
                                 {keys.length ? (
-                                  keys.map(observation)
+                                  keys.map(evidenceRow)
                                 ) : (
                                   <small>
                                     {matches ? "未命中" : "证据不足"}
@@ -641,7 +738,7 @@ function Panel({
                               {keys.some((id) => items[id].field === dir) ? (
                                 keys
                                   .filter((id) => items[id].field === dir)
-                                  .map(observation)
+                                  .map(evidenceRow)
                               ) : (
                                 <small>
                                   {matches ? "未命中" : "证据不足，暂未归纳"}
@@ -681,6 +778,9 @@ function Panel({
           <SheetHeader>
             <SheetTitle>
               {source?.name ||
+                (level === "memory" &&
+                  current &&
+                  memoryLabels[current.field]) ||
                 cat.models.find((m) => m.key === current?.field)?.name ||
                 current?.field}
             </SheetTitle>
