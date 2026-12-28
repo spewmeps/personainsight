@@ -1,4 +1,4 @@
-"""MCP transport over the same scoped tool registry used by HTTP."""
+"""MCP exposes its own read-only catalog for both HTTP streaming and stdio."""
 
 import os
 
@@ -10,6 +10,8 @@ from personainsight.core.config import configure
 from personainsight.services.site import Site
 from personainsight.tools import registry
 
+MCP_CATALOG = registry.MCP_TOOLS & registry.READ
+
 
 class ToolServer(FastMCP):
     def __init__(self, site, **kwargs):
@@ -17,10 +19,12 @@ class ToolServer(FastMCP):
         super().__init__("PersonaInsight", **kwargs)
 
     async def list_tools(self):
-        return [Tool(**entry) for entry in registry.describe(self.site)]
+        return [
+            Tool(**entry) for entry in registry.describe(self.site, catalog=MCP_CATALOG)
+        ]
 
     async def call_tool(self, name, arguments):
-        return await registry.invoke(name, arguments, self.site)
+        return await registry.invoke(name, arguments, self.site, catalog=MCP_CATALOG)
 
 
 def create_server(site: Site | None) -> FastMCP:

@@ -1,0 +1,13 @@
+# run_demo.sh 默认读取此文件。使用 --mcp-config 指定另一份配置。
+# local 本地演示（默认），mcp 远程 MCP，direct 远程 HTTP。
+# 命令行 --tool-mode 优先于此设置。
+tool_mode = "local"
+
+# 服务根地址，不加 /mcp。PERSONA_URL 可覆盖此值。
+base_url = "http://127.0.0.1:28888"
+# 只填环境变量名。不要在此文件保存令牌。
+token_env = "PERSONA_TOKEN"
+timeout_seconds = 180
+
+# mcp 和 direct 默认显式传 --uid，避免意外查到令牌绑定的用户。设为 false 可恢复令牌调用。
+require_uid = true

@@ -110,3 +110,11 @@ class Filters(Match, Logic):
         return Logic.model_validate(
             self.model_dump(include=set(Logic.model_fields), exclude_none=True)
         )
+
+
+class QueryFilters(Filters):
+    """Only exact queries can address a published row by ID."""
+
+    memory_id: str | None = Field(
+        default=None, min_length=1, max_length=128, pattern=r"^\S+$"
+    )

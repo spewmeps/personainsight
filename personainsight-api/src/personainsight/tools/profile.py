@@ -16,3 +16,14 @@ def get_user_summary(site) -> dict:
 def submit_feedback(site, topic: str) -> dict:
     """纠正兴趣偏好，屏蔽当前用户可见的指定主题。"""
     return site.correct(topic)
+
+
+def get_agent_state(site) -> dict:
+    """读取当前请求的用户、业务时间、个性化开关及当前发布版本。"""
+    return {
+        "uid": site.uid,
+        "dataset": site.dataset,
+        "now": site.now.isoformat(),
+        "personalization": site.get("personalization", True),
+        "version": site.manifest()["version"],
+    }

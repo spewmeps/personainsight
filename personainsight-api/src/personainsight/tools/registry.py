@@ -22,12 +22,18 @@ FUNCTIONS = (
     profile.get_profile,
     profile.get_preferences,
     profile.get_user_summary,
+    profile.get_agent_state,
     memory.add_memory,
     memory.update_memory,
     memory.delete_memory,
     profile.submit_feedback,
 )
-TOOLS = {fn.__name__: fn for fn in FUNCTIONS}
+HTTP_TOOLS = {fn.__name__: fn for fn in FUNCTIONS}
+TOOLS = HTTP_TOOLS  # compatibility for CLI, schemas and permission configuration
+# A new HTTP tool is never published on MCP implicitly.
+MCP_TOOLS = frozenset(
+    {"search_memories", "query_user_data", "get_profile", "get_agent_state"}
+)
 WRITE = frozenset({"add_memory", "update_memory", "delete_memory", "submit_feedback"})
 READ = frozenset(TOOLS.keys() - WRITE)
 principal = ContextVar("principal")
@@ -52,7 +58,7 @@ def schema(fn):
 INPUTS = {name: schema(fn) for name, fn in TOOLS.items()}
 
 
-def describe(site=None):
+def describe(site=None, *, catalog=HTTP_TOOLS):
     grants = READ if site is not None else allowed.get()
     return [
         {
@@ -61,7 +67,7 @@ def describe(site=None):
             "inputSchema": INPUTS[name].model_json_schema(),
         }
         for name, fn in TOOLS.items()
-        if name in grants
+        if name in catalog and name in grants
     ]
 
 
@@ -73,10 +79,12 @@ def execute(name, args, site):
         return TOOLS[name](bound, **args)
 
 
-async def invoke(name, arguments, site=None):
+async def invoke(name, arguments, site=None, *, catalog=HTTP_TOOLS):
     outcome = "denied"
     try:
-        if name not in (READ if site is not None else allowed.get()):
+        if name not in catalog or name not in (
+            READ if site is not None else allowed.get()
+        ):
             raise PermissionError("未授权工具")
         outcome = "invalid"
         try:

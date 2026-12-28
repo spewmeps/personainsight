@@ -1,7 +1,6 @@
-"""Two real model workflows, with an MCP stdio client for site reads."""
+"""Two real model workflows, with local or remote site tools."""
 
 import json
-import logging
 import os
 import re
 import sys
@@ -22,8 +21,9 @@ from personainsight.providers.llm import endpoint
 
 from example.console import Console, params
 from example.question_agent.agent import articles_from
+from example.remote import RemoteContext, agent_evidence, mcp_call
 
-from .context import ContextAgent, Selection, ToolInputError
+from .context import ContextAgent, Selection
 from .guide import generate_guide
 from .prompts import SYSTEM
 from .web import tavily_search
@@ -52,12 +52,15 @@ class AgentState(TypedDict, total=False):
 
 
 class Run:
-    """One request, one authenticated MCP session, one source ledger."""
+    """One request, one scoped tool session, one source ledger."""
 
     def __init__(self, session, site, question, level, scope, write):
         self.session, self.site, self.q = session, site, question
-        self.version = site.version()
-        self.enabled = site.get("personalization", True)
+        self.remote = isinstance(site, RemoteContext)
+        self.version = site.version if self.remote else site.version()
+        self.enabled = (
+            site.enabled if self.remote else site.get("personalization", True)
+        )
         self.level = level if self.enabled else 0
         self.write = write if isinstance(write, Console) else Console(write)
         self.calls = 0
@@ -70,10 +73,16 @@ class Run:
         self.online = False
         self.web_terms = []
         self.start = time.monotonic()
-        self.revision = self.db_revision()
+        self.revision = None if self.remote else self.db_revision()
 
     def db_revision(self):
         return self.site.revision()
+
+    async def verify(self):
+        if self.remote:
+            await self.site.verify()
+        else:
+            self.check()
 
     def check(self, streaming=False):
         revision = self.db_revision()
@@ -86,7 +95,7 @@ class Run:
         self.revision = revision
 
     async def call(self, name, **args):
-        self.check()
+        await self.verify()
         if name == "tavily_search":
             if not self.online or self.phase != "answer_agent":
                 raise PermissionError("本轮不允许联网")
@@ -101,37 +110,13 @@ class Run:
         )
         if name == "tavily_search":
             result = await tavily_search(**args)
+        elif self.remote:
+            result = await self.site.retrieve(name, args)
         else:
-            if (
-                self.enabled
-                and (args.get("filters") or {}).get("knowledge_level") == "profile"
-            ):
-                from personainsight.workers.backlog import signal
-
-                try:
-                    signal(self.site)
-                except Exception:
-                    logging.getLogger(__name__).exception(
-                        "Profile scheduling signal failed"
-                    )
-            reply = await self.session.call_tool(name, args)
-            if reply.isError:
-                message = reply.content[0].text
-                if any(
-                    msg in message
-                    for msg in (
-                        "无效",
-                        "数量超限",
-                        "参数错误",
-                        "Invalid isoformat",
-                        "日期应晚于",
-                        "validation error",
-                    )
-                ):
-                    raise ToolInputError(message[:200])
-                raise RuntimeError(message)
-            result = reply.structuredContent or json.loads(reply.content[0].text)
-        self.check()
+            result = agent_evidence(
+                await mcp_call(self.session, name, args), self.site.uid
+            )
+        await self.verify()
         ms = round((time.monotonic() - start) * 1000)
         self.trace.append({"tool": name, "args": args, "ms": ms, "phase": self.phase})
         self.write.result(name, result, ms, number)
@@ -186,7 +171,7 @@ class Run:
         async def log_model(request, handler):
             nonlocal turn
             turn += 1
-            self.check()
+            await self.verify()
             self.write.event("执行", f"Answer Agent · 第 {turn} 轮模型调用")
             return await handler(request)
 
@@ -199,7 +184,7 @@ class Run:
             except Exception as exc:
                 self.write.event("失败", f"{call['name']} · {type(exc).__name__}")
                 raise
-            self.check()
+            await self.verify()
             if getattr(reply, "status", None) == "error":
                 self.write.event("失败", str(reply.content))
             else:
@@ -239,7 +224,8 @@ class Run:
                 or not msg.text
             ):
                 continue
-            self.check(streaming=True)
+            if not self.remote:
+                self.check(streaming=True)
             if self.online and self.web_rows is None:
                 continue
             pending += msg.text
@@ -253,12 +239,12 @@ class Run:
             ):
                 emit(pending)
                 pending = ""
-        self.check()
+        await self.verify()
         emit(pending)
         return "".join(chunks)
 
     async def finalize(self, state):
-        self.check()
+        await self.verify()
         text = state["answer"]
         if not text.strip():
             raise RuntimeError("没有收到基于工具结果的回答")
@@ -273,6 +259,8 @@ class Run:
                     f"[{key}] 《{row['title']}》  {row['url'] or '2012 站内文章'}\n",
                     "出处",
                 )
+        elif self.refs and self.remote:
+            self.write(f"\n【出处】已核验 {len(self.refs)} 条远程证据\n", "出处")
         elif self.refs:
             from personainsight.engine.lifecycle.policy import category
 
@@ -314,11 +302,11 @@ class Run:
         controller = ContextAgent(self)
 
         async def prepare(state):
-            self.check()
+            await self.verify()
             self.write.event("问题", self.q)
             self.write.event(
                 "执行",
-                f"LangGraph · 用户 {self.site.uid} · {self.site.dataset} · L{self.level} · {self.scope}",
+                f"LangGraph · L{self.level} · {self.scope}",
             )
             return {"question": self.q}
 
@@ -335,6 +323,7 @@ class Run:
         async def assemble_context(state):
             selection = state["selection"]
             self.phase = "assemble"
+            await self.verify()
             context = controller.assemble(selection)
             self.web_terms = selection.web_terms
             self.online = self.scope != "site" and bool(self.web_terms)
@@ -350,7 +339,7 @@ class Run:
                 prompt += " 必须先调用 tavily_search，按返回的 [W编号] 引用文章。"
             answer = await self.stream(state["context"], prompt)
             if not answer.strip():
-                self.check()
+                await self.verify()
                 self.write.event("执行", "未收到回答正文，使用当前上下文重试一次")
                 answer = await self.stream(state["context"], prompt)
             return {"answer": answer}

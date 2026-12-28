@@ -3,7 +3,14 @@ from datetime import date
 from personainsight.engine import retrieval
 from personainsight.engine.retrieval import Filters
 from personainsight.engine.retrieval.temporal import Mode
-from personainsight.models.retrieval import Fields, Group, Periods, Sort, Weights
+from personainsight.models.retrieval import (
+    Fields,
+    Group,
+    Periods,
+    QueryFilters,
+    Sort,
+    Weights,
+)
 
 
 def search_memories(
@@ -43,7 +50,7 @@ def search_memories(
 
 def query_user_data(
     site,
-    filters: Filters,
+    filters: QueryFilters,
     start: date | None = None,
     end: date | None = None,
     limit: int = 10,
@@ -53,7 +60,7 @@ def query_user_data(
     fields: Fields | None = None,
     expand_sources: bool = False,
 ) -> dict:
-    """按元数据精确查询、统计或分页列出记忆。fact 可用 group_by=day/week/topic，periods 比较多个左闭右开时间段，limit=0 只统计。filters 支持 OR、IN、NOT。fields 选择字段，expand_sources 展开来源。"""
+    """filters.memory_id 精确读取当前用户已发布的单条记录，支持字段投影和来源展开。也可按元数据查询、统计或分页。fact 可用 group_by=day/week/topic，periods 比较多个左闭右开时间段，limit=0 只统计。filters 支持 OR、IN、NOT。fields 选择字段，expand_sources 展开来源。"""
     return retrieval.retrieve(
         site,
         filters,

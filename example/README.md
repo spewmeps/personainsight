@@ -9,6 +9,66 @@
 
 生产镜像不包含本目录。客户端示例直接调用已部署的接口，样本导入和 Agent 联调仅用于测试环境。
 
+## 本地与远程工具切换
+
+默认按原有方式在本地运行，无需远程工具令牌。要长期使用远程 MCP，把 [mcp.toml](mcp.toml) 中的 `tool_mode = "local"` 改为 `tool_mode = "mcp"`，并填写服务根地址 `base_url`。仅设置地址和令牌不会改变调用模式。单次切换可用 `--tool-mode` 覆盖配置。
+
+### 机机调用按工号查询
+
+本地 Compose 默认开启。远程部署在后端环境设置 `MCP_UID_ENABLED=1`，并将后端收到的主机名和端口加入 `MCP_ALLOWED_HOSTS`。进入 `example/` 执行以下命令。
+
+```bash
+# 远程服务可设置 export PERSONA_URL=https://persona.example.com
+./run_demo.sh profile --tool-mode mcp --uid 815741061
+./run_demo.sh memories --tool-mode direct --uid 815741061 --top-k 3
+./run_demo.sh ask '我最近关注什么？' --tool-mode mcp --uid 815741061 --debug
+```
+
+每次请求携带 `X-Persona-UID`，仅支持已接入的数字工号和 extended 数据集。MCP 的工号和令牌模式都只提供 get_agent_state、get_profile、query_user_data、search_memories，令牌只能进一步缩小范围。Agent 和 CLI 只读。业务服务可通过 HTTP 工具接口按工号读写，详见[部署说明](../docs/deployment/compose.md)。工号不证明身份，任何能访问后端的服务都能指定任意工号，请仅在隔离的可信环境开启。
+
+### 令牌模式
+
+将客户端 `require_uid` 设为 false，省略 `--uid` 时使用令牌。服务端设 `MCP_UID_ENABLED=0` 可关闭工号模式。
+
+以下示例假设已切换至远程 MCP，从项目根目录执行。客户端自动拼接路径。令牌仅从环境变量读取。可以在项目根目录的本地 `.env` 配置 `PERSONA_URL` 和 `PERSONA_TOKEN`，也可以在当前终端设置。
+
+```bash
+export PERSONA_URL=https://persona.example.com
+read -rsp '工具令牌: ' PERSONA_TOKEN; echo
+export PERSONA_TOKEN
+
+bash example/run_demo.sh profile
+bash example/run_demo.sh memories --knowledge-level fact --top-k 5
+bash example/run_demo.sh memories '近期兴趣' --top-k 3
+bash example/run_demo.sh tool query_user_data --args '{"filters":{"knowledge_level":"profile"},"limit":4}'
+bash example/run_demo.sh profile --tool-mode direct
+bash example/run_demo.sh 01 --tool-mode mcp --debug
+bash example/run_demo.sh ask '我昨天看过哪些文章？' --scope site
+```
+
+| 参数 | 查询方式 |
+|---|---|
+| `--tool-mode mcp` | 远程 Streamable HTTP，连接 `/mcp`，初始化会话后调用工具 |
+| `--tool-mode direct` | 同一服务、同一工号或令牌，通过 `POST /api/v1/tools/{name}` 直接调用 |
+| `--tool-mode local`（默认） | 原本地演示。画像和记忆在本地查询，Agent 用 stdio MCP 子进程 |
+
+已知记忆编号时可运行 `./run_demo.sh memories --tool-mode mcp --uid 815741061 --memory-id <ID>`，只返回当前工号已发布的匹配记录。
+
+远程模式下，`profile` 调用 `get_profile`。无查询词的 `memories` 调用 `query_user_data`，带查询词时调用 `search_memories`。这些远程查询无需本机数据库或模型密钥。`tool` 可指定[只读工具](../docs/api/tools.md)，仅 HTTP 提供的查询需选 `--tool-mode direct`。`--mcp-config /path/to/mcp.toml` 可切换配置，`PERSONA_URL` 优先于文件地址。跨主机推荐 HTTPS，工号模式也允许内网 HTTP。失败时不会回退到本地。
+
+`ask`、`demo`、编号场景和 `questions` 在客户端编排 Agent，站内查询走所选远程接口。客户端需配置 `LLM_MODEL`、`LLM_BASE_URL`、`LLM_API_KEY`，联网场景还需 `TAVILY_API_KEY`。远程模式读取已发布数据，不自动同步样本，输出前会再次核对发布版本和个性化开关。远程文章引用使用工具返回的标题，不读取本地文章库。`sync`、导入、删除、`document`、Worker 等本地管理命令不受工具模式配置影响。
+
+### 服务端配置
+
+在服务端用 `openssl rand -hex 32` 生成随机令牌，将下面的占位符和用户 ID 换成真实值，写入服务端根目录的 `.env`。示例只授权问答和检索所需的四个工具。每个令牌只绑定一个已同步用户和数据集。
+
+```dotenv
+MCP_CLIENTS='[{"token":"替换为随机令牌","user":"100001","dataset":"extended","tools":["get_profile","query_user_data","search_memories","get_agent_state"]}]'
+MCP_ALLOWED_HOSTS=persona.example.com
+```
+
+`MCP_ALLOWED_HOSTS` 填后端收到的 Host，非默认端口请包含端口。部署本版后端并按[部署说明](../docs/deployment/compose.md#外部-mcp-和-http-工具)重建服务，客户端设置同一令牌。不要把服务端密钥或令牌提交到 Git。已有服务只查询画像和记忆时可沿用相应工具权限。Agent 和显式传入 `--user` 或 `--dataset` 的命令需要新增的 `get_agent_state` 工具。令牌模式下 --user 只校验身份，切换用户需更换令牌。
+
 ## 定时写入 Spark 来源数据
 
 在项目根目录激活已安装依赖的 Python 环境，确认 `.env` 中的 `MEM0_DB_DSN` 指向测试库。账号需要对 `spark2012.spark_ai_assistant_user_portrait` 和 `spark2012.spark_ai_assistant_user_portrait_feed` 有查询、插入及画像更新权限。脚本不建表，不依赖 API、模型或前端。
@@ -40,7 +100,7 @@ bash example/start_spark_simulator.sh restart
 
 ## 首次运行、注入进度和清理
 
-在项目根目录运行。执行 `bash example/run_demo.sh 01 --debug` 时，程序先检查目标库当前模式下的应用表，缺表时按项目 DDL 补建，默认直接调用本地记忆服务，准备默认用户 `zhang` 的 `extended` 样本。完整的首次安装包含 27 张应用表，需要建表权限和向量类型，GaussDB 的 floatvector 路径使用应用端 BM25。不会创建数据库、账号或两张 Spark 业务来源表。旧版库请先按安装指南升级。补建表结构不能恢复丢失的历史数据。
+在项目根目录运行。执行 `bash example/run_demo.sh 01 --tool-mode local --debug` 时，程序先检查目标库当前模式下的应用表，缺表时按项目 DDL 补建，默认直接调用本地记忆服务，准备默认用户 `zhang` 的 `extended` 样本。完整的首次安装包含 27 张应用表，需要建表权限和向量类型，GaussDB 的 floatvector 路径使用应用端 BM25。不会创建数据库、账号或两张 Spark 业务来源表。旧版库请先按安装指南升级。补建表结构不能恢复丢失的历史数据。
 
 前端 `28999` 和 PersonaInsight API `28888` 分开检查。可运行 `bash example/run_demo.sh start-api --debug` 单独启动或复用 API，检查并补建应用表，不注入样本。也可用 `bash start_frontend.sh --with-api --debug` 先检查后端再启动前端。调试模式会显示后端启动阶段，等待期间约每 5 秒报告一次状态。默认留空 `MEM0_SERVER_URL` 时，Demo 01 不启动 API。显式配置该地址才使用 HTTP。参见[记忆服务升级说明](../docs/deployment/mem0-upstream.md)。
 
@@ -81,14 +141,14 @@ bash example/run_demo.sh delete-demo --user zhang --dataset extended --yes
 python -V  # 需要 Python 3.12 或 3.13
 python -m pip install -e '../personainsight-api[demo]'
 bash run_demo.sh list
-bash run_demo.sh 01
+bash run_demo.sh 01 --tool-mode local
 ```
 
 ### 排查数据库连接
 
 华为 GaussDB 用户请先按[驱动指南第 5 步](../docs/deployment/gaussdb-driver.md)配置应用驱动。
 
-在 `example/` 下先执行 `bash run_demo.sh check-db --debug`。这条命令使用与场景相同的连接函数，仅执行 `SELECT 1`，不初始化用户数据，也不调用 HTTP API、MCP 或模型。通过后再执行 `bash run_demo.sh 01 --debug`。
+在 `example/` 下先执行 `bash run_demo.sh check-db --debug`。这条命令使用与场景相同的连接函数，仅执行 `SELECT 1`，不初始化用户数据，也不调用 HTTP API、MCP 或模型。通过后再执行 `bash run_demo.sh 01 --tool-mode local --debug`。
 
 调试日志写入标准错误，包含解释器、项目配置文件、数据库配置来源、连接目标、驱动版本、耗时和失败调用位置。日志不输出完整 DSN 或密码。分享前请检查主机、库名、账号和本地路径。可在根目录 `.env` 设置 `MEM0_DEMO_DEBUG=1`，单次关闭用 `--no-debug`。
 
@@ -109,10 +169,10 @@ export MEM0_TENANT=example_local MEM0_SOURCE_TENANT=disabled MEM0_AUTO_WORKER=0
 ./run_demo.sh ui
 ./run_demo.sh sync
 ./run_demo.sh sync --dataset extended
-./run_demo.sh 02 --details
-./run_demo.sh 10 --timeout 90 --json
-./run_demo.sh ask '我昨天收藏了哪些文章？' --scope site
-./run_demo.sh questions fixtures/question_articles.json --timeout 90
+./run_demo.sh 02 --tool-mode local --details
+./run_demo.sh 10 --tool-mode local --timeout 90 --json
+./run_demo.sh ask '我昨天收藏了哪些文章？' --scope site --tool-mode local
+./run_demo.sh questions fixtures/question_articles.json --tool-mode local --timeout 90
 ../scripts/dev/stop_stack.sh
 cd ..
 unset MEM0_TENANT MEM0_SOURCE_TENANT MEM0_AUTO_WORKER
@@ -120,7 +180,7 @@ unset MEM0_TENANT MEM0_SOURCE_TENANT MEM0_AUTO_WORKER
 
 | 任务 | 在 `example/` 中执行 |
 |---|---|
-| 基础集五问 | `./run_demo.sh`，也可以执行 `./run_demo.sh demo --json` |
+| 默认五问 | `./run_demo.sh`，也可以执行 `./run_demo.sh demo --json` |
 | 站内问答、历史查询、计划、提纲和周报 | `./run_demo.sh 01` 至 `./run_demo.sh 06` |
 | 联网案例、技术选型、文章推荐 | `./run_demo.sh 07` 至 `./run_demo.sh 09`，需要 `TAVILY_API_KEY` |
 | 文章导读和追问 | `./run_demo.sh 10 --timeout 90` |
@@ -133,7 +193,7 @@ unset MEM0_TENANT MEM0_SOURCE_TENANT MEM0_AUTO_WORKER
 
 ### 直接连接运行中的本机 Compose
 
-使用本机 openGauss 且后端已启动时，可直接在 `example/` 运行 `./run_demo.sh 01`。无需再启动 `ui`。命令会同步扩展集样本到当前租户，请仅在测试环境运行。若要隔离测试用户，可先在当前终端设置 `export MEM0_TENANT=example_local MEM0_SOURCE_TENANT=disabled`。
+使用本机 openGauss 且后端已启动时，可直接在 `example/` 运行 `./run_demo.sh 01 --tool-mode local`。无需再启动 `ui`。命令会同步扩展集样本到当前租户，请仅在测试环境运行。若要隔离测试用户，可先在当前终端设置 `export MEM0_TENANT=example_local MEM0_SOURCE_TENANT=disabled`。
 
 显式设置的 `MEM0_SERVER_KEY` 优先。留空时，命令行会核对本机回环端口和当前项目挂载的状态目录，匹配后使用 `.runtime/compose/state/server.key`。独立启动的宿主机 API 使用 `.runtime/server.key`。两个文件可以不同，无需手工复制或修改权限。
 
@@ -150,7 +210,7 @@ export MEM0_API_PORT=38888 MEM0_SERVER_URL= MEM0_AUTO_DB=0
 export MEM0_AUTO_DASHBOARD=0 MEM0_AUTO_WORKER=0 MEM0_BOOTSTRAP_ADMIN=0
 ./run_demo.sh ui
 ./run_demo.sh sync
-./run_demo.sh 01 --json
+./run_demo.sh 01 --tool-mode local --json
 ../scripts/dev/stop_stack.sh
 ```
 
@@ -170,17 +230,17 @@ export MEM0_AUTO_DASHBOARD=0 MEM0_AUTO_WORKER=0 MEM0_BOOTSTRAP_ADMIN=0
 ```bash
 ./scripts/run_example.sh ui
 ./scripts/run_example.sh sync --user zhang --dataset extended
-./scripts/run_example.sh 01 --details --color always
-./scripts/run_example.sh ask '我最近关注什么？' --dataset extended --level 3 --scope site
-./scripts/run_example.sh 10 --json
-./scripts/run_example.sh questions --dataset extended --timeout 45
-./scripts/run_example.sh memories --dataset extended --knowledge-level fact --stats-only
+./scripts/run_example.sh 01 --tool-mode local --details --color always
+./scripts/run_example.sh ask '我最近关注什么？' --dataset extended --level 3 --scope site --tool-mode local
+./scripts/run_example.sh 10 --tool-mode local --json
+./scripts/run_example.sh questions --tool-mode local --dataset extended --timeout 45
+./scripts/run_example.sh memories --tool-mode local --dataset extended --knowledge-level fact --stats-only
 ./scripts/dev/stop_stack.sh --db
 ```
 
-编号场景默认使用 extended 并先同步。自定义 ask 默认使用 baseline，切换数据集时先同步对应数据。可选用户为 zhang、yi。保留 `--level 0–3`、`--scope auto/site/web`、`--details`、`--json`、`--color` 和 `infer` 原生推理实验。完整参数见 [开发指南](../docs/development/development.md)。
+在 `--tool-mode local` 下，编号场景默认使用 extended 并先同步。自定义 ask 默认使用 baseline，切换数据集时先同步对应数据。可选用户为 zhang、yi。保留 `--level 0–3`、`--scope auto/site/web`、`--details`、`--json`、`--color` 和 `infer` 原生推理实验。完整参数见 [开发指南](../docs/development/development.md)。
 
-本地 UI 启动 [example.api](api.py)，要求 MEM0_API_HOST 为 127.0.0.1。它在同一后端额外注册 `POST /v1/ask`，以 SSE 返回 delta、done 或 error。MCP_CLIENTS 留空时生成本机只读令牌 `.runtime/mcp.key`，绑定 zhang / extended。若已自行配置，则使用有 search_memories 和 query_user_data 权限的测试令牌。CLI 仍通过独立 stdio MCP 子进程调试。
+本地 UI 启动 [example.api](api.py)，要求 MEM0_API_HOST 为 127.0.0.1。它在同一后端额外注册 `POST /v1/ask`，以 SSE 返回 delta、done 或 error。MCP_CLIENTS 留空时生成本机只读令牌 `.runtime/mcp.key`，绑定 zhang / extended。若已自行配置，则使用有 search_memories 和 query_user_data 权限的测试令牌。CLI 指定 `--tool-mode local` 时通过独立 stdio MCP 子进程调试。
 
 ```bash
 curl -N http://127.0.0.1:28888/v1/ask \

@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from personainsight.mcp import public
 from personainsight.repositories.database import transaction
-from personainsight.tools.registry import READ
+from personainsight.tools.registry import MCP_TOOLS
 from personainsight.workers import backlog, policy
 from personainsight.workers.dispatch import Dispatcher, Resources, recover
 
@@ -36,7 +36,7 @@ class PublicTests(TestCase):
                     "Accept": "application/json, text/event-stream",
                 }
 
-                def rpc(method, params):
+                def rpc(method, params, headers=headers):
                     response = c.post(
                         "/mcp",
                         headers=headers,
@@ -51,7 +51,7 @@ class PublicTests(TestCase):
                     return response.json()["result"]
 
                 names = {t["name"] for t in rpc("tools/list", {})["tools"]}
-                self.assertEqual(names, READ)
+                self.assertEqual(names, MCP_TOOLS)
                 with (
                     patch(
                         "personainsight.tools.registry.Site", return_value=MagicMock()

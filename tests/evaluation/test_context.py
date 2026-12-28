@@ -67,6 +67,8 @@ class ContextTest(IsolatedAsyncioTestCase):
             scope="auto",
             site=SimpleNamespace(now=now, today=now.date()),
             check=Mock(),
+            verify=AsyncMock(),
+            remote=False,
             write=Mock(),
             call=AsyncMock(return_value={"items": []}),
         )
@@ -100,7 +102,14 @@ class ContextTest(IsolatedAsyncioTestCase):
         llm.responses[0] = AIMessage(content=json.dumps(intent))
         chosen = await self.agent.select(llm, [])
         self.assertEqual(chosen.selected, ["K1"])
-        self.assertEqual(self.agent.count, 2)
+        self.assertEqual(self.agent.count, 5)
+        self.assertEqual(
+            [
+                call.kwargs["filters"]["knowledge_level"]
+                for call in self.run_data.call.await_args_list
+            ],
+            ["profile", "memory", "observation", "fact", "fact"],
+        )
 
     async def test_independent_reads_overlap_in_one_round(self):
         llm = model(["text"], ["text"])
@@ -164,3 +173,67 @@ class ContextTest(IsolatedAsyncioTestCase):
             await self.agent.select(model(*(['["invalid"]'] * 5)), [])
         self.run_data.call.assert_not_awaited()
         self.assertEqual(self.agent.rounds, 6)
+
+    async def test_recent_interest_requires_dated_facts_even_with_profile(self):
+        self.run_data.q = "我最近关注什么？"
+        llm = model()
+        intent = json.loads(llm.responses[0].content)
+        intent.update(task="近期关注", profile_keys=["interests"])
+        llm.responses[0] = AIMessage(content=json.dumps(intent))
+        self.run_data.call.return_value = {"items": [], "count": 0, "articles": 0}
+        chosen = await self.agent.select(llm, [])
+        args = self.run_data.call.await_args.kwargs
+        self.assertEqual(args["filters"], {"knowledge_level": "fact"})
+        self.assertEqual((args["start"], args["end"]), ("2026-12-16", "2026-12-23"))
+        self.assertEqual(args["group_by"], "topic")
+        self.assertFalse(chosen.complete)
+        self.assertIn("K1", chosen.selected)
+
+    async def test_profile_gap_keeps_hits_and_searches_other_levels(self):
+        self.run_data.q = "我的岗位和当前工作是什么？"
+        llm = model()
+        intent = json.loads(llm.responses[0].content)
+        intent.update(
+            task="工作介绍", profile_keys=["identity_expertise", "current_focus"]
+        )
+        llm.responses[0] = AIMessage(content=json.dumps(intent))
+        self.run_data.call.side_effect = [
+            {
+                "items": [
+                    {
+                        "field": "identity_expertise",
+                        "model_key": "identity_expertise",
+                        "text": "研究员",
+                        "kind": "profile",
+                        "refs": ["a"],
+                    }
+                ]
+            },
+            {"items": []},
+            {"items": []},
+            {"items": []},
+        ]
+        sel = await self.agent.select(llm, [])
+        self.assertEqual(sel.selected, ["K1"])
+        self.assertEqual(self.agent.ledger["K1"][1]["text"], "研究员")
+        self.assertEqual(self.agent.count, 4)
+        with self.assertRaisesRegex(ValueError, "所需画像已查询"):
+            await self.agent.tools[0].ainvoke(
+                {"query": "岗位", "filters": {"knowledge_level": "profile"}}
+            )
+        self.assertEqual(self.agent.count, 4)
+
+    async def test_reuse_normalized_request(self):
+        self.agent.preference_only = self.agent.profile_only = False
+        tool = self.agent.tools[1]
+        args = {
+            "filters": {"knowledge_level": "fact"},
+            "fields": ["text", "source_type"],
+        }
+        first = await tool.ainvoke(args)
+        second = await tool.ainvoke(
+            {**args, "fields": ["source_type", "text"], "limit": 10}
+        )
+        self.assertEqual(first, second)
+        self.run_data.call.assert_awaited_once()
+        self.assertEqual(len(self.agent.ledger), 1)

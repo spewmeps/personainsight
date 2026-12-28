@@ -1,4 +1,4 @@
-"""Bearer credentials, per-client grants and tool permissions."""
+"""Service UID and scoped Bearer access to tools."""
 
 import hmac
 import json
@@ -9,6 +9,7 @@ from starlette.datastructures import Headers
 
 from personainsight.core.config import ACCOUNTS, valid_subject
 from personainsight.core.credentials import secret
+from personainsight.core.resources import flag
 from personainsight.tools.registry import READ, TOOLS, allowed, principal
 
 
@@ -48,6 +49,7 @@ class ScopedAccess:
         self.scoped_paths = scoped_paths
         self.app = app
         self.clients = clients
+        self.uid_enabled = flag("MCP_UID_ENABLED", False)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not (
@@ -57,15 +59,37 @@ class ScopedAccess:
             or scope["path"] in self.scoped_paths
         ):
             return await self.app(scope, receive, send)
-        header = Headers(scope=scope).get("authorization", "").encode("latin-1")
-        match = next(
-            (
-                (u, d, names)
-                for key, u, d, names in self.clients
-                if hmac.compare_digest(header, ("Bearer " + key).encode())
-            ),
-            None,
-        )
+        headers = Headers(scope=scope)
+        uids = headers.getlist("x-persona-uid")
+        if uids:
+            if (
+                not self.uid_enabled
+                or scope["path"] in self.scoped_paths
+                or "authorization" in headers
+                or "origin" in headers
+            ):
+                return await JSONResponse({"error": "uid_access_denied"}, 403)(
+                    scope, receive, send
+                )
+            uid = uids[0]
+            if len(uids) != 1 or not (
+                uid.isascii() and uid.isdecimal() and len(uid) <= 19
+            ):
+                return await JSONResponse({"error": "invalid_uid"}, 400)(
+                    scope, receive, send
+                )
+            grants = READ if scope["path"] == "/mcp" else frozenset(TOOLS)
+            match = (uid, "extended", grants)
+        else:
+            header = headers.get("authorization", "").encode("latin-1")
+            match = next(
+                (
+                    (u, d, names)
+                    for key, u, d, names in self.clients
+                    if hmac.compare_digest(header, ("Bearer " + key).encode())
+                ),
+                None,
+            )
         if not match:
             return await JSONResponse(
                 {"error": "unauthorized"}, 401, headers={"WWW-Authenticate": "Bearer"}
@@ -73,7 +97,9 @@ class ScopedAccess:
         token = principal.set(match[:2])
         permissions = allowed.set(match[2])
         try:
-            scope.setdefault("state", {})["auth_type"] = "scoped_client"
+            scope.setdefault("state", {})["auth_type"] = (
+                "service_uid" if uids else "scoped_client"
+            )
             await self.app(scope, receive, send)
         finally:
             allowed.reset(permissions)

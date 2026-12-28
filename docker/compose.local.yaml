@@ -2,6 +2,7 @@ services:
   backend:
     user: "${LOCAL_UID}:${LOCAL_GID}"
     environment:
+      MCP_UID_ENABLED: "${MCP_UID_ENABLED:-1}"
       MEM0_SOCKET_DIR: /run/gauss
       MEM0_DB_PASSWORD_FILE: /run/og.password
     volumes:

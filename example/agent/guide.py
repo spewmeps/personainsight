@@ -21,7 +21,8 @@ async def generate_guide(self, path, timeout, fields):
     self.write("\n【导读问题】\n")
 
     def question(q):
-        self.check()
+        if not self.remote:
+            self.check()
         times.append(round((time.monotonic() - self.start) * 1000))
         self.write(f"\n{len(times)}. {q}\n")
 
@@ -65,7 +66,7 @@ async def generate_guide(self, path, timeout, fields):
         ):
             break
     count = len(qs)
-    self.check()
+    await self.verify()
     result.update(
         questions=qs,
         reasons=reasons,

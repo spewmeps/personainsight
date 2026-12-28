@@ -53,6 +53,10 @@ class LocalStore:
             "SELECT 1 FROM spark_persona_core_source_revision WHERE owner_id=%s",
             (self.owner,),
         ).fetchone():
+            # A lookup for an unknown business UID must not create a revision.
+            if not staging and user not in ACCOUNTS:
+                self.db.close()
+                raise ValueError("业务用户尚未接入，请先同步来源数据")
             self.execute(
                 "INSERT INTO spark_persona_core_source_revision(owner_id) VALUES(%s) ON DUPLICATE KEY UPDATE NOTHING",
                 (self.owner,),

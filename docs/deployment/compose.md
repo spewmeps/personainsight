@@ -73,9 +73,18 @@ Compose 的端口映射采用根目录 MEM0_API_HOST、MEM0_API_PORT、MEM0_DASH
 
 ## 外部 MCP 和 HTTP 工具
 
-保留 `/mcp` 的 Streamable HTTP 协议。HTTP 通过 `GET /api/v1/tools` 获取工具定义，`POST /api/v1/tools/{name}` 直接提交 JSON 参数。两种方式共用 Bearer 令牌、授权和频率限制。公网入口应开启 TLS，配置 MCP_ALLOWED_HOSTS 和 MCP_ALLOWED_ORIGINS，按空格分隔。不要向外部调用方分发管理密钥或指标凭据。
+保留 `/mcp` 的 Streamable HTTP 协议。HTTP 通过 `GET /api/v1/tools` 获取工具定义，`POST /api/v1/tools/{name}` 直接提交 JSON 参数。两种方式均支持工号或 Bearer 令牌。公网入口应开启 TLS，配置 MCP_ALLOWED_HOSTS 和 MCP_ALLOWED_ORIGINS，按空格分隔。不要向外部调用方分发管理密钥或指标凭据。
 
-在根目录 `.env` 的 MCP_CLIENTS 中配置 JSON 数组。使用 `openssl rand -hex 32` 独立生成每个令牌，绑定当前租户内已同步的数字用户 ID 和 extended 数据集。留空或 [] 会禁用生产工具。省略 tools 时只允许查询，显式指定时仅允许名单内的工具。令牌轮换后重建后端。详见[工具清单](../api/tools.md)和[检索协议](../api/retrieval.md)。
+内网机机调用在后端设置 `MCP_UID_ENABLED=1` 并重建容器。本地 Compose 默认开启。无需设置来源网段。MCP_ALLOWED_HOSTS 是 MCP 协议的目标 Host 校验，远程访问按实际请求填写，例如 `persona.internal:28888`。每次请求传 `X-Persona-UID: 815741061`，不要同时传 Authorization。仅支持 1 至 19 位数字和 extended 数据集。带 Origin 的浏览器请求不可使用工号模式。
+
+**工号仅用于选择数据。任何能访问该入口的服务均可读取和修改任意已接入用户的数据。** 请在部署层隔离后端及控制台代理。MCP 始终仅提供四个只读工具。工号模式下 HTTP 工具允许全部读写操作，包括 add_memory、update_memory、delete_memory 和 submit_feedback。原有消息同意标记与版本校验仍生效。控制台、管理 API 和其他路由不接受工号代替登录。设置 `MCP_UID_ENABLED=0` 可关闭。
+
+```bash
+curl -H 'X-Persona-UID: 815741061' -H 'Content-Type: application/json' \
+  -d '{}' http://127.0.0.1:28888/api/v1/tools/get_profile
+```
+
+使用令牌时，在根目录 `.env` 的 MCP_CLIENTS 中配置 JSON 数组。使用 `openssl rand -hex 32` 独立生成每个令牌，绑定当前租户内已同步的数字用户 ID 和 extended 数据集。留空或 [] 会禁用生产令牌调用。省略 tools 时只允许查询，显式指定时仅允许名单内的工具。令牌轮换后重建后端。详见[工具清单](../api/tools.md)和[检索协议](../api/retrieval.md)。
 
 ## 调度、扩容和故障恢复
 

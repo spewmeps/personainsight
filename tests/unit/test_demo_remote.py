@@ -1,0 +1,346 @@
+"""Offline protocol tests using the real MCP and HTTP ASGI routes."""
+
+import json
+import os
+import sys
+from datetime import UTC, datetime
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+from fastapi import FastAPI
+from personainsight.mcp.public import install
+from personainsight.tools import registry
+
+from example.agent.runtime import Run
+from example.cli import run
+
+
+class RemoteDemoTests(TestCase):
+    def setUp(self):
+        self.config = Path(self.enterContext(TemporaryDirectory())) / "remote.toml"
+        self.config.write_text('tool_mode = "mcp"\n')
+        token = uuid4().hex
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                PERSONA_TOKEN=token,
+                PERSONA_URL="http://127.0.0.1:28888",
+                MCP_CLIENTS=json.dumps(
+                    [{"token": token, "user": "100001", "dataset": "extended"}]
+                ),
+            )
+        )
+        self.app = FastAPI()
+        install(self.app)
+        self.requests = []
+
+        async def record(request):
+            self.requests.append(request.url.path)
+
+        client = httpx.AsyncClient
+        self.enterContext(
+            patch(
+                "example.remote.httpx.AsyncClient",
+                side_effect=lambda **kw: client(
+                    transport=httpx.ASGITransport(app=self.app),
+                    event_hooks={"request": [record]},
+                    **kw,
+                ),
+            )
+        )
+        site = self.enterContext(patch.object(registry, "Site")).return_value
+        site.uid = "100001"
+        site.dataset = "extended"
+        site.now = datetime.now(UTC)
+        site.get.return_value = True
+        site.manifest.return_value = {"version": "v1"}
+        site.profiles.return_value = {"interests": {"text": "推理", "refs": ["a"]}}
+        self.retrieve = self.enterContext(
+            patch(
+                "personainsight.engine.retrieval.retrieve",
+                return_value={"version": "v1", "items": [{"refs": ["a"]}]},
+            )
+        )
+        self.enterContext(
+            patch(
+                "example.cli.ensure_demo_tables", side_effect=AssertionError("local DB")
+            )
+        )
+        self.enterContext(
+            patch("example.cli.Site", side_effect=AssertionError("local Site"))
+        )
+
+    def cli(self, *args):
+        # Run ASGI lifespan in the same event loop as the CLI client.
+        from example.cli import remote_execute
+
+        async def dispatch(a):
+            async with self.app.router.lifespan_context(self.app):
+                return await remote_execute(a)
+
+        with (
+            patch.object(
+                sys, "argv", ["example", "--mcp-config", str(self.config), *args]
+            ),
+            patch("sys.stdout", new_callable=StringIO) as out,
+            patch("example.cli.remote_execute", dispatch),
+        ):
+            run()
+            return json.loads(out.getvalue())
+
+    def test_mcp_from_config(self):
+        self.assertEqual(self.cli("profile")["interests"]["text"], "推理")
+        self.assertEqual(set(self.requests), {"/mcp"})
+
+    def test_local_override(self):
+        with (
+            patch("example.cli.configure", side_effect=RuntimeError("local setup")),
+            self.assertRaisesRegex(RuntimeError, "local setup"),
+        ):
+            from example.cli import Diagnostics, main
+
+            with patch.object(
+                sys,
+                "argv",
+                [
+                    "example",
+                    "profile",
+                    "--mcp-config",
+                    str(self.config),
+                    "--tool-mode",
+                    "local",
+                ],
+            ):
+                main(Diagnostics(()))
+        self.assertEqual(self.requests, [])
+
+    def test_explicit_mcp(self):
+        self.config.write_text('tool_mode = "local"\n')
+        self.cli("profile", "--tool-mode", "mcp")
+        self.assertEqual(set(self.requests), {"/mcp"})
+
+    def test_mcp_stats(self):
+        self.cli(
+            "memories",
+            "--knowledge-level",
+            "fact",
+            "--stats-only",
+            "--group-by",
+            "day",
+            "--start",
+            "2026-01-01",
+        )
+        args = self.retrieve.call_args
+        self.assertEqual(args.args[1].knowledge_level, "fact")
+        self.assertEqual(args.kwargs["limit"], 0)
+        self.assertEqual(str(args.kwargs["start"]), "2026-01-01")
+        self.assertEqual(args.kwargs["group_by"], "day")
+
+    def test_direct_search(self):
+        self.cli("memories", "推理", "--tool-mode", "direct", "--top-k", "3")
+        self.assertEqual(self.requests, ["/api/v1/tools/search_memories"])
+        self.assertEqual(self.retrieve.call_args.kwargs["limit"], 3)
+        self.assertEqual(self.retrieve.call_args.kwargs["query"], "推理")
+
+    def test_agent(self):
+        async def workflow(run, guide):
+            return await run.call(
+                "query_user_data", filters={"knowledge_level": "fact"}
+            )
+
+        with patch.object(Run, "workflow", workflow), patch("example.cli.configure"):
+            self.assertEqual(self.cli("01", "--json")["version"], "v1")
+        self.assertEqual(set(self.requests), {"/mcp"})
+
+    def test_remote_workflow(self):
+        from tests.evaluation.test_context import model
+
+        self.retrieve.return_value = {
+            "version": "v1",
+            "count": 1,
+            "articles": 1,
+            "items": [
+                {
+                    "kind": "fact",
+                    "field": "浏览内容",
+                    "text": "浏览文章",
+                    "refs": ["event:1"],
+                }
+            ],
+        }
+        with (
+            patch("example.agent.runtime.model", return_value=model(["text"])),
+            patch("example.cli.configure"),
+            patch.object(Run, "stream", return_value="已浏览文章"),
+        ):
+            result = self.cli(
+                "ask", "昨天看了什么？", "--json", "--tool-mode", "direct"
+            )
+        self.assertEqual(result["evidence_refs"], ["event:1"])
+        self.assertEqual(result["answer"], "已浏览文章")
+        self.assertIn("/api/v1/tools/query_user_data", self.requests)
+
+    def test_reject_changed_version(self):
+        self.retrieve.return_value = {"version": "v2", "items": []}
+
+        async def workflow(run, guide):
+            return await run.call("query_user_data", filters={})
+
+        with (
+            patch.object(Run, "workflow", workflow),
+            patch("example.cli.configure"),
+            self.assertRaises(SystemExit),
+            patch("sys.stderr", new_callable=StringIO) as err,
+        ):
+            self.cli("01", "--json")
+        self.assertIn("版本变化", err.getvalue())
+
+    def test_mismatch(self):
+        with (
+            self.assertRaises(SystemExit),
+            patch("sys.stderr", new_callable=StringIO) as err,
+        ):
+            self.cli("profile", "--user", "yi")
+        self.assertIn("不匹配", err.getvalue())
+
+    def test_uid_without_token(self):
+        with patch.dict(
+            os.environ,
+            PERSONA_TOKEN="",
+            MCP_UID_ENABLED="1",
+        ):
+            self.app = FastAPI()
+            install(self.app)
+            self.cli("profile", "--uid", "810026943")
+            registry.Site.assert_called_with("810026943", "extended")
+
+    def test_missing_uid_does_not_use_token(self):
+        self.config.write_text('tool_mode = "mcp"\nrequire_uid = true\n')
+        with (
+            self.assertRaises(SystemExit),
+            patch("sys.stderr", new_callable=StringIO) as err,
+        ):
+            self.cli("profile")
+        self.assertIn("--uid", err.getvalue())
+        self.assertEqual(self.requests, [])
+
+    def test_remote_uid_http_write(self):
+        from fastapi.testclient import TestClient
+
+        self.assertFalse(registry.MCP_TOOLS - registry.READ)
+        headers = {"X-Persona-UID": "100001"}
+        with patch.dict(os.environ, MCP_UID_ENABLED="1"):
+            app = FastAPI()
+            install(app)
+            with TestClient(
+                app, base_url="http://persona.internal", client=("192.0.2.1", 1234)
+            ) as c:
+                url = "/api/v1/tools/add_memory"
+                message = {
+                    "session_id": "s1",
+                    "message_id": "m1",
+                    "occurred_at": "2026-01-01T00:00:00Z",
+                    "content": "测试",
+                    "consent": True,
+                }
+                with patch(
+                    "personainsight.tools.memory._change", return_value={"version": 1}
+                ) as change:
+                    self.assertEqual(
+                        c.post(
+                            url, headers=headers, json={"message": message}
+                        ).status_code,
+                        200,
+                    )
+                    registry.Site.assert_called_with("100001", "extended")
+                    self.assertEqual(
+                        c.post(
+                            url,
+                            headers=headers,
+                            json={"message": dict(message, consent=False)},
+                        ).status_code,
+                        422,
+                    )
+                    change.assert_called_once()
+                self.assertEqual(
+                    c.post("/mcp", headers={"X-Persona-UID": "bad"}).status_code, 400
+                )
+                self.assertEqual(
+                    c.post(
+                        "/mcp", headers={**headers, "Authorization": "Bearer x"}
+                    ).status_code,
+                    403,
+                )
+                self.assertEqual(
+                    c.post(
+                        "/mcp", headers={**headers, "Origin": "http://localhost"}
+                    ).status_code,
+                    403,
+                )
+                self.assertEqual(c.post(url, json={}).status_code, 401)
+
+    def test_uid_disabled(self):
+        from fastapi.testclient import TestClient
+
+        with patch.dict(os.environ, MCP_UID_ENABLED="0"):
+            app = FastAPI()
+            install(app)
+            with TestClient(app) as c:
+                for path in ("/mcp", "/api/v1/tools/add_memory"):
+                    self.assertEqual(
+                        c.post(path, headers={"X-Persona-UID": "100001"}).status_code,
+                        403,
+                    )
+
+    def test_uid_remote_mcp(self):
+        with patch.dict(
+            os.environ,
+            MCP_UID_ENABLED="1",
+            PERSONA_URL="http://persona.internal:28888",
+            MCP_ALLOWED_HOSTS="persona.internal:28888",
+            PERSONA_TOKEN="",
+        ):
+            self.app = FastAPI()
+            install(self.app)
+            self.cli("profile", "--uid", "810026943")
+            registry.Site.assert_called_with("810026943", "extended")
+
+    def test_uid_remote_direct(self):
+        with patch.dict(
+            os.environ,
+            MCP_UID_ENABLED="1",
+            PERSONA_URL="http://persona.internal:28888",
+            PERSONA_TOKEN="",
+        ):
+            self.app = FastAPI()
+            install(self.app)
+            self.cli("memories", "--tool-mode", "direct", "--uid", "815741061")
+            registry.Site.assert_called_with("815741061", "extended")
+            self.assertEqual(self.requests, ["/api/v1/tools/query_user_data"])
+
+    def test_exact_memory_id(self):
+        self.cli("memories", "--memory-id", "m1")
+        filters = self.retrieve.call_args.args[1]
+        self.assertEqual(filters.memory_id, "m1")
+        self.assertIsNone(filters.status)
+
+    def test_agent_hides_subject_but_preserves_evidence(self):
+        from example.remote import agent_evidence
+
+        row = {
+            "text": "研究组（工号 815741061）",
+            "refs": ["chat:815741061:1"],
+            "sources": {"doc": {"content": "815741061"}},
+            "quotes": {"doc": "815741061"},
+        }
+        masked = agent_evidence({"items": [row]}, "815741061")["items"][0]
+        self.assertNotIn("815741061", masked["text"])
+        self.assertNotIn("815741061", masked["sources"]["doc"]["content"])
+        self.assertNotIn("815741061", masked["quotes"]["doc"])
+        self.assertEqual(masked["refs"], row["refs"])
+        self.assertIn("815741061", row["text"])

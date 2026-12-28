@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Run from example/ with the original mem0_demo command line.
+# Queries default to local mode. See mcp.toml and --tool-mode in --help.
 set -euo pipefail
+export PERSONA_DEMO_CALLER_DIR="$PWD"
 cd "$(dirname "$0")"
 if [[ ${1:-} =~ ^(events|message|changes|questions)$ && -f ${2:-} ]]; then
   set -- "$1" "$(realpath "$2")" "${@:3}"

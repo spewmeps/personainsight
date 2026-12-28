@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import sys
+import tomllib
 from datetime import date
 from pathlib import Path
 
@@ -20,22 +21,24 @@ from personainsight.core.config import (
 )
 from personainsight.core.resources import DASHBOARD_PORT, flag
 from personainsight.engine.knowledge import LEVELS, PROFILE_TYPES
-from personainsight.engine.retrieval import Filters, retrieve
+from personainsight.engine.retrieval import retrieve
 from personainsight.engine.retrieval.temporal import DEFAULTS
-from personainsight.models.retrieval import Logic
+from personainsight.models.retrieval import Logic, QueryFilters
 from personainsight.repositories import demo_data
 from personainsight.repositories.changes import apply
 from personainsight.repositories.database import ensure_demo_tables, owner_id
 from personainsight.repositories.db_driver import is_database_error
 from personainsight.repositories.local import LocalStore
 from personainsight.services.site import Site
+from personainsight.tools.registry import READ, invoke
 
-from example.agent.runtime import ask, guide
+from example.agent.runtime import Run, ask, guide
 from example.api_start import ensure_api
 from example.backend import configure_backend
 from example.console import Console, terminal
 from example.diagnostics import Diagnostics, check_db, database_error
 from example.question_agent.agent import articles_from
+from example.remote import RemoteContext, connect_tools
 
 QUESTIONS = [
     "昨天浏览了哪些文章？",
@@ -59,9 +62,105 @@ def output(data):
     print(encode(data), flush=True)
 
 
+def memory_filters(a):
+    return QueryFilters(
+        memory_id=a.memory_id,
+        knowledge_level=a.knowledge_level,
+        profile_type=a.profile_type,
+        source_type=a.source_type,
+        status=None if a.include_history or a.memory_id else "active",
+        **Logic.model_validate(a.logic).model_dump(exclude_none=True)
+        if a.logic is not None
+        else {},
+    )
+
+
+def memory_tool(a):
+    args = {
+        "filters": memory_filters(a).model_dump(mode="json", exclude_none=True),
+        "start": a.start.isoformat() if a.start else None,
+        "end": a.end.isoformat() if a.end else None,
+        "fields": a.fields,
+        "expand_sources": a.expand_sources,
+    }
+    if a.value:
+        name = "search_memories"
+        args.update(
+            query=a.value,
+            top_k=a.top_k or 5,
+            temporal_mode=a.temporal_mode,
+            half_life_days=a.half_life_days,
+            time_weight=a.time_weight,
+            min_score=a.min_score,
+            behavior_weights=a.behavior_weights,
+            sort_by=a.sort_by,
+        )
+    else:
+        name = "query_user_data"
+        args.update(
+            limit=0 if a.stats_only else (a.top_k or 5),
+            group_by=a.group_by,
+            periods=a.periods,
+        )
+    return name, {k: v for k, v in args.items() if v is not None}
+
+
+async def remote_execute(a):
+    async with connect_tools(a.tool_config, a.tool_mode, uid=a.uid) as call:
+        state = None
+        if a.user or a.dataset or a.command not in ("tool", "profile", "memories"):
+            state = await call("get_agent_state", {})
+            if a.uid is not None and state["uid"] != a.uid:
+                raise PermissionError("服务返回的用户与请求工号不一致")
+            if (a.user and ACCOUNTS.get(a.user, a.user) != state["uid"]) or (
+                a.dataset and a.dataset != state["dataset"]
+            ):
+                raise PermissionError("当前令牌绑定的用户或数据集不匹配，请更换令牌")
+        if a.command == "tool":
+            return await call(a.value, a.args or {})
+        if a.command == "profile":
+            return await call("get_profile", {})
+        if a.command == "memories":
+            return await call(*memory_tool(a))
+
+        guide_input = None
+        if a.command in ("questions", "10"):
+            path = (
+                input_path(a.value)
+                if a.value
+                else DEMO_DATASETS / "fixtures/question_articles.json"
+            )
+            guide_input = (path, a.timeout)
+            question = MENU[-1]
+        else:
+            question = MENU[int(a.command) - 1] if a.command.isdigit() else a.value
+        if not question and a.command != "demo":
+            raise ValueError("请输入问题")
+
+        async def one(q):
+            # Only release generated text after rechecking the remote publication.
+            chunks = []
+            write = None if a.json else Console(chunks.append, a.color, a.details)
+            context = RemoteContext(call, state)
+            run = Run(
+                None, context, q, a.level, "site" if guide_input else a.scope, write
+            )
+            result = await run.workflow(guide_input)
+            await context.verify()
+            if chunks:
+                terminal("".join(chunks))
+            return result
+
+        if a.command == "demo":
+            return [dict(question=q, **await one(q)) for q in QUESTIONS]
+        return await one(question)
+
+
 def execute(site, a):
     write = None if a.json else Console(terminal, a.color, a.details)
     cmd = a.command
+    if cmd == "tool":
+        return asyncio.run(invoke(a.value, a.args or {}, site))
     if cmd == "sync":
         return site.sync(force=a.force)
     if cmd == "status":
@@ -79,15 +178,7 @@ def execute(site, a):
     if cmd == "document":
         return site.document(a.value)
     if cmd == "memories":
-        filters = Filters(
-            knowledge_level=a.knowledge_level,
-            profile_type=a.profile_type,
-            source_type=a.source_type,
-            status=None if a.include_history else "active",
-            **Logic.model_validate(a.logic).model_dump(exclude_none=True)
-            if a.logic is not None
-            else {},
-        )
+        filters = memory_filters(a)
         return retrieve(
             site,
             filters,
@@ -180,6 +271,7 @@ def main(debug):
             "worker-all",
             "changes",
             "profile",
+            "tool",
             "document",
             "memories",
             "correct",
@@ -204,8 +296,24 @@ def main(debug):
     )
     p.add_argument("value", nargs="?", default="")
     p.add_argument("--dataset", choices=["baseline", "extended"])
-    p.add_argument("--user", choices=ACCOUNTS, default="zhang")
+    p.add_argument("--user", help="本地用户；远程模式仅校验令牌绑定的用户")
+    p.add_argument(
+        "--uid", help="MCP 或 direct 查询的数字用户 ID，使用 extended 数据集"
+    )
+    modes = ("local", "mcp", "direct")
+    p.add_argument(
+        "--tool-mode",
+        choices=modes,
+        help="默认 local，mcp 连接远程 MCP，direct 直连远程 HTTP。命令行优先于配置文件",
+    )
+    p.add_argument(
+        "--mcp-config",
+        type=Path,
+        help="远程工具连接配置，默认 example/mcp.toml",
+    )
+    p.add_argument("--args", type=json.loads, help="tool 命令的 JSON 对象参数")
     p.add_argument("--knowledge-level", choices=LEVELS)
+    p.add_argument("--memory-id", help="memories 按已发布的记忆 ID 精确查询")
     p.add_argument("--profile-type", choices=PROFILE_TYPES.values())
     group = p.add_argument_group("memories 直接查询")
     group.add_argument("--start", type=date.fromisoformat, help="含起始日")
@@ -266,12 +374,54 @@ def main(debug):
         "--yes", action="store_true", help="确认执行 delete-demo，默认仅预览"
     )
     a = p.parse_args()
+    remote_capable = a.command.isdigit() or a.command in (
+        "ask",
+        "questions",
+        "demo",
+        "profile",
+        "memories",
+        "tool",
+    )
+    if not remote_capable and a.tool_mode in ("direct", "mcp"):
+        p.error("此命令不支持远程工具调用")
+    a.tool_config = {}
+    if remote_capable and a.tool_mode != "local":
+        explicit_config = a.mcp_config is not None
+        a.mcp_config = (
+            Path(os.getenv("PERSONA_DEMO_CALLER_DIR", ".")) / a.mcp_config
+            if explicit_config
+            else ROOT / "example/mcp.toml"
+        )
+        if explicit_config or a.mcp_config.exists():
+            with a.mcp_config.open("rb") as config:
+                a.tool_config = tomllib.load(config)
+    a.tool_mode = a.tool_mode or a.tool_config.get("tool_mode", "local")
+    if a.uid is not None:
+        if (
+            a.tool_mode not in ("mcp", "direct")
+            or a.user is not None
+            or a.dataset == "baseline"
+        ):
+            p.error("--uid 仅用于 MCP 或 direct 的 extended 查询，不能与 --user 同用")
+        if not (a.uid.isascii() and a.uid.isdecimal() and len(a.uid) <= 19):
+            p.error("--uid 需要 1 至 19 位数字")
+    if a.tool_mode not in modes:
+        p.error("配置文件 tool_mode 只支持 local、mcp 或 direct")
+    if a.tool_mode == "local":
+        if a.user is not None and a.user not in ACCOUNTS:
+            p.error("本地用户仅支持 zhang 或 yi")
+        a.user = a.user or "zhang"
+    if a.command == "tool" and a.value not in READ:
+        p.error("请选择只读工具：" + ", ".join(sorted(READ)))
+    if a.args is not None and (a.command != "tool" or not isinstance(a.args, dict)):
+        p.error("--args 仅用于 tool，必须为 JSON 对象")
     if a.yes and (a.command != "delete-demo" or "--yes" not in sys.argv[1:]):
         p.error("--yes 仅用于 delete-demo")
     if a.command in ("seed-demo", "delete-demo") and a.value:
         p.error("请使用 --user 和 --dataset 指定示例范围")
     debug.enabled = flag("MEM0_DEMO_DEBUG", False) if a.debug is None else a.debug
-    debug.describe(a.command)
+    if a.tool_mode == "local":
+        debug.describe(a.command)
     if a.command == "check-db":
         return check_db(debug)
     ranking = (
@@ -283,6 +433,12 @@ def main(debug):
         or a.sort_by
     )
     aggregation = a.group_by or a.stats_only or a.periods is not None
+    if a.memory_id is not None and (
+        a.command != "memories" or a.value or a.start or a.end or a.logic or aggregation
+    ):
+        p.error(
+            "--memory-id 仅适用于 memories 单条查询，不能与查询词、日期、逻辑过滤或统计混用"
+        )
     if a.command != "memories" and (
         aggregation
         or a.fields
@@ -322,6 +478,17 @@ def main(debug):
             debug.log(message)
         else:
             print(message, file=sys.stderr, flush=True)
+
+    if a.tool_mode != "local":
+        debug.log(f"远程站内工具模式={a.tool_mode} 配置={a.mcp_config}")
+        if a.command not in ("profile", "memories", "tool"):
+            configure(agent_only=True)
+        result = asyncio.run(remote_execute(a))
+        if a.json or a.command in ("profile", "memories", "tool"):
+            output(result)
+        if isinstance(result, dict) and result.get("model_count") == 0:
+            raise SystemExit(1)
+        return
 
     if a.command == "spark-sync":
         from personainsight.cli.spark_sync import run as sync_spark
@@ -377,6 +544,7 @@ def main(debug):
         "ask",
         "sync",
         "profile",
+        "tool",
         "memories",
         "infer",
         "worker",
@@ -434,7 +602,19 @@ def run(inherited=()):
         while isinstance(exc, BaseExceptionGroup):
             exc = exc.exceptions[0]
         debug.failure(exc)
-        if is_database_error(exc):
+        if (
+            isinstance(exc, httpx.HTTPStatusError)
+            and exc.response.status_code in (401, 403)
+            and (
+                exc.request.url.path.endswith("/mcp")
+                or "/api/v1/tools/" in exc.request.url.path
+            )
+        ):
+            print(
+                "远程工具鉴权失败，请检查令牌、工具授权和服务端 MCP_ALLOWED_HOSTS",
+                file=sys.stderr,
+            )
+        elif is_database_error(exc):
             print(type(exc).__name__, database_error(exc), file=sys.stderr)
             if not debug.enabled:
                 print(

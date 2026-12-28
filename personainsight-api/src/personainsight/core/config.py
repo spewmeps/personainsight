@@ -70,7 +70,7 @@ def digest(value):
     return sha256(encode(value).encode()).hexdigest()
 
 
-def configure():
+def configure(*, agent_only=False):
     extra = os.getenv("MEM0_ENV_FILE")
     if extra:
         path = ROOT / extra
@@ -98,7 +98,10 @@ def configure():
     ):
         seconds(key, default)
     os.environ["MEM0_TELEMETRY"] = "false"
-    for k in ("LLM_MODEL", "LLM_BASE_URL", "LLM_API_KEY", "EMBEDDING_MODEL"):
+    required = ["LLM_MODEL", "LLM_BASE_URL", "LLM_API_KEY"]
+    if not agent_only:
+        required.append("EMBEDDING_MODEL")
+    for k in required:
         if not os.getenv(k):
             raise ValueError("缺少配置 " + k)
 

@@ -9,7 +9,6 @@ from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
 from personainsight.mcp.public import install
 from personainsight.services.site import Site
 from personainsight.tools import memory, registry
@@ -37,7 +36,7 @@ class ToolTests(TestCase):
                 names = client.get(path, headers=headers).json()["tools"]
                 self.assertEqual([t["name"] for t in names], entry["tools"])
 
-                def rpc(method, params):
+                def rpc(method, params, headers=headers):
                     return client.post(
                         "/mcp",
                         headers=headers,
@@ -50,8 +49,20 @@ class ToolTests(TestCase):
                     ).json()["result"]
 
                 self.assertEqual(
-                    [t["name"] for t in rpc("tools/list", {})["tools"]], entry["tools"]
+                    [t["name"] for t in rpc("tools/list", {})["tools"]],
+                    [name for name in entry["tools"] if name in registry.MCP_TOOLS],
                 )
+                if "delete_memory" in entry["tools"]:
+                    with patch.object(registry, "execute") as execute:
+                        result = rpc(
+                            "tools/call",
+                            {
+                                "name": "delete_memory",
+                                "arguments": {"document_id": "chat:s:m", "version": 2},
+                            },
+                        )
+                        self.assertTrue(result["isError"])
+                        execute.assert_not_called()
                 denied = (
                     "delete_memory"
                     if "get_profile" in entry["tools"]

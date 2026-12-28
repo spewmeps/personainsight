@@ -69,7 +69,35 @@ def retrieve(
     pub = site.manifest()
     terms = filters.terms()
     page = {}
-    if query is not None:
+    memory_id = getattr(filters, "memory_id", None)
+    if memory_id is not None:
+        if (
+            query is not None
+            or start
+            or end
+            or cursor
+            or extra
+            or group_by
+            or periods
+            or not limit
+        ):
+            raise ValueError("memory_id 仅支持精确查询和简单属性过滤")
+        rows = []
+        if memory_id in pub["memories"]:
+            rows = site.engine.lookup([memory_id])
+            if (
+                len(rows) != 1
+                or rows[0]["id"] != memory_id
+                or rows[0]["user_id"] != site.subject
+            ):
+                raise RuntimeError("索引和已发布版本不一致")
+            meta = rows[0].get("metadata") or {}
+            if any(meta.get(k) != v for k, v in terms.items()):
+                rows = []
+        page = {"count": len(rows)}
+        if filters.knowledge_level == "fact":
+            page["articles"] = int(bool(rows and rows[0]["metadata"].get("article_id")))
+    elif query is not None:
         timing = SearchTime(
             as_of=site.now.date(),
             start=start,
