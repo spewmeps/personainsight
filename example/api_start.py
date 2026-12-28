@@ -3,6 +3,7 @@
 import errno
 import fcntl
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -20,6 +21,17 @@ def _probe(client):
     for path, expected in (("/health", "ok"), ("/ready", "ready")):
         try:
             response = client.get(path)
+        except httpx.ConnectTimeout as exc:
+            # Some hosts silently drop connections to unused loopback ports.
+            if path == "/health" and SERVER_URL == f"http://127.0.0.1:{API_PORT}":
+                with socket.socket() as probe:
+                    try:
+                        probe.bind(("127.0.0.1", API_PORT))
+                    except OSError:
+                        pass
+                    else:
+                        return "未监听"
+            raise RuntimeError(f"连接 {SERVER_URL}{path} 超时") from exc
         except httpx.ConnectError as exc:
             cause = exc
             while cause:

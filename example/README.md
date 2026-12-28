@@ -9,6 +9,19 @@
 
 生产镜像不包含本目录。客户端示例直接调用已部署的接口，样本导入和 Agent 联调仅用于测试环境。
 
+## 后台启动本机 MCP
+
+在项目根目录执行以下命令。需先配置好本地 Demo 的 Python 环境和数据库，或已有运行中的 Compose 后端。
+
+```bash
+./example/start_mcp.sh         # 后台启动或复用已有后端，检查 MCP
+./example/start_mcp.sh status  # 仅检查，不启动
+```
+
+MCP 由后端提供，默认地址为 `http://127.0.0.1:28888/mcp`，可用 `MEM0_API_PORT` 修改端口。脚本只连接本机，检查 `/health`、`/ready`、MCP 初始化和工具列表，不查询用户数据。成功返回 0，失败返回非零。新启动的后端日志在 `.runtime/mem0.log`。
+
+检查优先使用 `PERSONA_TOKEN`。未设置时先尝试工号模式，若被拒绝且未配置 `MCP_CLIENTS`，再使用本机 Demo 的 `.runtime/mcp.key`。自定义令牌模式请设置具有只读工具权限的 `PERSONA_TOKEN`。
+
 ## 本地与远程工具切换
 
 默认按原有方式在本地运行，无需远程工具令牌。要长期使用远程 MCP，把 [mcp.toml](mcp.toml) 中的 `tool_mode = "local"` 改为 `tool_mode = "mcp"`，并填写服务根地址 `base_url`。仅设置地址和令牌不会改变调用模式。单次切换可用 `--tool-mode` 覆盖配置。
