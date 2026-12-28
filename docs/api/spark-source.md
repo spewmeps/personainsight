@@ -1,6 +1,6 @@
 # 2012 网站原始数据同步
 
-本机 openGauss Lite 8.0.0-RC1 使用数据库 `mem0`。源表位于 `spark2012`，所有者为不可登录角色 `spark`。站点数据和同步日志仍在 `mem0app`。适配器使用同一数据库事务，未连接外部生产库。
+本机 openGauss Lite 8.0.0-RC1 使用数据库 `mem0`。源表位于 `spark`，所有者为不可登录角色 `spark`。站点数据和同步日志仍在 `mem0app`。适配器使用同一数据库事务，未连接外部生产库。
 
 ## 本机测试库导入示例
 
@@ -34,15 +34,15 @@
 | 11 创新先锋 | 项目及贡献描述 |
 
 ```sql
-INSERT INTO spark2012.spark_ai_assistant_user_portrait
+INSERT INTO spark.spark_ai_assistant_user_portrait
 (uid,w3id,name,portrait_data) VALUES
 (900001,'test900001','示例用户','{"关注的学术领域":["深度学习"],"所在部门":"示例部门"}');
-INSERT INTO spark2012.spark_ai_assistant_user_portrait_feed
+INSERT INTO spark.spark_ai_assistant_user_portrait_feed
 (id,uid,type,uni_entity_id,entity_context) VALUES
 (90000101,900001,5,'A001','训练优化');
-UPDATE spark2012.spark_ai_assistant_user_portrait_feed
+UPDATE spark.spark_ai_assistant_user_portrait_feed
 SET entity_context='训练优化｜介绍显存占用分析方法', is_flash=0 WHERE id=90000101;
-UPDATE spark2012.spark_ai_assistant_user_portrait_feed
+UPDATE spark.spark_ai_assistant_user_portrait_feed
 SET del_flag=1, is_flash=0 WHERE id=90000101;
 ```
 
@@ -53,8 +53,8 @@ SET del_flag=1, is_flash=0 WHERE id=90000101;
 同一用户的源数据转换失败会保留待同步状态，修正后下轮重试。发布失败按原队列重试，重试耗尽后下一轮源表扫描可重新调度。核验 Mem0 成功后，发布、变更日志确认和 is_flash=1 在同一事务提交。通过 openGauss 行版本 xmin 校验，期间再修改的行保留 0。该标记表示该版已按权限、撤回与时效规则处理，不能直接等同于向量数量。若改为跨库部署，需要另行设计跨库确认。
 
 ```sql
-SELECT uid,is_flash,del_flag,update_time FROM spark2012.spark_ai_assistant_user_portrait;
-SELECT uid,type,is_flash,count(*) FROM spark2012.spark_ai_assistant_user_portrait_feed
+SELECT uid,is_flash,del_flag,update_time FROM spark.spark_ai_assistant_user_portrait;
+SELECT uid,type,is_flash,count(*) FROM spark.spark_ai_assistant_user_portrait_feed
 GROUP BY uid,type,is_flash ORDER BY uid,type,is_flash;
 ```
 

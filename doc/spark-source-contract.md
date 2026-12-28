@@ -8,7 +8,7 @@
 
 ## 1. 用户画像表
 
-**表名：`spark2012.spark_ai_assistant_user_portrait`**。每个用户一行。更新时提交完整快照，不能只提交变化的分类；省略原有条目会撤回对应记录。
+**表名：`spark.spark_ai_assistant_user_portrait`**。每个用户一行。更新时提交完整快照，不能只提交变化的分类；省略原有条目会撤回对应记录。
 
 | 字段名 | 类型 | 字段约束（数据库） | 对接要求 | 格式示例 | 备注 |
 |---|---|---|---|---|---|
@@ -63,7 +63,7 @@
 
 ## 2. 用户行为表
 
-**表名：`spark2012.spark_ai_assistant_user_portrait_feed`**。每次行为一行。同一用户两次浏览同一篇文章，使用不同的 id、相同的 uni_entity_id。修正同一行为时保留原 id 和实际发生时间。
+**表名：`spark.spark_ai_assistant_user_portrait_feed`**。每次行为一行。同一用户两次浏览同一篇文章，使用不同的 id、相同的 uni_entity_id。修正同一行为时保留原 id 和实际发生时间。
 
 | 字段名 | 类型 | 字段约束（数据库） | 对接要求 | 格式示例 | 备注 |
 |---|---|---|---|---|---|
@@ -104,7 +104,7 @@
 ### 2.3 写入示例（新解析器上线后）
 
 ```sql
-INSERT INTO spark2012.spark_ai_assistant_user_portrait_feed
+INSERT INTO spark.spark_ai_assistant_user_portrait_feed
     (id, uid, type, uni_entity_id, entity_context, update_time, is_flash, del_flag)
 VALUES
     (90000101, 100001, 1, 'ARTICLE_001',

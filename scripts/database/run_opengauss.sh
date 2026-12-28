@@ -110,7 +110,7 @@ if [[ ! -e db/provisioned ]]; then
   touch db/provisioned
 fi
 source_query() { og gsql -2 -X -At -v ON_ERROR_STOP=1 -h "$PWD/db" -p "$MEM0_DB_PORT" -d mem0 -c "$1" <db/pw; }
-if [[ $(source_query "SELECT count(*) FROM pg_tables WHERE schemaname='spark2012' AND tablename IN ('spark_ai_assistant_user_portrait','spark_ai_assistant_user_portrait_feed')") != 2 ]]; then
+if [[ $(source_query "SELECT count(*) FROM pg_tables WHERE schemaname='spark' AND tablename IN ('spark_ai_assistant_user_portrait','spark_ai_assistant_user_portrait_feed')") != 2 ]]; then
   if [[ $(source_query "SELECT count(*) FROM pg_roles WHERE rolname='spark'") == 0 ]]; then
     printf "CREATE ROLE spark NOLOGIN PASSWORD 'Sp!9%s';\n" "$(openssl rand -hex 12)" | sql mem0
   fi

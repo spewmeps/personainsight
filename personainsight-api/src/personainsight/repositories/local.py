@@ -312,7 +312,7 @@ class LocalStore:
             raise ValueError("来源编号不符")
         timestamp(item["occurred_at"])
         if self.get("spark_articles") is not None:
-            raise ValueError("请在 spark2012 源表修改记录")
+            raise ValueError("请在 spark 源表修改记录")
         # Imported records use the category schema from this user's fixture.
         samples = json.loads(
             (DEMO_DATASETS / "user_data" / f"{self.uid}.json").read_text()

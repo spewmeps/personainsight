@@ -23,10 +23,10 @@ DECLARE
     existing_tables integer;
 BEGIN
     SELECT count(*) INTO existing_tables FROM pg_tables
-    WHERE schemaname='spark2012' AND tablename IN
+    WHERE schemaname='spark' AND tablename IN
         ('spark_ai_assistant_user_portrait','spark_ai_assistant_user_portrait_feed');
     IF existing_tables = 1 THEN
-        RAISE EXCEPTION 'Incomplete spark2012 source schema. Check both source tables.';
+        RAISE EXCEPTION 'Incomplete spark source schema. Check both source tables.';
     ELSIF existing_tables = 0 THEN
 {source_sql}
     END IF;

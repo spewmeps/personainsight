@@ -30,7 +30,7 @@
 
 <a id="tbl-spark_ai_assistant_user_portrait"></a>
 
-### 用户画像源表 · `spark2012.spark_ai_assistant_user_portrait`
+### 用户画像源表 · `spark.spark_ai_assistant_user_portrait`
 
 **使用场景**　接入用户、更新基本资料或撤销整份画像。
 
@@ -59,11 +59,11 @@
 
 - `btree (is_flash, uid) · portrait_pending`
 
-**更新触发器**　`portrait_changed` 调用 `spark2012.mark_dirty()`，禁止更换 UID，行为表还禁止更换主键。业务字段更新会重置同步标记，并在更新时间未改变时补写当前时间。
+**更新触发器**　`portrait_changed` 调用 `spark.mark_dirty()`，禁止更换 UID，行为表还禁止更换主键。业务字段更新会重置同步标记，并在更新时间未改变时补写当前时间。
 
 <a id="tbl-spark_ai_assistant_user_portrait_feed"></a>
 
-### 用户行为源表 · `spark2012.spark_ai_assistant_user_portrait_feed`
+### 用户行为源表 · `spark.spark_ai_assistant_user_portrait_feed`
 
 **使用场景**　接收浏览、评论、收藏等事件及关联对象快照。
 
@@ -95,7 +95,7 @@
 - `btree (is_flash, uid) · portrait_feed_pending`
 - `btree (uid, id) · portrait_feed_uid`
 
-**更新触发器**　`feed_changed` 调用 `spark2012.mark_dirty()`，禁止更换 UID，行为表还禁止更换主键。业务字段更新会重置同步标记，并在更新时间未改变时补写当前时间。
+**更新触发器**　`feed_changed` 调用 `spark.mark_dirty()`，禁止更换 UID，行为表还禁止更换主键。业务字段更新会重置同步标记，并在更新时间未改变时补写当前时间。
 
 ## 来源与变更跟踪
 

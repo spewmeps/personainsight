@@ -188,7 +188,7 @@ openGauss 保留原始记录和治理信息。每条已发生、可见且未被�
 
 ## 更新与验收
 
-[数据库源表与导入说明](../api/spark-source.md) · 统一 Worker 启动后立即扫描 spark2012 的画像和行为表，每 10 分钟再扫描一次。发布成功后按源行版本回写 is_flash=1。
+[数据库源表与导入说明](../api/spark-source.md) · 统一 Worker 启动后立即扫描 spark 的画像和行为表，每 10 分钟再扫描一次。发布成功后按源行版本回写 is_flash=1。
 
 整套服务默认启动一个常驻 Worker，每 3 秒检查当前租户的待办，启动时和每小时核对远端清单。不同主体最多 4 个并行，同一主体串行。整个 Worker 共享 1 个摘要 LLM 请求名额和 3 个索引写入名额。详见[调度、优先级与调参](../architecture/incremental-sync.md#统一-worker-实际执行流程)。日志在 `.runtime/worker.log`。启动前设置 `MEM0_AUTO_WORKER=0` 可以跳过自动启动，已运行的进程不会因此停止。测试租户需在相同的 MEM0_TENANT 下单独运行 Worker 或手动同步。
 
@@ -240,7 +240,7 @@ export MEM0_TENANT=walkthrough
 静态样本回放到北京时间 2026-12-22 12:00。已接入源表的用户默认使用北京时间实时时钟。两组数据分别建库、发布和计数，不能混用。
 
 - **baseline** 用于五问与 T01–T22。读取[时钟与 12 篇文章](../../example/datasets/fixtures/baseline.json)、[张三的小样本](../../example/datasets/fixtures/100001_baseline.json)及[乙的数据](../../example/datasets/user_data/100002.json)中除 categories 外的顶层字段。乙的 C03 与 A11 用于越权测试。追加的 [E012](../../example/datasets/fixtures/events.json) 和 [C04](../../example/datasets/fixtures/message.json) 只在指定步骤使用。
-- **extended** 用于菜单 01–10。默认租户从 spark2012 源表刷新。[两位用户的样本](../../example/datasets/user_data/README.md)各有 1,391 条分类记录，另有每人一条基本信息和 100002 的一条已授权顶层消息。可按[日索引](../../example/datasets/user_data/100001_daily.md)浏览。另附[项目场景素材](../../example/datasets/fixtures/scenarios.txt)，不重复导入。
+- **extended** 用于菜单 01–10。默认租户从 spark 源表刷新。[两位用户的样本](../../example/datasets/user_data/README.md)各有 1,391 条分类记录，另有每人一条基本信息和 100002 的一条已授权顶层消息。可按[日索引](../../example/datasets/user_data/100001_daily.md)浏览。另附[项目场景素材](../../example/datasets/fixtures/scenarios.txt)，不重复导入。
 - **导读输入** 为[五篇文章的标题、摘要及链接](../../example/datasets/fixtures/question_articles.json)，与 A01–A12 分开，禁止当作个人阅读史。
 
 样本源自 hindsight_demo，已随项目提供[静态输入和阅读版](../../example/datasets/user_data)。架构图与用例按 Mem0 方案重新编写。原系统的联调结果不代表本方案已通过验证。程序和运行配置见上文，密钥和运行库不纳入版本管理。

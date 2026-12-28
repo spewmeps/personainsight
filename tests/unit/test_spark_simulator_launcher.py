@@ -42,7 +42,7 @@ class SparkLauncherTests(unittest.TestCase):
         self.assertIn("--interval 15 --batch-size 7 --dry-run", self.command("dry-run"))
         self.assertIn("--once", self.command("once"))
         self.addCleanup(self.command, "stop")
-        self.command("start")
+        self.assertIn(f"bash {self.launcher} logs", self.command("start"))
         pid = self.pid.read_text()
         self.command("start")
         self.assertEqual(self.pid.read_text(), pid)

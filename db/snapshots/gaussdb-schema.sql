@@ -35,16 +35,16 @@ CREATE SCHEMA mem0app;
 
 
 --
--- Name: spark2012; Type: SCHEMA; Schema: -; Owner: -
+-- Name: spark; Type: SCHEMA; Schema: -; Owner: -
 --
 
-CREATE SCHEMA spark2012;
+CREATE SCHEMA spark;
 
 
-SET search_path = spark2012;
+SET search_path = spark;
 
 --
--- Name: mark_dirty(); Type: FUNCTION; Schema: spark2012; Owner: -
+-- Name: mark_dirty(); Type: FUNCTION; Schema: spark; Owner: -
 --
 
 CREATE FUNCTION mark_dirty() RETURNS trigger
@@ -647,10 +647,10 @@ CREATE TABLE spark_admin_users (
 WITH (orientation=row, compression=no);
 
 
-SET search_path = spark2012;
+SET search_path = spark;
 
 --
--- Name: spark_ai_assistant_user_portrait; Type: TABLE; Schema: spark2012; Owner: -; Tablespace:
+-- Name: spark_ai_assistant_user_portrait; Type: TABLE; Schema: spark; Owner: -; Tablespace:
 --
 
 CREATE TABLE spark_ai_assistant_user_portrait (
@@ -669,49 +669,49 @@ WITH (orientation=row, compression=no);
 
 
 --
--- Name: TABLE spark_ai_assistant_user_portrait; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: TABLE spark_ai_assistant_user_portrait; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON TABLE spark_ai_assistant_user_portrait IS 'AI助手用户画像数据';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait.uid; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait.uid; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait.uid IS '主键，用户uid';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait.portrait_data; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait.portrait_data; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait.portrait_data IS '画像数据json';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait.is_flash; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait.is_flash; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait.is_flash IS '0待同步，1已同步';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait.del_flag; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait.del_flag; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait.del_flag IS '0未删除，1删除';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait.update_time; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait.update_time; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait.update_time IS '修改时间';
 
 
 --
--- Name: spark_ai_assistant_user_portrait_feed; Type: TABLE; Schema: spark2012; Owner: -; Tablespace:
+-- Name: spark_ai_assistant_user_portrait_feed; Type: TABLE; Schema: spark; Owner: -; Tablespace:
 --
 
 CREATE TABLE spark_ai_assistant_user_portrait_feed (
@@ -732,70 +732,70 @@ WITH (orientation=row, compression=no);
 
 
 --
--- Name: TABLE spark_ai_assistant_user_portrait_feed; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: TABLE spark_ai_assistant_user_portrait_feed; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON TABLE spark_ai_assistant_user_portrait_feed IS 'AI助手用户行为';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.id; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait_feed.id; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.id IS '主键';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.uid; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait_feed.uid; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.uid IS '用户uid';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.update_time; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait_feed.update_time; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.update_time IS '修改时间';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.is_flash; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait_feed.is_flash; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.is_flash IS '0待同步，1已同步';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.del_flag; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait_feed.del_flag; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.del_flag IS '0未删除，1删除';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.type; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait_feed.type; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.type IS '1浏览，2评论，3收藏，4点赞，5发布，6分享，7火花奖，8难题揭榜，9根技术领军成员，10技术货架负责人，11创新先锋';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.uni_entity_id; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait_feed.uni_entity_id; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.uni_entity_id IS 'entity表的id';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.source_id; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait_feed.source_id; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.source_id IS '源id';
 
 
 --
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.entity_context; Type: COMMENT; Schema: spark2012; Owner: -
+-- Name: COLUMN spark_ai_assistant_user_portrait_feed.entity_context; Type: COMMENT; Schema: spark; Owner: -
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.entity_context IS '行为上下文（标题、摘要、评论或职责等，不含文章正文）';
@@ -1077,10 +1077,10 @@ ALTER TABLE spark_admin_users
     ADD CONSTRAINT users_pkey PRIMARY KEY  (id);
 
 
-SET search_path = spark2012;
+SET search_path = spark;
 
 --
--- Name: spark_ai_assistant_user_portrait_feed_pkey; Type: CONSTRAINT; Schema: spark2012; Owner: -; Tablespace:
+-- Name: spark_ai_assistant_user_portrait_feed_pkey; Type: CONSTRAINT; Schema: spark; Owner: -; Tablespace:
 --
 
 ALTER TABLE spark_ai_assistant_user_portrait_feed
@@ -1088,7 +1088,7 @@ ALTER TABLE spark_ai_assistant_user_portrait_feed
 
 
 --
--- Name: spark_ai_assistant_user_portrait_pkey; Type: CONSTRAINT; Schema: spark2012; Owner: -; Tablespace:
+-- Name: spark_ai_assistant_user_portrait_pkey; Type: CONSTRAINT; Schema: spark; Owner: -; Tablespace:
 --
 
 ALTER TABLE spark_ai_assistant_user_portrait
@@ -1244,31 +1244,31 @@ CREATE INDEX site_request_by_task ON spark_site_request_context USING btree (tas
 CREATE INDEX site_request_by_user ON spark_site_request_context USING btree (subject, created_at) TABLESPACE pg_default;
 
 
-SET search_path = spark2012;
+SET search_path = spark;
 
 --
--- Name: portrait_feed_pending; Type: INDEX; Schema: spark2012; Owner: -; Tablespace:
+-- Name: portrait_feed_pending; Type: INDEX; Schema: spark; Owner: -; Tablespace:
 --
 
 CREATE INDEX portrait_feed_pending ON spark_ai_assistant_user_portrait_feed USING btree (is_flash, uid) TABLESPACE pg_default;
 
 
 --
--- Name: portrait_feed_uid; Type: INDEX; Schema: spark2012; Owner: -; Tablespace:
+-- Name: portrait_feed_uid; Type: INDEX; Schema: spark; Owner: -; Tablespace:
 --
 
 CREATE INDEX portrait_feed_uid ON spark_ai_assistant_user_portrait_feed USING btree (uid, id) TABLESPACE pg_default;
 
 
 --
--- Name: portrait_pending; Type: INDEX; Schema: spark2012; Owner: -; Tablespace:
+-- Name: portrait_pending; Type: INDEX; Schema: spark; Owner: -; Tablespace:
 --
 
 CREATE INDEX portrait_pending ON spark_ai_assistant_user_portrait USING btree (is_flash, uid) TABLESPACE pg_default;
 
 
 --
--- Name: feed_changed; Type: TRIGGER; Schema: spark2012; Owner: -
+-- Name: feed_changed; Type: TRIGGER; Schema: spark; Owner: -
 --
 
 CREATE TRIGGER feed_changed BEFORE UPDATE OF id, uid, type, uni_entity_id, source_id, entity_context, del_flag, update_time ON spark_ai_assistant_user_portrait_feed FOR EACH ROW EXECUTE PROCEDURE mark_dirty('feed');
@@ -1276,7 +1276,7 @@ CREATE TRIGGER feed_changed BEFORE UPDATE OF id, uid, type, uni_entity_id, sourc
 
 
 --
--- Name: portrait_changed; Type: TRIGGER; Schema: spark2012; Owner: -
+-- Name: portrait_changed; Type: TRIGGER; Schema: spark; Owner: -
 --
 
 CREATE TRIGGER portrait_changed BEFORE UPDATE OF uid, w3id, name, portrait_data, del_flag, update_time, last_login_time ON spark_ai_assistant_user_portrait FOR EACH ROW EXECUTE PROCEDURE mark_dirty('profile');
@@ -1346,26 +1346,26 @@ COMMENT ON COLUMN spark_memory_compute_state.status IS '对象状态，pending �
 --
 
 -- 中文数据字典（覆盖原有简短注释）
-COMMENT ON TABLE spark2012.spark_ai_assistant_user_portrait IS '用户画像源表。每个 UID 一行。Worker 将快照拆成基本信息和分类来源记录，按 uid 配对行为表。';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait.uid IS '网站业务用户 ID，与后台登录账号 UUID 分开';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait.w3id IS '企业目录账号，未提供时可为空串';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait.name IS '用户姓名，未提供时可为空串';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait.portrait_data IS '完整画像 JSON，含 identity 与分类数组。兼容历史 messages，和 HTTP 日志分开存储';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait.is_flash IS '同步标记，0 待处理，1 已确认。业务列更新时触发器置 0';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait.del_flag IS '软删除标记，0 有效，1 删除并在同步时撤回';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait.update_time IS '源行更新时间，以字符串保存，调度按时间解析';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait.last_login_time IS '上游最近登录时间戳，初始化调度兼容 Unix 秒和毫秒';
+COMMENT ON TABLE spark.spark_ai_assistant_user_portrait IS '用户画像源表。每个 UID 一行。Worker 将快照拆成基本信息和分类来源记录，按 uid 配对行为表。';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.uid IS '网站业务用户 ID，与后台登录账号 UUID 分开';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.w3id IS '企业目录账号，未提供时可为空串';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.name IS '用户姓名，未提供时可为空串';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.portrait_data IS '完整画像 JSON，含 identity 与分类数组。兼容历史 messages，和 HTTP 日志分开存储';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.is_flash IS '同步标记，0 待处理，1 已确认。业务列更新时触发器置 0';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.del_flag IS '软删除标记，0 有效，1 删除并在同步时撤回';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.update_time IS '源行更新时间，以字符串保存，调度按时间解析';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.last_login_time IS '上游最近登录时间戳，初始化调度兼容 Unix 秒和毫秒';
 
-COMMENT ON TABLE spark2012.spark_ai_assistant_user_portrait_feed IS '用户行为源表。每行表示一次行为。按 uid 汇入用户快照，id 是行为行标识，业务对象可被多次引用。';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.id IS '源行为主键，样本导入使用负数';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.uid IS '网站业务用户 ID，与后台登录账号 UUID 分开';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.update_time IS '源行更新时间，以字符串保存，调度按时间解析';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.is_flash IS '同步标记，0 待处理，1 已确认。业务列更新时触发器置 0';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.del_flag IS '软删除标记，0 有效，1 删除并在同步时撤回';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.type IS '1 浏览、2 评论、3 收藏、4 点赞、5 发布、6 分享、7 火花奖、8 难题揭榜、9 根技术领军或成员、10 技术货架负责人、11 创新先锋';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.uni_entity_id IS '关联实体编号，例如文章、帖子或项目编号';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.source_id IS '上游原始记录编号，供迁移和来源追溯';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.entity_context IS '行为上下文，最多 255 字符，保存标题、摘要、评论或职责等，不含文章正文';
+COMMENT ON TABLE spark.spark_ai_assistant_user_portrait_feed IS '用户行为源表。每行表示一次行为。按 uid 汇入用户快照，id 是行为行标识，业务对象可被多次引用。';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.id IS '源行为主键，样本导入使用负数';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.uid IS '网站业务用户 ID，与后台登录账号 UUID 分开';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.update_time IS '源行更新时间，以字符串保存，调度按时间解析';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.is_flash IS '同步标记，0 待处理，1 已确认。业务列更新时触发器置 0';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.del_flag IS '软删除标记，0 有效，1 删除并在同步时撤回';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.type IS '1 浏览、2 评论、3 收藏、4 点赞、5 发布、6 分享、7 火花奖、8 难题揭榜、9 根技术领军或成员、10 技术货架负责人、11 创新先锋';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.uni_entity_id IS '关联实体编号，例如文章、帖子或项目编号';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.source_id IS '上游原始记录编号，供迁移和来源追溯';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.entity_context IS '行为上下文，最多 255 字符，保存标题、摘要、评论或职责等，不含文章正文';
 
 COMMENT ON TABLE mem0app.spark_site_docs IS '标准化来源记录。一行保存一个当前来源。业务发生时间通常取正文中的 occurred_at，录入时间取首条变更日志。';
 COMMENT ON COLUMN mem0app.spark_site_docs.owner_id IS '用户存储键，由租户和数据集的命名空间摘要、冒号及业务 UID 组成';

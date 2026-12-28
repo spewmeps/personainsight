@@ -3,7 +3,7 @@
 from personainsight.core.config import digest
 from personainsight.models.registry import SOURCES
 
-PROFILE = "spark2012.spark_ai_assistant_user_portrait"
+PROFILE = "spark.spark_ai_assistant_user_portrait"
 FEED = PROFILE + "_feed"
 
 TYPES = {s.name: s.feed_type for s in SOURCES.values() if s.feed_type}

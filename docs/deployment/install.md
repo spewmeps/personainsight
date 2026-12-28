@@ -100,7 +100,7 @@ MEM0_AUTO_DB=1
    CREATE SCHEMA IF NOT EXISTS mem0app AUTHORIZATION mem0app;
    ```
 
-3. 启用 Spark 时，在同一库准备 `spark2012` 模式。全新环境先创建 `spark` 角色，再由有权限的 DBA 运行 [spark.sql](../../db/external/spark.sql)。未启用时可跳过这一步。
+3. 启用 Spark 时，在同一库准备 `spark` 模式。全新环境先创建 `spark` 角色，再由有权限的 DBA 运行 [spark.sql](../../db/external/spark.sql)。未启用时可跳过这一步。
 
    ```sql
    CREATE ROLE spark NOLOGIN PASSWORD '<替换为独立强密码>';
@@ -144,7 +144,7 @@ MEM0_AUTO_DB=1
 
 ### 旧库升级到版本 4
 
-版本 4 将应用表按业务归属分为 `spark_persona_core_*` 和 `spark_persona_console_*`。控制台通过后端访问数据，调度策略和任务记录归核心服务。外部 `spark2012` 画像和行为表保持原名、字段及索引。向量表保留模型与维度摘要。
+版本 4 将应用表按业务归属分为 `spark_persona_core_*` 和 `spark_persona_console_*`。控制台通过后端访问数据，调度策略和任务记录归核心服务。外部 `spark` 画像和行为表保持原名、字段及索引。向量表保留模型与维度摘要。
 
 先构建新版镜像，安排维护窗口并停止旧版后端和所有写入进程。本机可用 `./compose.sh stop`、`make backup`、`make migrate`、`make up` 依次完成。外部库由 DBA 备份。升级需要应用对象的所有权和建表权限，索引构建耗时随数据量变化。[升级代码](../../personainsight-api/src/personainsight/migrations/spark_tables.py) 在同一事务中重命名表、字段、索引、约束和序列，目标名称冲突时回滚。发布后检查 `SELECT max(version) FROM spark_persona_core_schema_version` 返回 4。直接查询旧表的外部报表需要同步调整，HTTP 和 MCP 接口字段保持兼容。回退旧镜像时需要同时恢复升级前备份。
 
@@ -221,7 +221,7 @@ ADMIN_PASSWORD=
 
 ```sql
 SELECT tablename FROM pg_tables
-WHERE schemaname = 'spark2012'
+WHERE schemaname = 'spark'
   AND tablename IN ('spark_ai_assistant_user_portrait', 'spark_ai_assistant_user_portrait_feed');
 ```
 

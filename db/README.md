@@ -8,7 +8,7 @@
 gsql -h db.example.internal -p 15432 -U db_admin -d mem0 -v ON_ERROR_STOP=1 -f db/init_all.sql
 ```
 
-也可用支持 openGauss 和 PL/pgSQL 的客户端执行完整脚本。脚本在一个事务中创建 `mem0app` 下的 25 张核心表和 2 张控制台表，以及 `spark2012` 下的 2 张外部来源表。两张来源表都存在时跳过整个来源模块，保留原数据、权限、注释和触发器。仅存在一张时回滚并提示检查。应用模式已有表时拒绝执行。
+也可用支持 openGauss 和 PL/pgSQL 的客户端执行完整脚本。脚本在一个事务中创建 `mem0app` 下的 25 张核心表和 2 张控制台表，以及 `spark` 下的 2 张外部来源表。两张来源表都存在时跳过整个来源模块，保留原数据、权限、注释和触发器。仅存在一张时回滚并提示检查。应用模式已有表时拒绝执行。
 
 维护模块 SQL 后，在项目根目录运行 `python3 scripts/database/build_init_sql.py` 更新合集和 Navicat 向量表脚本。执行合集不需要 Python 或其他 SQL 文件。
 
@@ -69,7 +69,7 @@ gsql -h db.example.internal -p 15432 -U mem0app -d mem0 -v ON_ERROR_STOP=1 -f db
 ```sql
 SELECT max(version) FROM spark_persona_core_schema_version;
 SELECT schemaname, count(*) FROM pg_tables
-WHERE schemaname IN (current_schema(), 'spark2012')
+WHERE schemaname IN (current_schema(), 'spark')
   AND left(tablename, 6) = 'spark_'
 GROUP BY schemaname;
 ```

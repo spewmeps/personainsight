@@ -75,7 +75,7 @@ class DatabaseInitTests(TestCase):
         for service in ("core", "console"):
             for path in (root / service).glob("*.sql"):
                 sql = path.read_text()
-                self.assertNotIn("spark2012", sql)
+                self.assertNotRegex(sql, r"(?i)\bspark\b")
                 for table in re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql):
                     self.assertTrue(table.startswith(f"spark_persona_{service}_"))
                     self.assertNotIn(table, tables)
