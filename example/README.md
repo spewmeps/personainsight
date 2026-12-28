@@ -46,6 +46,8 @@ MCP 由后端提供，默认地址为 `http://127.0.0.1:28888/mcp`，可用 `MEM
 
 ### 文章导读（场景 10 和 questions）
 
+[个性化阅读推荐的 LangGraph 流程与 Agent 源码](doc/个性化阅读推荐.md)
+
 执行 `bash run_demo.sh 10 --tool-mode mcp --uid 810026943` 预览推荐，追加 `--json` 获取结构化结果。一次模型请求生成五条，逐条流式展示，不补查或重试。模型接口需支持流式 JSON 模式（`response_format: {"type":"json_object"}`），返回 `recommendations` 数组。旧四列文本和 Markdown 表格仍可用于文章导读。不足五条时保留有效条目并报告原因。
 
 由模型结合画像、原始问题和摘要判断关联，程序只校验格式、重复项和文章绑定。三种类型可混排，不设固定比例。

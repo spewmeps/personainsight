@@ -98,7 +98,7 @@ flowchart TD
 1. [Context Agent](../../example/agent/context.py) 先通过真实模型产出结构化任务描述。明确查询本人当前画像且只需摘要时，按模型给出的字段清单合并查询，取齐后直接使用对应证据。其他任务或摘要缺失时由模型在 create_agent 中决定查询对象、工具、日期、关键词和补查顺序。菜单编号只用于加载问题及演示输入，不传给路由模型。同轮独立查询可并发执行。模型可以不取站内数据。每次最多八次站内查询，预算耗尽后要求模型基于已有结果完成选择。
 2. 站内工具返回本轮有效的 K 编号。模型选择编号并报告资料缺口。程序验证这些编号，按原始结果组装画像、记忆、观察和行为记录，保留记录关联的文章出处及已有证据引用。授权或来源版本变化即停止，选择校验失败交由模型修正，连续失败则报告错误。模型没有写入能力。
 3. [Answer Agent](../../example/agent/runtime.py) 只接收用户问题、选中的上下文和资料缺口。进入回答阶段后拒绝站内 MCP 调用。联网意图和查询词由 Context Agent 提出，程序只允许公开词表内的词外发。Answer Agent 唯一可用的工具为 tavily_search。使用 --scope site 可强制禁用联网。站内模式下回答工具列表为空。
-4. 附带文章的导读请求也先经过 Context Agent 选择画像。出于资料范围限制，该入口只开放获准的画像读取，随后由[导读节点](../../example/agent/guide.py)匹配文章短语、生成问题并核验来源。
+4. [阅读推荐流程](../../example/question_agent/workflow.py)按个性化等级读取画像，再由[推荐 Agent](../../example/question_agent/agent.py)一次生成单篇导读、联读或画像探索建议。
 5. --json 返回 intent、selection、context_rounds、context_tools 和 agent_tools。agent_trace 中的 phase 区分 context_agent 和 answer_agent。工具组合与轮次由模型动态决定。模型服务不可用时没有预设任务路径或代答。
 
 ### 4.2 读取接口及输出
