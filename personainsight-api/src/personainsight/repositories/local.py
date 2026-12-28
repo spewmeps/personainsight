@@ -24,6 +24,15 @@ from personainsight.repositories.database import connect, owner_id
 from personainsight.repositories.db_driver import atomic
 
 
+class UserNotOnboarded(ValueError):
+    """Safe to surface to the caller without internal storage details."""
+
+    def __init__(self, uid):
+        super().__init__(
+            f"未找到工号 {uid} 的已接入数据。请核对工号，若工号正确，请先同步该用户的来源数据。"
+        )
+
+
 class LocalStore:
     def __init__(
         self,
@@ -56,7 +65,7 @@ class LocalStore:
             # A lookup for an unknown business UID must not create a revision.
             if not staging and user not in ACCOUNTS:
                 self.db.close()
-                raise ValueError("业务用户尚未接入，请先同步来源数据")
+                raise UserNotOnboarded(self.uid)
             self.execute(
                 "INSERT INTO spark_persona_core_source_revision(owner_id) VALUES(%s) ON DUPLICATE KEY UPDATE NOTHING",
                 (self.owner,),
@@ -73,7 +82,7 @@ class LocalStore:
             return
         if user not in ACCOUNTS:
             self.db.close()
-            raise ValueError("业务用户尚未接入，请先同步来源数据")
+            raise UserNotOnboarded(self.uid)
         data = json.loads((DEMO_DATASETS / "fixtures/baseline.json").read_text())
         self.articles = {a["article_id"]: a for a in data["articles"]}
         self.undated_at = timestamp(data["now"]).replace(

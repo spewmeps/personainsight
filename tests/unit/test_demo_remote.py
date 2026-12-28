@@ -183,6 +183,14 @@ class RemoteDemoTests(TestCase):
             )
         self.assertEqual(result["evidence_refs"], ["event:1"])
         self.assertEqual(result["answer"], "已浏览文章")
+        self.assertEqual(result["call_stats"]["context_model_calls"], 1)
+        self.assertEqual(result["call_stats"]["retrieval_rounds"], 1)
+        self.assertEqual(result["call_stats"]["tool_calls"], 1)
+        self.assertEqual(len(result["timing_ms"]["planning_rounds"]), 1)
+        self.assertEqual(len(result["timing_ms"]["retrieval_rounds"]), 1)
+        self.assertTrue(
+            {"total", "retrieval", "generation"} <= result["timing_ms"].keys()
+        )
         self.assertIn("/api/v1/tools/query_user_data", self.requests)
 
     def test_reject_changed_version(self):
@@ -344,3 +352,76 @@ class RemoteDemoTests(TestCase):
         self.assertNotIn("815741061", masked["quotes"]["doc"])
         self.assertEqual(masked["refs"], row["refs"])
         self.assertIn("815741061", row["text"])
+
+    def test_missing_user_is_not_reported_as_invalid_tool_arguments(self):
+        from personainsight.repositories.local import UserNotOnboarded
+
+        for mode in ("mcp", "direct"):
+            with self.subTest(mode=mode), patch.dict(os.environ, MCP_UID_ENABLED="1"):
+                self.app = FastAPI()
+                install(self.app)
+                registry.Site.side_effect = UserNotOnboarded("81002694")
+                with (
+                    self.assertRaises(SystemExit),
+                    patch("sys.stderr", new_callable=StringIO) as err,
+                ):
+                    self.cli("profile", "--tool-mode", mode, "--uid", "81002694")
+                self.assertIn("未找到工号 81002694", err.getvalue())
+                self.assertIn("同步", err.getvalue())
+                self.assertNotIn("工具参数错误", err.getvalue())
+
+    def test_remote_output_arrives_before_workflow_returns(self):
+        for mode in ("mcp", "direct"):
+            output = StringIO()
+
+            async def workflow(run, guide, output=output):
+                run.write.event("执行", "查询中")
+                self.assertIn("查询中", output.getvalue())
+                run.write("回答第一段")
+                self.assertTrue(output.getvalue().endswith("回答第一段"))
+                run.write("第二段")
+                return {"answer": "回答第一段第二段"}
+
+            with (
+                self.subTest(mode=mode),
+                patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "example",
+                        "01",
+                        "--tool-mode",
+                        mode,
+                        "--mcp-config",
+                        str(self.config),
+                    ],
+                ),
+                patch("sys.stdout", output),
+                patch("example.cli.configure"),
+                patch.object(Run, "workflow", workflow),
+                patch("example.cli.connect_tools", return_value=self.fake_connection()),
+            ):
+                run()
+                self.assertTrue(
+                    output.getvalue().startswith("【执行】查询中\n回答第一段第二段")
+                )
+                self.assertIn("【耗时】总耗时", output.getvalue())
+
+    @staticmethod
+    def fake_connection():
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def connect():
+            async def state(name, args):
+                return {
+                    "uid": "100001",
+                    "dataset": "extended",
+                    "now": datetime.now(UTC).isoformat(),
+                    "version": "v1",
+                    "personalization": True,
+                }
+
+            yield state
+
+        return connect()

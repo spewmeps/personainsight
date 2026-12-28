@@ -1,10 +1,12 @@
 import os
 import shlex
 import sys
+import time
 from pathlib import Path
 
 os.environ["PERSONA_DEMO"] = "1"
 if __name__ == "__main__":
+    started_at = time.monotonic()
     inherited = set(os.environ)
     try:
         from example.cli import run
@@ -20,4 +22,4 @@ if __name__ == "__main__":
             f"请使用 Python 3.12 或 3.13，并在该环境安装示例依赖。\n{command}"
         ) from None
 
-    run(inherited)
+    run(inherited, started_at=started_at)

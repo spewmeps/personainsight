@@ -54,7 +54,8 @@ class AgentState(TypedDict, total=False):
 class Run:
     """One request, one scoped tool session, one source ledger."""
 
-    def __init__(self, session, site, question, level, scope, write):
+    def __init__(self, session, site, question, level, scope, write, *, limits=None):
+        self.limits = limits
         self.session, self.site, self.q = session, site, question
         self.remote = isinstance(site, RemoteContext)
         self.version = site.version if self.remote else site.version()
@@ -64,6 +65,7 @@ class Run:
         self.level = level if self.enabled else 0
         self.write = write if isinstance(write, Console) else Console(write)
         self.calls = 0
+        self.answer_model_calls = 0
         self.trace, self.refs, self.sources = [], set(), {}
         self.fields, self.quotes, self.extra = {}, {}, {}
         self.agent_tools = []
@@ -73,6 +75,7 @@ class Run:
         self.online = False
         self.web_terms = []
         self.start = time.monotonic()
+        self.first_output = None
         self.revision = None if self.remote else self.db_revision()
 
     def db_revision(self):
@@ -171,6 +174,7 @@ class Run:
         async def log_model(request, handler):
             nonlocal turn
             turn += 1
+            self.answer_model_calls += 1
             await self.verify()
             self.write.event("执行", f"Answer Agent · 第 {turn} 轮模型调用")
             return await handler(request)
@@ -196,6 +200,7 @@ class Run:
         )
         chunks = []
         pending = ""
+        next_check = 0.0
 
         def emit(text):
             # Only the source ledger may print URLs. Suppress model-generated
@@ -209,6 +214,7 @@ class Run:
             if not text or re.search("模拟链接|示例链接|占位链接|此处为模拟", text):
                 return
             if not chunks:
+                self.first_output = time.monotonic()
                 self.write("\n【最终回答】\n")
             chunks.append(text)
             self.write(text)
@@ -224,10 +230,14 @@ class Run:
                 or not msg.text
             ):
                 continue
-            if not self.remote:
-                self.check(streaming=True)
             if self.online and self.web_rows is None:
                 continue
+            if not self.remote:
+                self.check(streaming=True)
+            elif self.write.write and time.monotonic() >= next_check:
+                # Verify before the first delta, then bound checks during long answers.
+                await self.verify()
+                next_check = time.monotonic() + 2
             pending += msg.text
             while "\n" in pending:
                 line, pending = pending.split("\n", 1)
@@ -300,6 +310,7 @@ class Run:
 
     async def workflow(self, guide_input):
         controller = ContextAgent(self)
+        timing = {}
 
         async def prepare(state):
             await self.verify()
@@ -316,6 +327,7 @@ class Run:
                 if guide_input
                 else []
             )
+            self.retrieval_start = time.monotonic()
             selection = await controller.select(model(), articles)
             self.context_rounds = controller.rounds
             return {"selection": selection}
@@ -330,10 +342,14 @@ class Run:
             self.write.event(
                 "送入模型", json.dumps(context, ensure_ascii=False, indent=2)
             )
+            timing["retrieval"] = round(
+                (time.monotonic() - self.retrieval_start) * 1000
+            )
             return {"context": context}
 
         async def answer_agent(state):
             self.phase = "answer_agent"
+            answer_start = time.monotonic()
             prompt = SYSTEM + f" 当前北京时间 {self.site.now.isoformat()}。"
             if self.online:
                 prompt += " 必须先调用 tavily_search，按返回的 [W编号] 引用文章。"
@@ -342,13 +358,16 @@ class Run:
                 await self.verify()
                 self.write.event("执行", "未收到回答正文，使用当前上下文重试一次")
                 answer = await self.stream(state["context"], prompt)
+            timing["generation"] = round((time.monotonic() - answer_start) * 1000)
             return {"answer": answer}
 
         async def guide_node(state):
             self.phase = "guide"
+            guide_start = time.monotonic()
             data = await generate_guide(
                 self, *guide_input, state["context"].get("user_profile_context", {})
             )
+            timing["generation"] = round((time.monotonic() - guide_start) * 1000)
             return {
                 "result": dict(
                     data,
@@ -371,10 +390,35 @@ class Run:
             previous = node.__name__
         graph.add_edge(previous, END)
         final = await graph.compile().ainvoke({"question": self.q})
-        return final["result"]
+        start = (
+            self.write.started_at if self.write.started_at is not None else self.start
+        )
+        if self.first_output is not None:
+            timing["first_output"] = round((self.first_output - start) * 1000)
+        timing["total"] = round((time.monotonic() - start) * 1000)
+        timing["startup"] = round((self.start - start) * 1000)
+        timing["assembly"] = max(
+            0, timing["retrieval"] - sum(controller.plan_ms) - sum(controller.batch_ms)
+        )
+        timing["planning_rounds"] = controller.plan_ms
+        timing["retrieval_rounds"] = controller.batch_ms
+        stats = {
+            "context_model_calls": len(controller.plan_ms),
+            "answer_model_calls": self.answer_model_calls,
+            "retrieval_rounds": controller.rounds,
+            "tool_calls": controller.count,
+            "duplicates_skipped": controller.skipped,
+        }
+        self.write.event(
+            "调用统计",
+            f"检索 {controller.rounds}/{controller.limits.max_rounds} 轮 · 规划模型 {len(controller.plan_ms)} 次 · 站内工具 {controller.count} 次 · 跳过重复查询 {controller.skipped} 次 · 回答模型 {self.answer_model_calls} 次",
+        )
+        return {**final["result"], "timing_ms": timing, "call_stats": stats}
 
 
-async def execute(site, user, question, level, scope, write, guide_input=None):
+async def execute(
+    site, user, question, level, scope, write, guide_input=None, *, limits=None
+):
     if ACCOUNTS.get(user) != site.uid:
         raise PermissionError("MCP 用户与当前会话不一致")
     params = StdioServerParameters(
@@ -388,15 +432,17 @@ async def execute(site, user, question, level, scope, write, guide_input=None):
         ClientSession(recv, send) as session,
     ):
         await session.initialize()
-        run = Run(session, site, question, level, scope, write)
+        run = Run(session, site, question, level, scope, write, limits=limits)
         return await run.workflow(guide_input)
 
 
-async def ask(site, user, question, level=3, scope="auto", *, write=None):
-    return await execute(site, user, question, level, scope, write)
+async def ask(site, user, question, level=3, scope="auto", *, write=None, limits=None):
+    return await execute(site, user, question, level, scope, write, limits=limits)
 
 
-async def guide(site, path, timeout, *, write=None, level=3):
+async def guide(site, path, timeout, *, write=None, level=3, limits=None):
     user = next(k for k, v in ACCOUNTS.items() if v == site.uid)
     question = json.loads((DEMO_DATASETS / "fixtures/menu.json").read_text())[-1]
-    return await execute(site, user, question, level, "site", write, (path, timeout))
+    return await execute(
+        site, user, question, level, "site", write, (path, timeout), limits=limits
+    )

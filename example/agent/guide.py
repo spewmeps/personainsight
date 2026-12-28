@@ -23,6 +23,8 @@ async def generate_guide(self, path, timeout, fields):
     def question(q):
         if not self.remote:
             self.check()
+        if not times:
+            self.first_output = time.monotonic()
         times.append(round((time.monotonic() - self.start) * 1000))
         self.write(f"\n{len(times)}. {q}\n")
 

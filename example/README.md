@@ -42,6 +42,14 @@ MCP 由后端提供，默认地址为 `http://127.0.0.1:28888/mcp`，可用 `MEM
 
 每次请求携带 `X-Persona-UID`，仅支持已接入的数字工号和 extended 数据集。MCP 的工号和令牌模式都只提供 get_agent_state、get_profile、query_user_data、search_memories，令牌只能进一步缩小范围。Agent 和 CLI 只读。业务服务可通过 HTTP 工具接口按工号读写，详见[部署说明](../docs/deployment/compose.md)。工号不证明身份，任何能访问后端的服务都能指定任意工号，请仅在隔离的可信环境开启。
 
+单次问答结束时显示总耗时、启动至首段回答、检索与整理、回答生成。总耗时从 Python 入口开始计时，包含模块加载、连接和最终校验。首段回答时间从同一起点算起，与其他阶段重叠。检索与整理包含意图识别和证据选择，回答生成包含等待首段。使用 `--json` 时查看 `timing_ms` 中的 `total`、`first_output`、`retrieval` 和 `generation`，单位为毫秒。
+
+### 检索轮数和耗时
+
+`mcp.toml` 中的 `[context_agent]` 同时适用于 local、direct 和 mcp。默认每个问题最多规划两次，首轮最多并行 4 项，第二轮只针对缺少的证据、无效参数或分页补查，最多 2 项。两轮合计最多 6 次业务查询。将 `max_rounds` 改为 1 可禁用补查。身份和版本校验独立执行，不占检索次数。达到上限后会用现有证据回答并标明缺口。
+
+终端显示每次规划耗时、每轮并行查询耗时、调用次数和检索分解。JSON 中 `timing_ms.planning_rounds`、`timing_ms.retrieval_rounds` 为每次规划和每轮并行查询的实际耗时数组，`assembly` 为检索阶段剩余的校验与整理时间。并行查询耗时按整轮经过的时间计算。计数见 `call_stats`，其中 `context_model_calls` 是规划模型调用次数，`retrieval_rounds` 是执行查询的批次，`tool_calls` 是站内查询次数。
+
 ### 令牌模式
 
 将客户端 `require_uid` 设为 false，省略 `--uid` 时使用令牌。服务端设 `MCP_UID_ENABLED=0` 可关闭工号模式。
@@ -72,7 +80,7 @@ bash example/run_demo.sh ask '我昨天看过哪些文章？' --scope site
 
 远程模式下，`profile` 调用 `get_profile`。无查询词的 `memories` 调用 `query_user_data`，带查询词时调用 `search_memories`。这些远程查询无需本机数据库或模型密钥。`tool` 可指定[只读工具](../docs/api/tools.md)，仅 HTTP 提供的查询需选 `--tool-mode direct`。`--mcp-config /path/to/mcp.toml` 可切换配置，`PERSONA_URL` 优先于文件地址。跨主机推荐 HTTPS，工号模式也允许内网 HTTP。失败时不会回退到本地。
 
-`ask`、`demo`、编号场景和 `questions` 在客户端编排 Agent，站内查询走所选远程接口。客户端需配置 `LLM_MODEL`、`LLM_BASE_URL`、`LLM_API_KEY`，联网场景还需 `TAVILY_API_KEY`。远程模式读取已发布数据，不自动同步样本，输出前会再次核对发布版本和个性化开关。远程文章引用使用工具返回的标题，不读取本地文章库。`sync`、导入、删除、`document`、Worker 等本地管理命令不受工具模式配置影响。
+`ask`、`demo`、编号场景和 `questions` 在客户端编排 Agent，站内查询走所选远程接口。客户端需配置 `LLM_MODEL`、`LLM_BASE_URL`、`LLM_API_KEY`，联网场景还需 `TAVILY_API_KEY`。远程模式读取已发布数据，不自动同步样本，普通终端实时显示执行进度并逐段输出回答。首次输出回答前、持续生成期间和结束时会核对发布版本和个性化开关。若校验失败会中止，已显示的内容无法撤回。需要完整校验后再读取结果时使用 `--json`。远程文章引用使用工具返回的标题，不读取本地文章库。`sync`、导入、删除、`document`、Worker 等本地管理命令不受工具模式配置影响。
 
 ### 服务端配置
 

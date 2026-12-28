@@ -1,5 +1,6 @@
 """Remote read tools for the demo. Use a service UID or a scoped token."""
 
+import asyncio
 import json
 import os
 import re
@@ -15,10 +16,16 @@ from personainsight.tools.registry import MCP_TOOLS, READ
 from example.agent.context import ToolInputError
 
 
+class UserLookupError(LookupError):
+    """No synchronized data for the requested user."""
+
+
 async def mcp_call(session, name, args):
     reply = await session.call_tool(name, args)
     if reply.isError:
         message = reply.content[0].text
+        if message.startswith("未找到工号 "):
+            raise UserLookupError(message)
         if any(
             key in message
             for key in (
@@ -79,6 +86,15 @@ async def connect_tools(config, mode, *, uid=None):
                     raise PermissionError("仅允许读取工具")
                 response = await client.post(base + "/api/v1/tools/" + name, json=args)
                 if response.status_code == 422:
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        payload = None
+                    detail = (
+                        payload.get("detail") if isinstance(payload, dict) else None
+                    )
+                    if isinstance(detail, str) and detail.startswith("未找到工号 "):
+                        raise UserLookupError(detail)
                     raise ToolInputError("工具参数错误，请检查输入规范")
                 response.raise_for_status()
                 return response.json()
@@ -143,9 +159,13 @@ class RemoteContext:
         self.enabled = state["personalization"]
         self.articles = {}
         self.refs = set()
+        self._checking = None
 
     async def verify(self):
-        state = await self.call("get_agent_state", {})
+        # Share only a request already in flight, never a completed state snapshot.
+        if self._checking is None or self._checking.done():
+            self._checking = asyncio.create_task(self.call("get_agent_state", {}))
+        state = await self._checking
         if (
             state["uid"],
             state["dataset"],

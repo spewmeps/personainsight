@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 import tomllib
 from datetime import date
 from pathlib import Path
@@ -32,13 +33,14 @@ from personainsight.repositories.local import LocalStore
 from personainsight.services.site import Site
 from personainsight.tools.registry import READ, invoke
 
+from example.agent.planning import RetrievalLimits
 from example.agent.runtime import Run, ask, guide
 from example.api_start import ensure_api
 from example.backend import configure_backend
 from example.console import Console, terminal
 from example.diagnostics import Diagnostics, check_db, database_error
 from example.question_agent.agent import articles_from
-from example.remote import RemoteContext, connect_tools
+from example.remote import RemoteContext, UserLookupError, connect_tools
 
 QUESTIONS = [
     "昨天浏览了哪些文章？",
@@ -105,6 +107,42 @@ def memory_tool(a):
     return name, {k: v for k, v in args.items() if v is not None}
 
 
+def agent_console(a):
+    return Console(
+        None if a.json else terminal,
+        a.color,
+        a.details,
+        started_at=None if a.command == "demo" else a.started_at,
+    )
+
+
+def report_timing(a, result):
+    if not (a.command.isdigit() or a.command in ("ask", "questions", "demo")):
+        return
+    elapsed = round((time.monotonic() - a.started_at) * 1000)
+    if isinstance(result, dict):
+        result.setdefault("timing_ms", {})["total"] = elapsed
+    if a.json:
+        return
+    parts = [f"总耗时 {elapsed / 1000:.2f} 秒"]
+    if isinstance(result, dict):
+        times = result["timing_ms"]
+        for key, label in (
+            ("startup", "启动与准备"),
+            ("first_output", "启动至首段回答"),
+            ("retrieval", "检索与整理"),
+            ("generation", "回答生成"),
+        ):
+            if key in times:
+                parts.append(f"{label} {times[key] / 1000:.2f} 秒")
+        if "planning_rounds" in times:
+            Console(terminal, a.color).event(
+                "检索分解",
+                f"规划 {sum(times['planning_rounds']) / 1000:.2f} 秒 · 并行查询 {sum(times['retrieval_rounds']) / 1000:.2f} 秒 · 校验与整理 {times['assembly'] / 1000:.2f} 秒",
+            )
+    Console(terminal, a.color).event("耗时", " · ".join(parts))
+
+
 async def remote_execute(a):
     async with connect_tools(a.tool_config, a.tool_mode, uid=a.uid) as call:
         state = None
@@ -138,17 +176,19 @@ async def remote_execute(a):
             raise ValueError("请输入问题")
 
         async def one(q):
-            # Only release generated text after rechecking the remote publication.
-            chunks = []
-            write = None if a.json else Console(chunks.append, a.color, a.details)
+            write = agent_console(a)
             context = RemoteContext(call, state)
             run = Run(
-                None, context, q, a.level, "site" if guide_input else a.scope, write
+                None,
+                context,
+                q,
+                a.level,
+                "site" if guide_input else a.scope,
+                write,
+                limits=a.limits,
             )
             result = await run.workflow(guide_input)
             await context.verify()
-            if chunks:
-                terminal("".join(chunks))
             return result
 
         if a.command == "demo":
@@ -157,7 +197,7 @@ async def remote_execute(a):
 
 
 def execute(site, a):
-    write = None if a.json else Console(terminal, a.color, a.details)
+    write = agent_console(a)
     cmd = a.command
     if cmd == "tool":
         return asyncio.run(invoke(a.value, a.args or {}, site))
@@ -228,6 +268,7 @@ def execute(site, a):
                 else DEMO_DATASETS / "fixtures/question_articles.json",
                 a.timeout,
                 write=write,
+                limits=a.limits,
                 level=a.level,
             )
         )
@@ -235,7 +276,9 @@ def execute(site, a):
         return [
             dict(
                 question=q,
-                **asyncio.run(ask(site, a.user, q, a.level, a.scope, write=write)),
+                **asyncio.run(
+                    ask(site, a.user, q, a.level, a.scope, write=write, limits=a.limits)
+                ),
             )
             for q in QUESTIONS
         ]
@@ -251,6 +294,7 @@ def execute(site, a):
                 a.level,
                 a.scope,
                 write=write,
+                limits=a.limits,
             )
         )
     raise ValueError("未知命令")
@@ -374,6 +418,7 @@ def main(debug):
         "--yes", action="store_true", help="确认执行 delete-demo，默认仅预览"
     )
     a = p.parse_args()
+    a.started_at = debug.start
     remote_capable = a.command.isdigit() or a.command in (
         "ask",
         "questions",
@@ -385,7 +430,7 @@ def main(debug):
     if not remote_capable and a.tool_mode in ("direct", "mcp"):
         p.error("此命令不支持远程工具调用")
     a.tool_config = {}
-    if remote_capable and a.tool_mode != "local":
+    if remote_capable:
         explicit_config = a.mcp_config is not None
         a.mcp_config = (
             Path(os.getenv("PERSONA_DEMO_CALLER_DIR", ".")) / a.mcp_config
@@ -395,6 +440,7 @@ def main(debug):
         if explicit_config or a.mcp_config.exists():
             with a.mcp_config.open("rb") as config:
                 a.tool_config = tomllib.load(config)
+    a.limits = RetrievalLimits.model_validate(a.tool_config.get("context_agent", {}))
     a.tool_mode = a.tool_mode or a.tool_config.get("tool_mode", "local")
     if a.uid is not None:
         if (
@@ -484,6 +530,7 @@ def main(debug):
         if a.command not in ("profile", "memories", "tool"):
             configure(agent_only=True)
         result = asyncio.run(remote_execute(a))
+        report_timing(a, result)
         if a.json or a.command in ("profile", "memories", "tool"):
             output(result)
         if isinstance(result, dict) and result.get("model_count") == 0:
@@ -581,6 +628,7 @@ def main(debug):
     try:
         debug.log("用户状态已就绪，开始执行业务命令")
         result = execute(site, a)
+        report_timing(a, result)
         if a.json or not (
             a.command.isdigit() or a.command in ("ask", "demo", "questions")
         ):
@@ -592,8 +640,10 @@ def main(debug):
         site.db.close()
 
 
-def run(inherited=()):
+def run(inherited=(), *, started_at=None):
     debug = Diagnostics(inherited)
+    if started_at is not None:
+        debug.start = started_at
     try:
         main(debug)
     except KeyboardInterrupt:
@@ -614,6 +664,8 @@ def run(inherited=()):
                 "远程工具鉴权失败，请检查令牌、工具授权和服务端 MCP_ALLOWED_HOSTS",
                 file=sys.stderr,
             )
+        elif isinstance(exc, UserLookupError):
+            print(str(exc), file=sys.stderr)
         elif is_database_error(exc):
             print(type(exc).__name__, database_error(exc), file=sys.stderr)
             if not debug.enabled:

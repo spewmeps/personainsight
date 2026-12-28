@@ -10,6 +10,7 @@ from personainsight.engine.observations import MODELS
 COLORS = {
     "问题": "1;97",
     "执行": "96",
+    "耗时": "96",
     "调用统计": "96",
     "调用工具": "1;93",
     "自动召回": "93",
@@ -32,7 +33,8 @@ def params(values):
 
 
 class Console:
-    def __init__(self, write, color="auto", details=False):
+    def __init__(self, write, color="auto", details=False, *, started_at=None):
+        self.started_at = started_at
         self.write = write
         self.details = details
         self.color = color == "always" or (

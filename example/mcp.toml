@@ -11,3 +11,15 @@ timeout_seconds = 180
 
 # mcp 和 direct 默认显式传 --uid，避免意外查到令牌绑定的用户。设为 false 可恢复令牌调用。
 require_uid = true
+
+# 每个问题独立计数。最多两轮，首轮并行，第二轮只补查。
+[context_agent]
+max_rounds = 2
+max_parallel_calls = 4
+max_tool_calls = 6
+max_followup_calls = 2
+profile_limit = 4
+memory_top_k = 5
+observation_top_k = 5
+fact_top_k = 10
+enable_dedup = true

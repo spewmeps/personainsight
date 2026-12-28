@@ -8,6 +8,7 @@ from contextvars import ContextVar
 
 from pydantic import ConfigDict, ValidationError, create_model
 
+from personainsight.repositories.local import UserNotOnboarded
 from personainsight.services.site import Site
 from personainsight.tools import memory, profile, retrieval
 
@@ -94,6 +95,9 @@ async def invoke(name, arguments, site=None, *, catalog=HTTP_TOOLS):
         outcome = "failed"
         try:
             result = await asyncio.to_thread(execute, name, args, site)
+        except UserNotOnboarded:
+            outcome = "invalid"
+            raise
         except ValueError:
             outcome = "invalid"
             raise ValueError("工具参数错误，请检查输入及版本") from None

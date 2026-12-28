@@ -1,4 +1,4 @@
-"""Exercise the Context Agent's real LangGraph middleware without network calls."""
+"""Exercise the bounded retrieval planner and real tool validation offline."""
 
 import asyncio
 import json
@@ -11,49 +11,33 @@ from langchain_core.language_models.fake_chat_models import FakeMessagesListChat
 from langchain_core.messages import AIMessage
 
 from example.agent.context import ContextAgent, ToolInputError
+from example.agent.planning import RetrievalLimits
 
 
-class ScriptedModel(FakeMessagesListChatModel):
-    def bind_tools(self, tools, **kwargs):
-        return self
+def query(fields, source="view"):
+    return {
+        "tool": "query_user_data",
+        "filters": {"knowledge_level": "fact", "source_type": source},
+        "start": "2026-12-21",
+        "end": "2026-12-22",
+        "fields": fields,
+    }
 
 
-def model(*fields):
+def model(*fields, follow=None, **overrides):
     intent = {
         "task": "浏览历史",
         "needs_site_data": True,
         "explicit_personal_request": True,
         "needs_web": False,
         "data_needed": ["浏览记录"],
+        "queries": [query(f) for f in fields],
+        **overrides,
     }
-    selection = {
-        "task": "浏览历史",
-        "selected": ["K1"],
-        "web_terms": [],
-        "complete": True,
-        "missing": [],
-    }
-    calls = []
-    for i, value in enumerate(fields):
-        args = {
-            "filters": {"knowledge_level": "fact", "source_type": "view"},
-            "start": "2026-12-21",
-            "end": "2026-12-22",
-            "fields": value,
-        }
-        calls.append(
-            AIMessage(
-                content="",
-                tool_calls=[
-                    {"name": "query_user_data", "args": args, "id": f"call_{i}"}
-                ],
-            )
-        )
-    return ScriptedModel(
+    return FakeMessagesListChatModel(
         responses=[
             AIMessage(content=json.dumps(intent)),
-            *calls,
-            AIMessage(content=json.dumps(selection)),
+            AIMessage(content=json.dumps(follow or {})),
         ]
     )
 
@@ -75,7 +59,7 @@ class ContextTest(IsolatedAsyncioTestCase):
         self.agent = ContextAgent(self.run_data)
 
     async def test_profile_summary_uses_one_exact_query(self):
-        keys = ["identity_expertise", "current_focus"]
+        keys = ["identity_expertise"]
         llm = model()
         intent = json.loads(llm.responses[0].content)
         intent.update(task="岗位和当前工作", profile_keys=keys)
@@ -87,36 +71,33 @@ class ContextTest(IsolatedAsyncioTestCase):
             ]
         }
         chosen = await self.agent.select(llm, [])
-        self.assertEqual(chosen.selected, ["K2", "K1"])
+        self.assertEqual(chosen.selected, ["K1"])
         self.run_data.call.assert_awaited_once()
         self.assertEqual(
             self.run_data.call.await_args.kwargs["filters"],
             {"knowledge_level": "profile", "IN": {"model_key": keys}},
         )
-        self.assertEqual(self.agent.rounds, 0)
+        self.assertEqual(self.agent.rounds, 1)
+        self.assertEqual(len(self.agent.plan_ms), 1)
 
     async def test_missing_profile_falls_back_to_agent(self):
-        llm = model(["text"])
-        intent = json.loads(llm.responses[0].content)
-        intent["profile_keys"] = ["current_focus"]
-        llm.responses[0] = AIMessage(content=json.dumps(intent))
+        llm = model(
+            profile_keys=["current_focus"], follow={"queries": [query(["text"])]}
+        )
         chosen = await self.agent.select(llm, [])
         self.assertEqual(chosen.selected, ["K1"])
-        self.assertEqual(self.agent.count, 5)
+        self.assertEqual(self.agent.count, 2)
+        self.assertEqual(self.agent.rounds, 2)
         self.assertEqual(
             [
-                call.kwargs["filters"]["knowledge_level"]
-                for call in self.run_data.call.await_args_list
+                c.kwargs["filters"]["knowledge_level"]
+                for c in self.run_data.call.await_args_list
             ],
-            ["profile", "memory", "observation", "fact", "fact"],
+            ["profile", "fact"],
         )
 
     async def test_independent_reads_overlap_in_one_round(self):
-        llm = model(["text"], ["text"])
-        first, second = llm.responses[1:3]
-        second.tool_calls[0]["args"]["filters"]["source_type"] = "favorite"
-        first.tool_calls.extend(second.tool_calls)
-        del llm.responses[2]
+        llm = model(queries=[query(["text"]), query(["text"], "favorite")])
         # Neither call may finish until both are in flight.
         barrier = asyncio.Barrier(2)
 
@@ -127,7 +108,7 @@ class ContextTest(IsolatedAsyncioTestCase):
         self.run_data.call.side_effect = read
         await self.agent.select(llm, [])
         self.assertEqual(self.agent.count, 2)
-        self.assertEqual(self.agent.rounds, 2)
+        self.assertEqual(self.agent.rounds, 1)
 
     async def test_invalid_profile_statistics_never_reach_mcp(self):
         self.agent.profile_only = self.agent.preference_only = False
@@ -164,25 +145,35 @@ class ContextTest(IsolatedAsyncioTestCase):
 
     async def test_failed_request_can_retry(self):
         self.run_data.call.side_effect = [ToolInputError("参数错误"), {"items": []}]
-        selection = await self.agent.select(model(["text"], ["text"]), [])
+        selection = await self.agent.select(
+            model(["text"], follow={"queries": [query(["text"])]}), []
+        )
         self.assertEqual(selection.selected, ["K1"])
         self.assertEqual(self.run_data.call.await_count, 2)
 
     async def test_invalid_fields_keep_validation_error(self):
         with self.assertRaisesRegex(RuntimeError, "query_user_data.*fields"):
-            await self.agent.select(model(*(['["invalid"]'] * 5)), [])
+            await self.agent.select(
+                model('["invalid"]', follow={"queries": [query(["invalid"])]}), []
+            )
         self.run_data.call.assert_not_awaited()
-        self.assertEqual(self.agent.rounds, 6)
+        self.assertEqual(self.agent.rounds, 2)
 
     async def test_recent_interest_requires_dated_facts_even_with_profile(self):
         self.run_data.q = "我最近关注什么？"
         llm = model()
         intent = json.loads(llm.responses[0].content)
-        intent.update(task="近期关注", profile_keys=["interests"])
+        intent.update(
+            task="近期关注",
+            profile_keys=["interests"],
+            recent_interest_days=7,
+            explicit_personal_request=False,
+            queries=[query(["text"])],
+        )
         llm.responses[0] = AIMessage(content=json.dumps(intent))
         self.run_data.call.return_value = {"items": [], "count": 0, "articles": 0}
         chosen = await self.agent.select(llm, [])
-        args = self.run_data.call.await_args.kwargs
+        args = self.run_data.call.await_args_list[0].kwargs
         self.assertEqual(args["filters"], {"knowledge_level": "fact"})
         self.assertEqual((args["start"], args["end"]), ("2026-12-16", "2026-12-23"))
         self.assertEqual(args["group_by"], "topic")
@@ -237,3 +228,128 @@ class ContextTest(IsolatedAsyncioTestCase):
         self.assertEqual(first, second)
         self.run_data.call.assert_awaited_once()
         self.assertEqual(len(self.agent.ledger), 1)
+
+    async def test_six_calls_in_two_batches_despite_excess_plan(self):
+        def search(i):
+            return {
+                "tool": "search_memories",
+                "filters": {"knowledge_level": "fact"},
+                "query": f"项目{i}",
+            }
+
+        llm = model(
+            queries=[search(i) for i in range(5)],
+            follow={"queries": [search(0), search(4), search(5), search(6)]},
+        )
+        chosen = await self.agent.select(llm, [])
+        self.assertEqual(
+            [c.kwargs["query"] for c in self.run_data.call.await_args_list],
+            [f"项目{i}" for i in range(6)],
+        )
+        self.assertEqual(self.agent.rounds, 2)
+        self.assertEqual(self.agent.skipped, 1)
+        self.assertEqual(len(self.agent.plan_ms), 2)
+        self.assertFalse(chosen.complete)
+
+    async def test_page_uses_second_batch_without_extra_planning(self):
+        self.run_data.call.side_effect = [
+            {"items": [], "cursor": [1, "a"]},
+            {"items": [], "cursor": [2, "b"]},
+        ]
+        chosen = await self.agent.select(model(["text"], all_pages=True), [])
+        self.assertEqual(len(self.agent.plan_ms), 1)
+        self.assertEqual(self.agent.rounds, 2)
+        self.assertEqual(self.run_data.call.await_args.kwargs["cursor"], [1, "a"])
+        self.assertIn("明细尚未取全", chosen.missing)
+
+    async def test_permission_limits_include_automatic_queries(self):
+        self.run_data.level = 2
+        llm = model(
+            ["text"],
+            explicit_personal_request=False,
+            recent_interest_days=7,
+            follow={"queries": [query(["text"])]},
+        )
+        await self.agent.select(llm, [])
+        self.run_data.call.assert_awaited_once()
+        self.assertEqual(
+            self.run_data.call.await_args.kwargs["filters"],
+            {"knowledge_level": "profile", "model_key": "preferences"},
+        )
+
+    async def test_lower_budget_and_no_unbounded_values(self):
+        self.run_data.limits = RetrievalLimits(max_rounds=1, max_parallel_calls=1)
+        agent = ContextAgent(self.run_data)
+        await agent.select(
+            model(
+                profile_keys=["current_focus"], follow={"queries": [query(["text"])]}
+            ),
+            [],
+        )
+        self.assertEqual(len(agent.plan_ms), 1)
+        self.assertEqual(agent.count, 1)
+        for options in (
+            {"max_rounds": 3},
+            {"max_tool_calls": 7},
+            {"max_parallel_calls": 5},
+            {"max_followup_calls": 3},
+        ):
+            with self.assertRaises(ValueError):
+                RetrievalLimits(**options)
+
+    async def test_no_site_or_unauthorized_public_terms(self):
+        sel = await self.agent.select(
+            model(
+                ["text"],
+                needs_site_data=False,
+                needs_web=True,
+                web_terms=["vLLM", "private employee id"],
+            ),
+            [],
+        )
+        self.assertEqual(sel.web_terms, ["vLLM"])
+        self.run_data.call.assert_not_awaited()
+        self.assertEqual(self.agent.rounds, 0)
+
+    async def test_malformed_followup_preserves_first_evidence(self):
+        self.run_data.call.side_effect = [
+            {
+                "items": [
+                    {
+                        "kind": "profile",
+                        "model_key": "identity_expertise",
+                        "text": "工程师",
+                        "refs": ["a"],
+                    }
+                ]
+            },
+            {"items": []},
+            {"items": []},
+            {"items": []},
+        ]
+        llm = model(profile_keys=["identity_expertise", "current_focus"])
+        llm.responses[1] = AIMessage(content="invalid")
+        selection = await self.agent.select(llm, [])
+        self.assertEqual(selection.selected, ["K1"])
+        self.assertFalse(selection.complete)
+        self.assertEqual(len(self.agent.plan_ms), 2)
+        self.assertEqual(self.agent.count, 4)
+
+    async def test_parallel_checks_share_only_inflight_state(self):
+        from example.remote import RemoteContext
+
+        state = {
+            "uid": "123456",
+            "dataset": "extended",
+            "version": "v1",
+            "personalization": True,
+            "now": "2026-12-21T13:00:00+08:00",
+        }
+        call = AsyncMock(return_value=state)
+        context = RemoteContext(call, state)
+        await asyncio.gather(context.verify(), context.verify(), context.verify())
+        self.assertEqual(call.await_count, 1)
+        call.return_value = {**state, "version": "v2"}
+        with self.assertRaisesRegex(RuntimeError, "授权变化"):
+            await context.verify()
+        self.assertEqual(call.await_count, 2)
