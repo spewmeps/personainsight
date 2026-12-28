@@ -32,7 +32,6 @@ def run():
                 f"CREATE TRIGGER dirty BEFORE UPDATE OF {field} ON {name} FOR EACH ROW EXECUTE PROCEDURE spark2012.mark_dirty('{kind}')"
             )
     with transaction() as c:
-        c.execute(f"ALTER TABLE {feed} DROP COLUMN feed_data")
         c.execute(f"ALTER TABLE {feed} DROP COLUMN source_id")
     with (
         patch.dict(os.environ, MEM0_TENANT=tenant, MEM0_SOURCE_TENANT=tenant),

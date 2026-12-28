@@ -153,6 +153,39 @@
   padding: 6px 9px;
   font-weight: 400;
 }
+.tasks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+  border-radius: 12px;
+}
+.tasks .row small {
+  margin-left: auto;
+}
+.tasks button[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--soft);
+}
+.tasks button[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.taskDetails {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.taskDetails strong {
+  color: var(--accent);
+}
 .filters input,
 .filters select {
   width: 138px;

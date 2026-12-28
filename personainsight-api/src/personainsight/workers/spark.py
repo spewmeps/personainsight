@@ -15,12 +15,9 @@ from personainsight.repositories import changes
 from personainsight.repositories.local import LocalStore
 from personainsight.repositories.spark import (
     FEED,
-    FIELDS,
     KINDS,
     PROFILE,
     TYPES,
-    context,
-    snapshot,
 )
 from personainsight.workers.diagnostics import Issues
 
@@ -75,34 +72,26 @@ def profile_rows(data, updated, groups):
         )
 
 
-def feed_row(fid, kind, entity, source, text, extra, updated):
+def feed_row(fid, kind, entity, source, text, updated):
     if not text or not text.strip():
         raise ValueError("缺少 entity_context")
-    row = snapshot(kind, extra or {})
-    category = row.pop("activity_type", KINDS[kind])
-    if TYPES.get(category) != kind:
-        category = KINDS[kind]
-    row["record_id"] = (
-        source if source and row.get("record_id") == source else f"feed-{fid}"
-    )
-    row["occurred_at"] = local_time(row.get("occurred_at") or updated)
-    if text != context(kind, row):
-        for field in FIELDS[kind]:
-            row.pop(field, None)
-        row["entity_context"] = text
-        title, sep, detail = text.partition("｜")
-        if kind in (1, 2, 3, 4, 5, 6):
-            if kind != 2 or sep:
-                row["title" if kind == 5 else "title_at_event"] = title
-            if kind == 2:
-                row["content"] = detail if sep else text
-            elif sep and kind in (1, 5):
-                row["excerpt" if kind == 1 else "summary"] = detail
+    category = KINDS[kind]
+    row = {
+        "record_id": source if fid < 0 and source else f"feed-{fid}",
+        "occurred_at": local_time(updated),
+        "entity_context": text,
+    }
+    title, sep, detail = text.partition("｜")
+    if kind in (1, 2, 3, 4, 5, 6):
+        if kind != 2 or sep:
+            row["title" if kind == 5 else "title_at_event"] = title
+        if kind == 2:
+            row["content"] = detail if sep else text
+        elif sep and kind in (1, 5):
+            row["excerpt" if kind == 1 else "summary"] = detail
     if category in ACTIONS:
-        row["article_id"] = entity or row.get("article_id") or f"feed-{fid}"
-    elif entity and entity not in [
-        row.get(k) for k in ("post_id", "dossier_id", "task_id")
-    ]:
+        row["article_id"] = entity or f"feed-{fid}"
+    elif entity:
         row["uni_entity_id"] = entity
     return category, row
 
@@ -169,7 +158,6 @@ def read(site, *, delta=False, feed_keys=None, issues=None, invalid=None):
         d.name for d in site.execute(f"SELECT * FROM {FEED} LIMIT 0", ()).description
     }
     source_col = "source_id" if "source_id" in columns else "NULL"
-    extra_col = "feed_data" if "feed_data" in columns else "NULL"
     condition = " AND coalesce(is_flash,0)=0" if delta else ""
     scanned = 0
     for (
@@ -178,13 +166,12 @@ def read(site, *, delta=False, feed_keys=None, issues=None, invalid=None):
         entity,
         source,
         text,
-        extra,
         updated,
         removed,
         flag,
         version,
     ) in site.execute(
-        f"""SELECT id,type,uni_entity_id,{source_col},entity_context,{extra_col},update_time,del_flag,is_flash,xmin::text
+        f"""SELECT id,type,uni_entity_id,{source_col},entity_context,update_time,del_flag,is_flash,xmin::text
         FROM {FEED} WHERE uid=%s{condition} ORDER BY id""",
         (uid,),
     ):
@@ -197,9 +184,7 @@ def read(site, *, delta=False, feed_keys=None, issues=None, invalid=None):
             try:
                 if kind not in KINDS:
                     raise ValueError("无法识别的 feed.type")
-                category, row = feed_row(
-                    fid, kind, entity, source, text, extra, updated
-                )
+                category, row = feed_row(fid, kind, entity, source, text, updated)
                 if (
                     not isinstance(row.get("record_id"), str)
                     or not row["record_id"].strip()

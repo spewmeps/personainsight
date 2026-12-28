@@ -70,9 +70,15 @@ class Site(LocalStore):
     def version(self, docs=None):
         return site_version(self)
 
+    def publication_current(self, pub):
+        if not pub:
+            return False
+        legacy = "profiles" not in pub.get("summary_inputs", {})
+        return pub.get("version") == site_version(self, legacy=legacy)
+
     def manifest(self):
         pub = self.get("published")
-        if not pub or pub["version"] != self.version():
+        if not self.publication_current(pub):
             raise RuntimeError("画像未发布或已失效，请先同步")
         return pub
 
@@ -86,7 +92,7 @@ class Site(LocalStore):
         pub["fields"] = profile_fields(
             {mid: c for mid, c in pub["memories"].items() if c["kind"] == "profile"}
         )
-        if self.version() != pub["version"]:
+        if not self.publication_current(pub):
             raise RuntimeError("来源已变更")
         return pub
 
@@ -94,7 +100,7 @@ class Site(LocalStore):
         pub = self.manifest()
         rows = self.engine.rows(knowledge_level="profile", status="active")
         result = profile_fields(verified_claims(pub, rows, "profile", self.visible()))
-        if self.version() != pub["version"]:
+        if not self.publication_current(pub):
             raise RuntimeError("来源已变更")
         return result
 

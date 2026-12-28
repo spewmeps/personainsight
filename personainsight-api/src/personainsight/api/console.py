@@ -19,6 +19,7 @@ from personainsight.repositories.console import (
     OPERATIONS,
     conversation_sql,
     conversations,
+    generation_tasks,
     rows,
     source_sql,
 )
@@ -177,7 +178,7 @@ def overview(request: Request, uid: str, dataset: Dataset = "extended"):
         pub = site.get("published") or {}
         counts = {k: 0 for k in LEVELS}
         profiles = []
-        current = pub.get("version") == version
+        current = site.publication_current(pub)
         if current:
             for entry in pub["memories"].values():
                 counts[entry["kind"]] += 1
@@ -276,7 +277,7 @@ def expand(site, item, claims):
         )
         keys = {mid}
         pub = site.get("published") or {}
-        claims = pub.get("memories", {}) if pub.get("version") == site.version() else {}
+        claims = pub.get("memories", {}) if site.publication_current(pub) else {}
     related = [
         k
         for k, c in claims.items()
@@ -405,6 +406,19 @@ def records(
             if item and site:
                 row["subject"] = site.subject
         return {"count": count, "results": result}
+
+
+@router.get("/generation-tasks")
+def user_generation_tasks(
+    uid: Annotated[str, Query(pattern=r"^\d{1,20}$")],
+    section: Literal["summary", "pending", "processed"] = "summary",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(10, ge=1, le=50),
+):
+    tenant = os.getenv("MEM0_TENANT", "demo")
+    owner = owner_id(digest([tenant, "extended", None]), uid)
+    with transaction() as cur:
+        return generation_tasks(cur, tenant, owner, uid, section, offset, limit)
 
 
 @router.get("/profile-active")

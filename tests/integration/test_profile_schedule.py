@@ -165,6 +165,12 @@ class DatabaseTests(TestCase):
                 try:
                     with transaction() as c:
                         backlog.install(c)
+                    s.execute(
+                        """INSERT INTO spark_persona_core_sync_task
+                           (owner_id,version,state,attempt_count,next_retry_at,error_message)
+                           VALUES(%s,'old','retry_wait',3,123,'ValueError')""",
+                        (s.owner,),
+                    )
                     backlog.signal(s)
                     with (
                         patch.object(Engine, "rows", return_value=[]),
@@ -177,7 +183,11 @@ class DatabaseTests(TestCase):
                         ),
                         patch(
                             "personainsight.services.site.generate",
-                            return_value={"text": "", "refs": []},
+                            return_value={
+                                "current_focus": {"text": "", "refs": []},
+                                "preferences": {"text": "", "refs": []},
+                                "memories": [],
+                            },
                         ),
                     ):
                         d.tick()
@@ -190,6 +200,14 @@ class DatabaseTests(TestCase):
                         page["items"][0]["version"], s.manifest()["version"]
                     )
                     self.assertEqual(page["items"][0]["state"], "succeeded")
+                    self.assertEqual(
+                        s.execute(
+                            """SELECT state,next_retry_at,attempt_count,error_message
+                               FROM spark_persona_core_sync_task WHERE owner_id=%s AND version='old'""",
+                            (s.owner,),
+                        ).fetchone(),
+                        ("superseded", 0, 3, "ValueError"),
+                    )
                     self.assertEqual(page["items"][0]["level_no"], 0)
                     backlog.signal(s)
                     d.tick()

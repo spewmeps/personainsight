@@ -32,8 +32,8 @@ def migrate():
             )
             execute_values(
                 c,
-                f"INSERT INTO {FEED}(id,uid,type,uni_entity_id,source_id,feed_data,entity_context) VALUES %s",
-                [(*r[:-1], encode(r[-1]), context(r[2], r[-1])) for r in feeds],
+                f"INSERT INTO {FEED}(id,uid,type,uni_entity_id,source_id,entity_context) VALUES %s",
+                [(*r[:-1], context(r[2], r[-1])) for r in feeds],
             )
             print(uid, "画像 1，行为", len(feeds))
 

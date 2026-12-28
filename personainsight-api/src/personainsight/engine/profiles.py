@@ -3,7 +3,6 @@
 import os
 import re
 from collections import defaultdict
-from concurrent.futures import wait
 from datetime import timedelta
 
 from personainsight.core.config import digest, encode, timestamp
@@ -26,36 +25,148 @@ for field, (calc, kinds) in SUMMARIES.items():
             LIMITS[field] = definition.parameters["max_chars"]
 
 
-def summarize(field, selected, generate):
-    kinds, instruction = SCOPES[field]
-    keys = [k for k, r in selected.items() if category(r) in kinds]
-    if not keys:
-        return None
-    numbered = {str(i): k for i, k in enumerate(keys, 1)}
-    part = generate(
-        instruction
-        + f"限{LIMITS[field]}字，不输出姓名工号。"
-        + '只输出 {"text":"结论","refs":[1,2]}，refs 仅列支撑该结论的输入编号，无依据返回 {"text":"","refs":[]}。',
-        {i: selected[k] for i, k in numbered.items()},
+PREFERENCE = re.compile("以后|今后|长期|总是|每次|优先|习惯|偏好")
+COMPLETED = re.compile("已(?:经)?(?:完成|结束|取消|撤销|关闭|验收)|选型完成|决定采用")
+
+
+def explicit_preference(row):
+    return row.get("long_term_preference") or PREFERENCE.search(
+        row.get("content") or ""
     )
-    if not part["text"]:
-        return None
-    if field == "current_focus" and re.search(
-        r"已(?:经)?(?:完成|结束|取消|撤销|关闭|验收)|选型完成|决定采用", part["text"]
+
+
+def validated(field, part, numbered, limit, blocked):
+    text = part.get("text")
+    refs = part.get("refs")
+    if not isinstance(text, str) or not isinstance(refs, list):
+        raise TypeError(f"模型字段 {field} 缺少有效的 text 或 refs")
+    if (
+        not text.strip()
+        or blocked(text)
+        or not refs
+        or any(str(ref) not in numbered for ref in refs)
+        or (field == "current_focus" and COMPLETED.search(text))
     ):
-        # A completed decision remains searchable as a fact, never an active goal.
         return None
-    if not part.get("refs") or any(str(i) not in numbered for i in part["refs"]):
-        # An unsupported candidate must not block independently supported models.
-        return None
-    refs = [numbered[str(i)] for i in part["refs"]]
-    if field == "preferences" and len(set(refs)) == 1:
-        item = selected[refs[0]]
-        if not item.get("long_term_preference") and not re.search(
-            "以后|今后|长期|总是|每次|优先|习惯|偏好", item.get("content", "")
+    return {
+        "text": text.strip()[:limit],
+        "refs": list(dict.fromkeys(numbered[str(ref)] for ref in refs)),
+    }
+
+
+def memory_candidate(row):
+    text = (row.get("content") or "").strip()
+    return (
+        category(row) == "AI助手提问"
+        and row.get("role") == "user"
+        and row.get("consent") is True
+        and explicit_preference(row)
+        and 0 < len(text) <= LIMITS["preferences"]
+    )
+
+
+def extract(jobs, cache, blocked, request):
+    rows = {key: row for inputs in jobs.values() for key, row in inputs.items()}
+    numbered = {str(index): key for index, key in enumerate(rows, 1)}
+    tasks = {}
+    allowed = {}
+    for field, inputs in jobs.items():
+        allowed[field] = {
+            index: key for index, key in numbered.items() if key in inputs
+        }
+        tasks[field] = {
+            "rule": SCOPES[field][1],
+            "max_chars": LIMITS[field],
+            "allowed_refs": list(allowed[field]),
+        }
+    candidates = {
+        index: key
+        for index, key in allowed.get("preferences", {}).items()
+        if memory_candidate(rows[key])
+    }
+    result = request(
+        jobs,
+        '按 tasks 分别归纳观察。每个任务以字段名为键，值为 {"text":"结论","refs":[1]}，'
+        "只能引用该任务允许的编号。无依据返回空文本和空数组。不输出姓名工号。"
+        '若有 preferences 任务，必须在顶层另返回 "memories":[]，'
+        "数组元素仅可为 memory_candidates 中明确表达长期偏好的用户消息编号，"
+        "只选仍有效且不冲突的原话，排除临时请求、推测和转述。",
+        {
+            "tasks": tasks,
+            "memory_candidates": list(candidates),
+            "records": {index: rows[key] for index, key in numbered.items()},
+        },
+    )
+    for field, inputs in jobs.items():
+        part = validated(
+            field, result.get(field), allowed[field], LIMITS[field], blocked
+        )
+        if field == "preferences":
+            if (
+                part
+                and len(part["refs"]) == 1
+                and not explicit_preference(inputs[part["refs"][0]])
+            ):
+                part = None
+            ids = result.get("memories") if candidates else []
+            if not isinstance(ids, list):
+                raise ValueError("模型未返回 memories 数组")
+            memories = {}
+            for index in ids:
+                key = candidates.get(str(index))
+                if key is None:
+                    continue
+                row = inputs[key]
+                text = (row.get("content") or "").strip()
+                if not blocked(text):
+                    memories.setdefault(text, set()).add(key)
+            cache[field]["memories"] = [
+                {"text": text, "refs": sorted(memories[text])}
+                for text in sorted(memories)
+            ]
+        cache[field]["part"] = part
+
+
+def synthesize(jobs, cache, previous, blocked, request):
+    tasks = {}
+    for field, pieces in jobs.items():
+        model = PROFILES[field]
+        tasks[field] = {
+            "rule": model.rule,
+            "max_chars": model.max_chars,
+            "evidence": {str(index): text for index, (text, _) in enumerate(pieces, 1)},
+        }
+        old = previous.get(field, {})
+        entry = cache[field]
+        if (
+            old.get("part")
+            and old.get("policy") == entry["policy"]
+            and set(old["evidence"]).issubset(entry["evidence"])
+            and not blocked(old["part"]["text"])
         ):
-            return None
-    return {"text": part["text"][: LIMITS[field]], "refs": refs}
+            tasks[field]["previous"] = old["part"]["text"]
+    result = request(
+        jobs,
+        "综合有效记忆和观察，按各字段的规则和字数生成画像。区分明确表达与行为推测，"
+        "保留否定、例外和未决状态，不新增事实或输出姓名工号。"
+        "previous 仅供措辞参考，不作证据。冲突时以最新明确表达为准。"
+        '以字段名为键，值为 {"text":"画像","refs":[1]}，仅引用本字段 evidence 编号。'
+        "无依据返回空文本和空数组。",
+        tasks,
+    )
+    for field, pieces in jobs.items():
+        part = validated(
+            field,
+            result.get(field),
+            {str(index): index - 1 for index in range(1, len(pieces) + 1)},
+            PROFILES[field].max_chars,
+            blocked,
+        )
+        if part:
+            part["refs"] = sorted(
+                {key for index in part["refs"] for key in pieces[index][1]}
+            )
+        cache[field]["part"] = part
 
 
 def interests(site, docs, blocked, params=None):
@@ -129,56 +240,67 @@ def build(
         groups[category(r) or "基本信息"].append(k)
     selected = {}
     for keys in groups.values():
-        for k in sorted(
-            keys, key=lambda k: valid[k].get("occurred_at", ""), reverse=True
-        )[:8]:
-            selected[k] = valid[k]
+        keys.sort(
+            key=lambda key: (valid[key].get("occurred_at", ""), key), reverse=True
+        )
+        for key in keys[:8]:
+            selected[key] = valid[key]
+    preferences = [
+        key for key in groups["AI助手提问"] if explicit_preference(valid[key])
+    ][:8]
     # Cache only selected, still valid evidence. A change to one scope does not
     # regenerate unrelated summaries or advance their versions.
-    previous = previous or {}
+    old = (previous or {}).get("summary_inputs", {})
     cache = {}
     parts = {}
     jobs = {}
     limits = resources.limits
     ranks = {"current_focus": limits.focus, "preferences": limits.preferences}
-    for field in sorted(SCOPES, key=ranks.get):
+
+    def request(fields, instruction, payload):
+        rank = min(ranks[field] for field in fields)
+        result = resources.llm.submit(
+            priority * 100 + rank, generate, instruction, payload
+        ).result()
+        if not isinstance(result, dict):
+            raise TypeError("模型未返回 JSON 对象")
+        if not all(isinstance(result.get(field), dict) for field in fields):
+            raise ValueError("模型未返回所有请求字段")
+        return result
+
+    for field, (kinds, instruction) in SCOPES.items():
         if not any(
-            OBSERVATIONS[k].calculator == SUMMARIES[field][0] for k in work.targets
+            OBSERVATIONS[code].calculator == SUMMARIES[field][0]
+            for code in work.targets
         ):
-            cache[field] = previous.get("summary_inputs", {}).get(
-                field, {"token": None, "part": None}
-            )
+            cache[field] = old.get(field, {"token": None, "part": None})
             continue
-        kinds, instruction = SCOPES[field]
         inputs = {
-            k: r
-            for k, r in selected.items()
-            if category(r) in kinds
-            and not (field == "current_focus" and r.get("long_term_preference"))
+            key: row
+            for key, row in selected.items()
+            if category(row) in kinds
+            and not (field == "current_focus" and row.get("long_term_preference"))
         }
+        if field == "preferences":
+            inputs.update({key: valid[key] for key in preferences})
         token = digest(
-            [instruction, inputs, os.getenv("LLM_MODEL"), terms, LIMITS[field]]
+            [
+                "extract-v1",
+                instruction,
+                inputs,
+                os.getenv("LLM_MODEL"),
+                terms,
+                LIMITS[field],
+            ]
         )
-        old = previous.get("summary_inputs", {}).get(field, {})
-        cache[field] = {"token": token, "part": None}
-        legacy = digest([instruction, inputs, os.getenv("LLM_MODEL"), terms])
-        if token == old.get("token") or (
-            "config" not in previous
-            and old.get("token") == legacy
-            and LIMITS[field] == {"current_focus": 160, "preferences": 150}[field]
-        ):
-            cache[field]["part"] = old["part"]
-        elif inputs:
-            jobs[field] = resources.llm.submit(
-                priority * 100 + ranks[field], summarize, field, inputs, generate
-            )
-    try:
-        for field, future in jobs.items():
-            cache[field]["part"] = future.result()
-    finally:
-        for future in jobs.values():
-            future.cancel()
-        wait(jobs.values())
+        if token == old.get(field, {}).get("token"):
+            cache[field] = old[field]
+        else:
+            cache[field] = {"token": token, "part": None}
+            if inputs:
+                jobs[field] = inputs
+    if jobs:
+        extract(jobs, cache, blocked, request)
     for field in SCOPES:
         part = cache[field]["part"]
         if part and not blocked(part["text"]):
@@ -245,10 +367,25 @@ def build(
     else:
         claims.extend(work.reused["memory", "interests"])
 
+    memories = cache.get("preferences", {}).get("memories", [])
+    if work.preference_work:
+        claims.extend(
+            {"kind": "memory", "field": "preferences", **memory} for memory in memories
+        )
+
+    profile_cache = cache["profiles"] = {
+        field: entry
+        for field, entry in old.get("profiles", {}).items()
+        if field in SCOPES and field in PROFILES and PROFILES[field].enabled
+    }
+    pending = {}
     for model in PROFILES.values():
         if not model.enabled or model.code not in work.models:
             continue
+        field = model.code
         pieces = []
+        if field == "preferences":
+            pieces.extend((memory["text"], memory["refs"]) for memory in memories)
         if model.generator == "identity" and (identity := valid.get(site.identity_id)):
             title = "、".join(
                 str(identity[k])
@@ -273,7 +410,24 @@ def build(
             pieces.extend(
                 (c["text"], sorted(set(c["refs"]))) for c in results.get(code, [])
             )
-        token = digest([model.model_dump(), pieces, terms])
+        semantic = field in SCOPES and (
+            parts.get(field) or (field == "preferences" and memories)
+        )
+        policy = digest(
+            [model.model_dump(), terms, os.getenv("LLM_MODEL"), bool(semantic)]
+        )
+        token = digest([policy, pieces])
+        if semantic and pieces:
+            if profile_cache.get(field, {}).get("token") != token:
+                profile_cache[field] = {
+                    "token": token,
+                    "part": None,
+                    "policy": policy,
+                    "evidence": [digest(piece) for piece in pieces],
+                }
+                pending[field] = pieces
+            continue
+        profile_cache.pop(field, None)
         values = work.cached("profile", model, token)
         if values is None:
             text = ""
@@ -293,7 +447,17 @@ def build(
             )
             work.record("profile", model, token, values)
         claims.extend(values)
-    # The eight-record sample is only for generating summaries. Index history independently.
+    if pending:
+        synthesize(pending, profile_cache, old.get("profiles", {}), blocked, request)
+    for field, entry in profile_cache.items():
+        if field not in work.models:
+            continue
+        model = PROFILES[field]
+        part = entry["part"]
+        values = [{"kind": "profile", "field": field, **part}] if part else []
+        if work.cached("profile", model, entry["token"]) is None:
+            work.record("profile", model, entry["token"], values)
+        claims.extend(values)
     carried = {c["refs"][0] for c in work.carry.values()}
     for key, row in docs.items():
         if key in carried or not enabled(row):

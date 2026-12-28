@@ -47,9 +47,10 @@ def descriptor(key, row):
     ]
 
 
-def guard(site):
+def guard(site, *, legacy=False):
     return digest(
         [
+            *([] if legacy else ["two-stage-v1"]),
             site.subject,
             site.get("blocked", []),
             site.get("revoked", []),
@@ -60,7 +61,7 @@ def guard(site):
     )
 
 
-def version(site):
+def version(site, *, legacy=False):
     # Source writes and the event log share a transaction. Only future intra-day
     # boundaries need a separate clock check between consecutive publications.
     mark = site.execute(
@@ -97,7 +98,7 @@ def version(site):
     return digest(
         [
             "site-time-v7",
-            guard(site),
+            guard(site, legacy=legacy),
             CONFIG_VERSION,
             mark,
             now.date().isoformat(),
@@ -219,6 +220,14 @@ class Work:
         self.needed = self.targets.union(
             *(PROFILES[k].observations for k in self.models)
         )
+        self.preference_work = (
+            not self.partial
+            or "interaction_preference" in rule_changes
+            or any(
+                OBSERVATIONS[code].calculator == "interaction_preference"
+                for code in self.targets
+            )
+        )
         self.topic_work = not self.partial or bool(self.working & INTEREST_INPUTS)
         self.index.update({k: descriptor(k, row) for k, row in self.docs.items()})
         self.hashes = dict(self.old.get("source_hashes", {})) if self.partial else {}
@@ -249,7 +258,16 @@ class Work:
             elif (
                 (c["kind"] == "observation" and c["field"] in unused)
                 or (c["kind"] == "profile" and c["field"] in untouched)
-                or (c["kind"] == "memory" and not self.topic_work)
+                or (
+                    c["kind"] == "memory"
+                    and c["field"] == "interests"
+                    and not self.topic_work
+                )
+                or (
+                    c["kind"] == "memory"
+                    and c["field"] == "preferences"
+                    and not self.preference_work
+                )
             ) and not self.changed.intersection(c["refs"]):
                 self.carry[mid] = c
                 continue

@@ -6,6 +6,7 @@ from unittest import TestCase, skipUnless
 from uuid import uuid4
 
 from personainsight.core.config import TZ
+from personainsight.repositories.console import generation_tasks
 from personainsight.repositories.database import transaction
 from personainsight.workers.backlog import history, prefix
 from personainsight.workers.monitor import summary
@@ -13,6 +14,64 @@ from personainsight.workers.monitor import summary
 
 @skipUnless(os.getenv("TEST_PROFILE_DB") == "1", "requires openGauss")
 class MonitorTests(TestCase):
+    def test_generation_tasks(self):
+        tenant = uuid4().hex
+        owner = prefix(tenant, "extended") + "42"
+        with transaction() as cur:
+
+            def read(section, offset=0):
+                return generation_tasks(cur, tenant, owner, "42", section, offset, 1)
+
+            cur.execute("SAVEPOINT task_panel")
+            try:
+                self.assertIsNone(read("summary")["pending"])
+                cur.execute(
+                    """INSERT INTO spark_persona_core_sync_pending_user(owner_id,changed_at)
+                       VALUES(%s,current_timestamp)""",
+                    (owner,),
+                )
+                self.assertEqual(read("summary")["pending"]["state"], "unscanned")
+                cur.execute(
+                    """INSERT INTO spark_persona_core_schedule_queue
+                       (owner_id,tenant_id,user_id,dataset,priority_level,source_kind,first_seen_at,last_seen_at,ready_at)
+                       VALUES(%s,%s,'42','extended',3,'local',1,2,3)""",
+                    (owner, tenant),
+                )
+                cur.execute(
+                    """INSERT INTO spark_persona_core_source_change_log
+                       (owner_id,source_id,source_version,operation,checksum,confirmed_at)
+                       VALUES(%s,'a',1,'INSERT','1',NULL),(%s,'b',1,'INSERT','2',NULL),
+                       (%s,'c',1,'INSERT','3',current_timestamp),(%s,'d',1,'INSERT','4',NULL)""",
+                    (owner, owner, owner, owner + "9"),
+                )
+                pending = read("pending")
+                self.assertEqual(pending["pending"]["state"], "queued")
+                self.assertEqual(pending["change_count"], 2)
+                self.assertEqual(pending["items"][0]["source_id"], "b")
+                self.assertEqual(read("pending", 1)["items"][0]["source_id"], "a")
+                for dataset, state, calls in [
+                    ("extended", "succeeded", 0),
+                    ("extended", "partial", 2),
+                    ("extended", "running", 1),
+                    ("extended", "failed", 1),
+                    ("baseline", "succeeded", 1),
+                ]:
+                    cur.execute(
+                        """INSERT INTO spark_persona_core_schedule_execution
+                           (owner_id,tenant_id,user_id,dataset,state,model_call_count,started_at,finished_at)
+                           VALUES(%s,%s,'42',%s,%s,%s,1,2)""",
+                        (owner, tenant, dataset, state, calls),
+                    )
+                processed = read("processed")
+                self.assertEqual(processed["processed"], 2)
+                self.assertEqual(processed["items"][0]["model_call_count"], 2)
+                self.assertEqual(
+                    read("processed", 1)["items"][0]["model_call_count"], 0
+                )
+                self.assertEqual(read("summary")["items"], [])
+            finally:
+                cur.execute("ROLLBACK TO task_panel")
+
     def test_overview(self):
         tenant = uuid4().hex
         now = datetime.now(TZ)

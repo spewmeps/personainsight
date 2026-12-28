@@ -417,7 +417,7 @@ def site_profile(
         )["results"]
         items = verified_claims(publication, rows, knowledge_level, docs)
         refs = {r for c in items.values() for r in c["refs"]}
-        if publication["version"] != site.version():
+        if not site.publication_current(publication):
             raise RuntimeError("Publication changed")
         return {
             "subject": site.subject,

@@ -134,6 +134,13 @@ class Journal:
 
     def confirm(self, mapping, previous):
         site = self.site
+        site.execute(
+            """UPDATE spark_persona_core_sync_task
+               SET state='superseded',next_retry_at=0,updated_at=current_timestamp
+               WHERE owner_id=%s AND version<>%s
+                 AND state IN ('queued','running','retry_wait')""",
+            (site.owner, self.version),
+        )
         before = (previous or {}).get("memories", {})
         with site.db.cursor() as cur:
             remember(

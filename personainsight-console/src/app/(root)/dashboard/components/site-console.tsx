@@ -28,6 +28,7 @@ import UserPicker from "./user-picker";
 import Native from "./original-memories";
 import { Identity, UserArchive } from "./user-archive";
 import KnowledgeView from "./knowledge-view";
+import GenerationTasks from "./generation-tasks";
 import styles from "./site-console.module.css";
 
 const titles: Record<string, string> = {
@@ -235,6 +236,8 @@ function summary(row: Row) {
         b.project ||
         row.id,
     );
+  if (row.attempt !== undefined && row.state === "superseded")
+    return "旧版本已被替代，不再重试";
   if (row.attempt !== undefined)
     return "尝试 " + row.attempt + " 次 · " + (row.error || row.id);
   return row.content || row.id;
@@ -955,6 +958,9 @@ function Workspace({ view }: { view: string }) {
           <span>北京时间 · 含起止日</span>
         </div>
       </form>
+      {ready && ["notes", "observations", "profiles"].includes(view) && (
+        <GenerationTasks key={f.uid} uid={f.uid} tick={tick} />
+      )}
       {error && <p role="alert">{error}</p>}
       {data && (
         <>
@@ -1157,7 +1163,11 @@ function Workspace({ view }: { view: string }) {
             ) : detail ? (
               <>
                 <h2>{label(detail.direction || detail.kind)}</h2>
-                <p>{detail.content}</p>
+                <p>
+                  {detail.attempt !== undefined
+                    ? summary(detail)
+                    : detail.content}
+                </p>
                 {detail.body && (
                   <pre>{JSON.stringify(detail.body, null, 2)}</pre>
                 )}
@@ -1220,7 +1230,11 @@ function Workspace({ view }: { view: string }) {
                     )
                     .map(([k, v]) => (
                       <div key={k}>
-                        <dt>{label(k)}</dt>
+                        <dt>
+                          {k === "error" && detail.state === "superseded"
+                            ? "历史错误"
+                            : label(k)}
+                        </dt>
                         <dd>{describe(k, v)}</dd>
                       </div>
                     ))}

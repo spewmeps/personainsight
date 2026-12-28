@@ -11,6 +11,61 @@ def rows(cur):
     return [dict(zip(names, r, strict=True)) for r in cur]
 
 
+def generation_tasks(cur, tenant, owner, uid, section, offset, limit):
+    scope = (tenant, owner, uid)
+    cur.execute(
+        """SELECT source_kind,priority_level,first_seen_at,ready_at,due_at,
+                  retry_at,failure_count,state,batch_id
+           FROM spark_persona_core_schedule_queue
+           WHERE tenant_id=%s AND owner_id=%s AND user_id=%s AND dataset='extended'""",
+        scope,
+    )
+    pending = next(iter(rows(cur)), None)
+    if not pending:
+        cur.execute(
+            """SELECT extract(epoch from changed_at AT TIME ZONE 'UTC') AS first_seen_at,
+                      priority FROM spark_persona_core_sync_pending_user WHERE owner_id=%s""",
+            (owner,),
+        )
+        pending = next(iter(rows(cur)), None)
+        if pending:
+            pending.update(state="unscanned", source_kind="local")
+    changes = """FROM spark_persona_core_source_change_log
+                 WHERE owner_id=%s AND confirmed_at IS NULL"""
+    cur.execute("SELECT count(*) " + changes, (owner,))
+    change_count = cur.fetchone()[0]
+    completed = """FROM spark_persona_core_schedule_execution
+                   WHERE tenant_id=%s AND owner_id=%s AND user_id=%s AND dataset='extended'
+                   AND state IN ('succeeded','partial')"""
+    cur.execute("SELECT count(*) " + completed, scope)
+    processed = cur.fetchone()[0]
+    items = []
+    if section == "processed":
+        cur.execute(
+            """SELECT id,source_kind,state,priority_level,started_at,finished_at,
+                      model_call_count,attempt_count,batch_id,error_message """
+            + completed
+            + " ORDER BY id DESC LIMIT %s OFFSET %s",
+            (*scope, limit, offset),
+        )
+        items = rows(cur)
+    elif section == "pending" and change_count:
+        cur.execute(
+            """SELECT event_no,source_id,source_version,operation,
+                      extract(epoch from created_at) AS created """
+            + changes
+            + " ORDER BY event_no DESC LIMIT %s OFFSET %s",
+            (owner, limit, offset),
+        )
+        items = rows(cur)
+    return {
+        "pending": pending,
+        "change_count": change_count,
+        "processed": processed,
+        "items": items,
+    }
+
+
 def source_sql(site, view):
     docs = site.visible()
     states = evaluate(docs, site.now)

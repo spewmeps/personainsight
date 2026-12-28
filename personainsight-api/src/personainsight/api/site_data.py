@@ -66,8 +66,15 @@ def sources(
             }
             for k in keys[offset : offset + limit]
         ]
+        published = site.get("published")
         if version != site.version():
             raise HTTPException(409, "数据已变更，请刷新")
+        if (
+            published
+            and published["version"] != version
+            and site.publication_current(published)
+        ):
+            version = published["version"]
         return {
             **data,
             "subject": site.subject,

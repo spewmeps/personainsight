@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS spark2012.spark_ai_assistant_user_portrait_feed (
  is_flash smallint DEFAULT 0 CHECK (is_flash IN (0,1)),
  del_flag smallint DEFAULT 0 CHECK (del_flag IN (0,1)),
  type smallint CHECK (type BETWEEN 1 AND 11),
- uni_entity_id varchar(255), source_id varchar(255), feed_data jsonb, entity_context varchar(255)
+ uni_entity_id varchar(255), source_id varchar(255), entity_context varchar(255)
 );
 ALTER TABLE spark2012.spark_ai_assistant_user_portrait OWNER TO spark;
 ALTER TABLE spark2012.spark_ai_assistant_user_portrait_feed OWNER TO spark;
@@ -35,7 +35,6 @@ COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.type IS '1浏�
 COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.uni_entity_id IS 'entity表的id';
 COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.source_id IS '源id';
 COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.entity_context IS '行为上下文（标题、摘要、评论或职责等，不含文章正文）';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.feed_data IS '行为及关联实体内容快照';
 CREATE OR REPLACE FUNCTION spark2012.mark_dirty() RETURNS trigger AS $$
 BEGIN
  IF NEW.uid <> OLD.uid THEN RAISE EXCEPTION 'uid cannot change'; END IF;
@@ -53,7 +52,7 @@ DROP TRIGGER IF EXISTS portrait_changed ON spark2012.spark_ai_assistant_user_por
 CREATE TRIGGER portrait_changed BEFORE UPDATE OF uid,w3id,name,portrait_data,del_flag,update_time,last_login_time
 ON spark2012.spark_ai_assistant_user_portrait FOR EACH ROW EXECUTE PROCEDURE spark2012.mark_dirty('profile');
 DROP TRIGGER IF EXISTS feed_changed ON spark2012.spark_ai_assistant_user_portrait_feed;
-CREATE TRIGGER feed_changed BEFORE UPDATE OF id,uid,type,uni_entity_id,source_id,feed_data,entity_context,del_flag,update_time
+CREATE TRIGGER feed_changed BEFORE UPDATE OF id,uid,type,uni_entity_id,source_id,entity_context,del_flag,update_time
 ON spark2012.spark_ai_assistant_user_portrait_feed FOR EACH ROW EXECUTE PROCEDURE spark2012.mark_dirty('feed');
 GRANT USAGE ON SCHEMA spark2012 TO mem0app;
 GRANT SELECT,INSERT,UPDATE ON spark2012.spark_ai_assistant_user_portrait,spark2012.spark_ai_assistant_user_portrait_feed TO mem0app;

@@ -723,7 +723,6 @@ CREATE TABLE spark_ai_assistant_user_portrait_feed (
     type smallint,
     uni_entity_id character varying(255),
     source_id character varying(255),
-    feed_data jsonb,
     entity_context character varying(255),
     CONSTRAINT spark_ai_assistant_user_portrait_feed_del_flag_check CHECK ((del_flag = ANY (ARRAY[0, 1]))),
     CONSTRAINT spark_ai_assistant_user_portrait_feed_is_flash_check CHECK ((is_flash = ANY (ARRAY[0, 1]))),
@@ -793,13 +792,6 @@ COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.uni_entity_id IS 'entity
 --
 
 COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.source_id IS '源id';
-
-
---
--- Name: COLUMN spark_ai_assistant_user_portrait_feed.feed_data; Type: COMMENT; Schema: spark2012; Owner: -
---
-
-COMMENT ON COLUMN spark_ai_assistant_user_portrait_feed.feed_data IS '行为及关联实体内容快照';
 
 
 --
@@ -1279,7 +1271,7 @@ CREATE INDEX portrait_pending ON spark_ai_assistant_user_portrait USING btree (i
 -- Name: feed_changed; Type: TRIGGER; Schema: spark2012; Owner: -
 --
 
-CREATE TRIGGER feed_changed BEFORE UPDATE OF id, uid, type, uni_entity_id, source_id, feed_data, entity_context, del_flag, update_time ON spark_ai_assistant_user_portrait_feed FOR EACH ROW EXECUTE PROCEDURE mark_dirty('feed');
+CREATE TRIGGER feed_changed BEFORE UPDATE OF id, uid, type, uni_entity_id, source_id, entity_context, del_flag, update_time ON spark_ai_assistant_user_portrait_feed FOR EACH ROW EXECUTE PROCEDURE mark_dirty('feed');
 
 
 
@@ -1373,7 +1365,6 @@ COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.del_flag IS '�
 COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.type IS '1 浏览、2 评论、3 收藏、4 点赞、5 发布、6 分享、7 火花奖、8 难题揭榜、9 根技术领军或成员、10 技术货架负责人、11 创新先锋';
 COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.uni_entity_id IS '关联实体编号，例如文章、帖子或项目编号';
 COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.source_id IS '上游原始记录编号，供迁移和来源追溯';
-COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.feed_data IS '结构化行为及实体快照，可含发生时间、分类和原始编号';
 COMMENT ON COLUMN spark2012.spark_ai_assistant_user_portrait_feed.entity_context IS '行为上下文，最多 255 字符，保存标题、摘要、评论或职责等，不含文章正文';
 
 COMMENT ON TABLE mem0app.spark_site_docs IS '标准化来源记录。一行保存一个当前来源。业务发生时间通常取正文中的 occurred_at，录入时间取首条变更日志。';
