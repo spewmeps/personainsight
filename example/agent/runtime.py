@@ -20,11 +20,10 @@ from personainsight.core.config import ACCOUNTS, DEMO_DATASETS, ROOT
 from personainsight.providers.llm import endpoint
 
 from example.console import Console, params
-from example.question_agent.agent import articles_from
 from example.remote import RemoteContext, agent_evidence, mcp_call
 
 from .context import ContextAgent, Selection
-from .guide import generate_guide
+from .guide import generate_guide, guide_profile
 from .prompts import SYSTEM
 from .web import tavily_search
 
@@ -66,6 +65,7 @@ class Run:
         self.write = write if isinstance(write, Console) else Console(write)
         self.calls = 0
         self.answer_model_calls = 0
+        self.guide_model_calls = 0
         self.trace, self.refs, self.sources = [], set(), {}
         self.fields, self.quotes, self.extra = {}, {}, {}
         self.agent_tools = []
@@ -102,6 +102,10 @@ class Run:
         if name == "tavily_search":
             if not self.online or self.phase != "answer_agent":
                 raise PermissionError("本轮不允许联网")
+        elif (
+            self.phase == "guide" and name == "query_user_data" and not self.agent_tools
+        ):
+            self.agent_tools.append(name)
         elif self.phase != "context_agent":
             raise RuntimeError("站内数据只能在上下文准备阶段读取")
         start = time.monotonic()
@@ -113,6 +117,17 @@ class Run:
         )
         if name == "tavily_search":
             result = await tavily_search(**args)
+        elif name == "get_profile":
+            profiles = (
+                await self.site.call(name, args)
+                if self.remote
+                else await mcp_call(self.session, name, args)
+            )
+            rows = [
+                {"kind": "profile", "field": key, **value}
+                for key, value in profiles.items()
+            ]
+            result = agent_evidence({"items": rows}, self.site.uid)
         elif self.remote:
             result = await self.site.retrieve(name, args)
         else:
@@ -309,7 +324,7 @@ class Run:
         }
 
     async def workflow(self, guide_input):
-        controller = ContextAgent(self)
+        controller = None if guide_input else ContextAgent(self)
         timing = {}
 
         async def prepare(state):
@@ -322,13 +337,8 @@ class Run:
             return {"question": self.q}
 
         async def context_agent(state):
-            articles = (
-                articles_from(json.loads(guide_input[0].read_text()))
-                if guide_input
-                else []
-            )
             self.retrieval_start = time.monotonic()
-            selection = await controller.select(model(), articles)
+            selection = await controller.select(model(), [])
             self.context_rounds = controller.rounds
             return {"selection": selection}
 
@@ -361,28 +371,37 @@ class Run:
             timing["generation"] = round((time.monotonic() - answer_start) * 1000)
             return {"answer": answer}
 
+        async def read_profile(state):
+            started = time.monotonic()
+            fields = await guide_profile(self)
+            timing["retrieval"] = round((time.monotonic() - started) * 1000)
+            return {"context": {"question": self.q, "user_profile_context": fields}}
+
         async def guide_node(state):
             self.phase = "guide"
             guide_start = time.monotonic()
-            data = await generate_guide(
-                self, *guide_input, state["context"].get("user_profile_context", {})
-            )
+            data = await generate_guide(self, *guide_input, state["context"])
             timing["generation"] = round((time.monotonic() - guide_start) * 1000)
             return {
                 "result": dict(
                     data,
-                    agent_tools=[],
-                    context_tools=self.context_tools,
-                    context_rounds=self.context_rounds,
-                    intent=self.intent,
-                    selection=state["selection"].model_dump(),
+                    agent_tools=self.agent_tools,
+                    context_tools=[
+                        item["tool"]
+                        for item in self.trace
+                        if item["phase"] == "context_agent"
+                    ],
+                    context_rounds=self.calls - len(self.agent_tools),
                     context=state["context"],
                 )
             }
 
         graph = StateGraph(AgentState)
-        nodes = [prepare, context_agent, assemble_context]
-        nodes += [guide_node] if guide_input else [answer_agent, self.finalize]
+        nodes = (
+            [prepare, read_profile, guide_node]
+            if guide_input
+            else [prepare, context_agent, assemble_context, answer_agent, self.finalize]
+        )
         previous = START
         for node in nodes:
             graph.add_node(node.__name__, node)
@@ -397,6 +416,31 @@ class Run:
             timing["first_output"] = round((self.first_output - start) * 1000)
         timing["total"] = round((time.monotonic() - start) * 1000)
         timing["startup"] = round((self.start - start) * 1000)
+        if guide_input:
+            supplement_ms = sum(
+                item["ms"] for item in self.trace if item["phase"] == "guide"
+            )
+            timing["retrieval"] += supplement_ms
+            timing["generation"] -= supplement_ms
+            timing["planning_rounds"] = []
+            timing["retrieval_rounds"] = [item["ms"] for item in self.trace]
+            timing["assembly"] = max(
+                0, timing["retrieval"] - sum(timing["retrieval_rounds"])
+            )
+            stats = {
+                "context_model_calls": 0,
+                "answer_model_calls": 0,
+                "guide_model_calls": self.guide_model_calls,
+                "retrieval_rounds": self.calls,
+                "tool_calls": self.calls,
+                "supplement_calls": len(self.agent_tools),
+                "duplicates_skipped": 0,
+            }
+            self.write.event(
+                "调用统计",
+                f"画像读取 {self.calls - len(self.agent_tools)} 次 · 补查 {len(self.agent_tools)}/1 次 · 导读模型 {self.guide_model_calls} 次",
+            )
+            return {**final["result"], "timing_ms": timing, "call_stats": stats}
         timing["assembly"] = max(
             0, timing["retrieval"] - sum(controller.plan_ms) - sum(controller.batch_ms)
         )

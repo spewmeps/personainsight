@@ -385,10 +385,10 @@ bash compose.sh logs --tail 100 backend</pre><p>确认租户和数据库后，�
 <h3>流式输出期间，证据变了怎么办？</h3>
 <p>示例客户端在输出首段前、生成期间和结束时核对发布版本与个性化开关。校验失败即中止，已经显示的文字无法撤回。需要在完整校验后才展示答案的调用方应使用 <code>--json</code>。</p>
 <p>排查慢请求时，先比较 <code>timing_ms.retrieval</code> 与 <code>generation</code>，再按 <code>planning_rounds</code> 和 <code>retrieval_rounds</code> 定位慢轮次。并行查询按整轮经过的时间计，不能累加各请求耗时。<code>first_output</code> 从程序入口计时，与其他阶段重叠。</p>
-<p>L0 和 L1 关闭自动个性化，L2 自动读取限于个人偏好，L3 按需选择。明确查询本人信息与自动个性化分开处理。输入文章导读时，工具范围进一步限制为画像。</p>
+<p>L0 和 L1 关闭自动个性化，L2 自动读取限于个人偏好，L3 按需选择。明确查询本人信息与自动个性化分开处理。文章导读使用独立流程，不走普通问答的两轮规划。</p>
 <p><code>--scope site</code> 禁用联网。其他模式下获准联网时，程序仅保留公开词表中的检索词，去重后最多 6 个，再由 Answer Agent 调用 Tavily。外链来自检索结果。站内限制不阻止外部大模型处理本轮输入和证据，真实个人信息接入前仍需审核数据发送范围。</p>
 <h3 class="topic" id="fast"><i>4.2</i>问题推荐 Agent 如何生成导读</h3>
-<ol class="flow"><li><b>读文章</b>校验标题与摘要，保留输入提供的原文链接。</li><li><b>选择画像</b>仅查询获准画像，提取与文章重叠的技术词，偏好可作为写作风格输入。</li><li><b>生成候选</b>按文章编号、问题、理由逐行输出。导读生成器不调用工具，也不写记忆。</li><li><b>核验展示</b>检查编号、内容词、重复度和推荐理由，逐题展示通过项。</li></ol>
+<ol class="flow"><li><b>读取画像</b>默认 L3 调用 get_profile，保留全部已发布画像正文，隐藏工号。L2 仅读偏好；L0、L1 或关闭个性化时不读取。</li><li><b>直接生成</b>把原始问题、画像正文、文章标题和摘要交给问题生成 Agent，不要求画像词与文章逐字重合。</li><li><b>必要时补查</b>仅 L3 可为一个确实缺失的字段调用一次 query_user_data，最多取三条相关有效观察。生成重试不会增加查询额度。</li><li><b>核验展示</b>检查文章编号、问题、重复度和推荐理由，逐题展示通过项及输入提供的出处。不写入记忆。</li></ol>
 <div class="demo"><div class="demotop">五篇文章，五个阅读切入点<span>依据本地摘要撰写的示例 · 非实时输出</span></div><div class="chips"><button data-index="0" aria-pressed="true">全部</button>
 <button aria-pressed="false" data-index="1">分块预填充</button>
 <button aria-pressed="false" data-index="2">推测解码</button>

@@ -19,6 +19,12 @@ from personainsight.tools import registry
 from example.agent.runtime import Run
 from example.cli import run
 
+GUIDE = """1|分块预填充如何影响首字延迟？|对比连续批处理的实验结果，可以判断生成间隔和延迟之间的取舍。
+2|推测解码何时减少草稿长度？|文章比较动态方案的加速比，可以判断置信度变化带来的计算开销。
+3|路由怎样兼顾前缀缓存与负载均衡？|对比多副本推理服务的吞吐量，可以帮助选择请求分配策略。
+4|静态图捕获何时回退到即时执行？|文章分析了资源消耗和捕获尺寸之间的关系，便于评估部署成本。
+5|推理代理和引擎的首字延迟为何不同？|从排队耗时与链路追踪的对比，可以区分组件内部处理与等待。"""
+
 
 class RemoteDemoTests(TestCase):
     def setUp(self):
@@ -43,6 +49,7 @@ class RemoteDemoTests(TestCase):
             self.requests.append(request.url.path)
 
         client = httpx.AsyncClient
+        self.client = client
         self.enterContext(
             patch(
                 "example.remote.httpx.AsyncClient",
@@ -54,6 +61,7 @@ class RemoteDemoTests(TestCase):
             )
         )
         site = self.enterContext(patch.object(registry, "Site")).return_value
+        self.site = site
         site.uid = "100001"
         site.dataset = "extended"
         site.now = datetime.now(UTC)
@@ -96,6 +104,104 @@ class RemoteDemoTests(TestCase):
     def test_mcp_from_config(self):
         self.assertEqual(self.cli("profile")["interests"]["text"], "推理")
         self.assertEqual(set(self.requests), {"/mcp"})
+
+    def guide_requests(self, replies):
+        requests = []
+
+        def respond(request):
+            messages = json.loads(request.content)["messages"]
+            requests.append(
+                (messages[0]["content"], json.loads(messages[1]["content"]))
+            )
+            data = {"choices": [{"delta": {"content": next(replies)}}]}
+            return httpx.Response(
+                200, text=f"data: {json.dumps(data)}\n\ndata: [DONE]\n"
+            )
+
+        endpoint = self.enterContext(
+            patch("example.question_agent.agent.endpoint")
+        ).return_value
+        endpoint.model = "test"
+        endpoint.headers = {}
+        endpoint.chat_url = "https://test.invalid/chat/completions"
+        transport = self.enterContext(patch("example.question_agent.agent.httpx"))
+        transport.HTTPError = httpx.HTTPError
+        transport.AsyncClient.side_effect = lambda **kwargs: self.client(
+            transport=httpx.MockTransport(respond)
+        )
+        self.enterContext(patch("example.cli.configure"))
+        self.enterContext(
+            patch("example.agent.runtime.model", side_effect=AssertionError("planner"))
+        )
+        return requests
+
+    def test_guide_passes_whole_profile_without_planning(self):
+        from example.cli import MENU
+
+        self.site.profiles.return_value = {
+            "interests": {"text": "基础模型评测、智能体系统", "refs": ["a"]},
+            "identity_expertise": {"text": "研究组（工号 100001）", "refs": ["b"]},
+        }
+        requests = self.guide_requests(iter([GUIDE]))
+        result = self.cli("10", "--json")
+        self.site.profiles.assert_called_once()
+        self.retrieve.assert_not_called()
+        prompt, data = requests[0]
+        self.assertIn("尽量不要调用工具", prompt)
+        self.assertEqual(data["question"], MENU[-1])
+        self.assertEqual(len(data["articles"]), 5)
+        self.assertEqual(
+            data["profile"],
+            {
+                "interests": "基础模型评测、智能体系统",
+                "identity_expertise": "研究组（工号 [已隐藏]）",
+            },
+        )
+        self.assertEqual(result["call_stats"]["context_model_calls"], 0)
+        self.assertEqual(result["call_stats"]["tool_calls"], 1)
+        self.assertEqual(len(result["questions"]), 5)
+
+    def test_guide_supplement_once_across_retries(self):
+        self.retrieve.return_value = {
+            "version": "v1",
+            "items": [{"text": "正在评估推理延迟", "refs": ["a"]}],
+        }
+        requests = self.guide_requests(iter(["补查|current_focus\n"] * 3 + [GUIDE]))
+        result = self.cli("questions", "--json", "--tool-mode", "direct")
+        self.assertEqual(self.requests.count("/api/v1/tools/get_profile"), 1)
+        self.retrieve.assert_called_once()
+        filters = self.retrieve.call_args.args[1]
+        self.assertEqual(filters.knowledge_level, "observation")
+        self.assertEqual(filters.status, "active")
+        self.assertIn("当前任务", filters.IN["observation_direction"])
+        for prompt, data in requests[1:]:
+            self.assertIn("禁止调用工具", prompt)
+            self.assertEqual(
+                data["supplement"], {"current_focus": ["正在评估推理延迟"]}
+            )
+        self.assertEqual(result["call_stats"]["supplement_calls"], 1)
+        self.assertEqual(result["call_stats"]["guide_model_calls"], 4)
+
+    def test_guide_disabled_no_personal_data(self):
+        self.site.get.return_value = False
+        requests = self.guide_requests(iter(["补查|current_focus", GUIDE]))
+        self.cli("10", "--json")
+        self.site.profiles.assert_not_called()
+        self.retrieve.assert_not_called()
+        self.assertEqual(requests[0][1]["profile"], {})
+
+    def test_guide_level_two_only_reads_preferences(self):
+        self.retrieve.return_value = {
+            "version": "v1",
+            "items": [{"field": "preferences", "text": "优先工程案例", "refs": ["a"]}],
+        }
+        requests = self.guide_requests(iter([GUIDE]))
+        self.cli("10", "--level", "2", "--json")
+        self.site.profiles.assert_not_called()
+        self.retrieve.assert_called_once()
+        self.assertEqual(self.retrieve.call_args.args[1].model_key, "preferences")
+        self.assertEqual(requests[0][1]["profile"], {"preferences": "优先工程案例"})
+        self.assertIn("禁止调用工具", requests[0][0])
 
     def test_local_override(self):
         with (

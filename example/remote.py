@@ -153,6 +153,7 @@ class RemoteContext:
     def __init__(self, call, state):
         self.call = call
         self._subject = (state["uid"], state["dataset"])
+        self.uid = state["uid"]
         self.now = datetime.fromisoformat(state["now"]).astimezone(TZ)
         self.today = self.now.replace(hour=0, minute=0, second=0, microsecond=0)
         self.version = state["version"]

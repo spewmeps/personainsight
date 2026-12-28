@@ -57,7 +57,7 @@ class Console:
         self(f"【{stage}】{text}\n", stage)
 
     def profiles(self, fields):
-        names = [MODELS[k][0] for k in fields]
+        names = [MODELS[key][0] if key in MODELS else key for key in fields]
         self.event("送入模型", f"选用 {len(names)} 份画像 · " + "、".join(names))
 
     def context(self, name, content):
