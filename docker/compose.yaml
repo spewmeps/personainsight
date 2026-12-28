@@ -34,6 +34,11 @@ services:
       MEM0_DATA_DIR: /app/.demo-data
       DASHBOARD_URL: ${DASHBOARD_URL:-http://127.0.0.1:${MEM0_DASHBOARD_PORT:-28999}}
       MEM0_DB_DSN: "${MEM0_DB_DSN:-}"
+      MEM0_DB_NAME: "${MEM0_DB_NAME:-mem0}"
+      MEM0_DB_USER: "${MEM0_DB_USER:-mem0app}"
+      MEM0_DB_SCHEMA: "${MEM0_DB_SCHEMA:-mem0app}"
+      MEM0_SPARK_SCHEMA: "${MEM0_SPARK_SCHEMA:-spark}"
+      MEM0_DB_TIMEOUT: "${MEM0_DB_TIMEOUT:-5}"
       MEM0_DB_PORT: "${MEM0_DB_PORT:-25432}"
       MEM0_PROFILE_SCHEDULER: "${MEM0_PROFILE_SCHEDULER:-1}"
     ports:

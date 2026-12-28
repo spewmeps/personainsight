@@ -49,6 +49,34 @@ class ResourcesTest(TestCase):
         self.assertIn("START_WORKER=0", result.stdout)
         self.assertNotIn("hidden", result.stdout + result.stderr)
 
+    def test_database_names(self):
+        result = self.launch(
+            "MEM0_DB_NAME=demo_db\nMEM0_DB_USER=reader\nMEM0_DB_SCHEMA=app_data\n"
+            "MEM0_SPARK_SCHEMA=source_data\n",
+            "db",
+            MEM0_SPARK_SCHEMA="upstream",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            set(result.stdout.splitlines()),
+            {
+                "MEM0_DB_NAME=demo_db",
+                "MEM0_DB_USER=reader",
+                "MEM0_DB_SCHEMA=app_data",
+                "MEM0_SPARK_SCHEMA=upstream",
+                "MEM0_DB_PORT=25432",
+            },
+        )
+        for key in (
+            "MEM0_DB_NAME",
+            "MEM0_DB_USER",
+            "MEM0_DB_SCHEMA",
+            "MEM0_SPARK_SCHEMA",
+        ):
+            result = self.launch(f"{key}=bad;sql", "db")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(key, result.stderr)
+
     def test_local_db_only(self):
         result = self.launch(
             "MEM0_AUTO_API=0\nMEM0_AUTO_WORKER=0\nMEM0_AUTO_DASHBOARD=0"

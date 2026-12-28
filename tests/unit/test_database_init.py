@@ -55,6 +55,21 @@ class DatabaseInitTests(TestCase):
         self.assertNotIn("CREATE OR REPLACE", bundle)
         self.assertEqual(bundle.count("COMMIT;"), 1)
 
+    def test_configured_bundle(self):
+        from scripts.database.build_init_sql import build
+
+        bundle = build('"app_data"', '"app_role"', '"upstream"')
+        self.assertIn('SET LOCAL search_path TO "app_data";', bundle)
+        self.assertEqual(bundle.count(' OWNER TO "app_role";'), 27)
+        self.assertIn("WHERE schemaname='upstream'", bundle)
+        self.assertIn(
+            'CREATE SCHEMA IF NOT EXISTS "upstream" AUTHORIZATION spark;', bundle
+        )
+        self.assertIn('GRANT USAGE ON SCHEMA "upstream" TO "app_role";', bundle)
+        self.assertIn('PROCEDURE "upstream".mark_dirty', bundle)
+        self.assertNotIn("mem0app", bundle)
+        self.assertNotIn("spark.spark_ai_assistant", bundle)
+
     def test_navicat_vector_sql(self):
         from scripts.database.build_init_sql import DB, build_navicat
 

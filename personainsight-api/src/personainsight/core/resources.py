@@ -1,6 +1,7 @@
 """Runtime addresses shared by CLI, HTTP clients, server and local launchers."""
 
 import os
+import re
 from ipaddress import IPv4Address
 from urllib.parse import urlsplit
 
@@ -40,6 +41,17 @@ def local_url(hostname, port):
     return f"http://{'127.0.0.1' if hostname == '0.0.0.0' else hostname}:{port}"
 
 
+def db_identifier(key, default):
+    value = os.getenv(key, default)
+    if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", value):
+        raise ValueError(f"{key} 应为 1 至 63 位小写字母、数字或下划线，不能以数字开头")
+    return value
+
+
+DB_NAME = db_identifier("MEM0_DB_NAME", "mem0")
+DB_USER = db_identifier("MEM0_DB_USER", "mem0app")
+DB_SCHEMA = db_identifier("MEM0_DB_SCHEMA", "mem0app")
+SPARK_SCHEMA = db_identifier("MEM0_SPARK_SCHEMA", "spark")
 API_HOST = host("MEM0_API_HOST")
 API_PORT = number("MEM0_API_PORT", 28888)
 DASHBOARD_HOST = host("MEM0_DASHBOARD_HOST")

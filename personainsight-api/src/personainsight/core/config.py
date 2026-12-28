@@ -22,6 +22,19 @@ ROOT = Path(
     )
 ).resolve()
 load_dotenv(ROOT / ".env", override=False)
+# Only use database defaults from the template. Never import sample credentials.
+if (ROOT / ".env.example").is_file():
+    _defaults = dotenv_values(ROOT / ".env.example", interpolate=False)
+    for _key in (
+        "MEM0_DB_NAME",
+        "MEM0_DB_USER",
+        "MEM0_DB_SCHEMA",
+        "MEM0_SPARK_SCHEMA",
+        "MEM0_DB_PORT",
+        "MEM0_DB_TIMEOUT",
+    ):
+        if _defaults.get(_key):
+            os.environ.setdefault(_key, _defaults[_key])
 TZ = ZoneInfo("Asia/Shanghai")
 DEMO_DATASETS = ROOT / "example/datasets"
 DEMO = os.getenv("PERSONA_DEMO") == "1" and (DEMO_DATASETS / "fixtures").is_dir()

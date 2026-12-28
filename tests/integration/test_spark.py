@@ -6,6 +6,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from personainsight.core.config import configure, digest, encode
+from personainsight.core.resources import SPARK_SCHEMA
 from personainsight.models.registry import PROFILES
 from personainsight.repositories.database import transaction
 from personainsight.services.site import Site
@@ -29,7 +30,7 @@ def run():
         ]:
             cur.execute(f"CREATE TABLE {name} (LIKE {original} INCLUDING DEFAULTS)")
             cur.execute(
-                f"CREATE TRIGGER dirty BEFORE UPDATE OF {field} ON {name} FOR EACH ROW EXECUTE PROCEDURE spark.mark_dirty('{kind}')"
+                f"CREATE TRIGGER dirty BEFORE UPDATE OF {field} ON {name} FOR EACH ROW EXECUTE PROCEDURE \"{SPARK_SCHEMA}\".mark_dirty('{kind}')"
             )
     with transaction() as c:
         c.execute(f"ALTER TABLE {feed} DROP COLUMN source_id")

@@ -1,5 +1,15 @@
 # PersonaInsight 首次建表
 
+## 自定义模式与账号
+
+仓库内 SQL 使用默认名称。自定义部署时，在根目录 `.env` 填写应用表属主 `MEM0_DB_USER`、应用模式 `MEM0_DB_SCHEMA` 和来源模式 `MEM0_SPARK_SCHEMA`，保留独立的来源表属主角色 `spark`。在已安装后端的 Python 环境中执行以下命令，按需选择完整安装或仅来源表。请先连接正确的数据库，脚本不会创建数据库或迁移旧模式。
+
+```bash
+mkdir -p .runtime
+python scripts/database/build_init_sql.py --configured > .runtime/init_all.sql
+python scripts/database/build_init_sql.py --source > .runtime/spark.sql
+```
+
 ## 一份 SQL 创建全部 29 张表
 
 只需复制 [init_all.sql](init_all.sql)。在目标 openGauss 数据库中用有建模式、转移属主和授权权限的 DBA 账号整份执行。数据库及 `mem0app`、`spark` 角色需预先存在，脚本不创建账号或设置密码。需要 DataVec、BM25 和 PL/pgSQL，默认模型为 `text-embedding-v4`，向量维度为 1024。

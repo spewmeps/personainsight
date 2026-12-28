@@ -69,7 +69,7 @@ unix_socket_directory='$PWD/db'
 max_connections=50
 password_encryption_type=1
 EOF
-  printf 'local all postgres sha256\nlocal mem0 mem0app md5\n' >db/data/pg_hba.conf
+  printf 'local all postgres sha256\nlocal "%s" "%s" md5\n' "$MEM0_DB_NAME" "$MEM0_DB_USER" >db/data/pg_hba.conf
 fi
 umask 077
 if ! og gs_ctl status -D "$PWD/db/data" >/dev/null; then
@@ -85,8 +85,8 @@ if grep -qx "local all postgres trust" db/data/pg_hba.conf; then
   sleep 1
 fi
 if [[ ${1:-} == backup ]]; then
-  name="mem0-$(date -u +%Y%m%dT%H%M%SZ).dump"
-  og gs_dump --pipeline -h "$PWD/db" -p "$MEM0_DB_PORT" -F c -f "$PWD/db/$name" mem0 <db/pw
+  name="${MEM0_DB_NAME}-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  og gs_dump --pipeline -h "$PWD/db" -p "$MEM0_DB_PORT" -F c -f "$PWD/db/$name" "$MEM0_DB_NAME" <db/pw
   og gs_restore -l "$PWD/db/$name" >/dev/null
   mkdir -p ../backups
   mv "db/$name" "../backups/$name"
@@ -98,21 +98,21 @@ if [[ ! -s ../og.password ]]; then
 fi
 if [[ ! -e db/provisioned ]]; then
   admin() { og gsql -2 -X -At -h "$PWD/db" -p "$MEM0_DB_PORT" -d postgres -c "$1" <db/pw; }
-  if [[ $(admin "select count(*) from pg_roles where rolname='mem0app'") == 0 ]]; then
-    printf "CREATE USER mem0app PASSWORD '%s';\n" "$(cat ../og.password)" | sql postgres
+  if [[ $(admin "select count(*) from pg_roles where rolname='$MEM0_DB_USER'") == 0 ]]; then
+    printf "CREATE USER \"%s\" PASSWORD '%s';\n" "$MEM0_DB_USER" "$(cat ../og.password)" | sql postgres
   fi
-  if [[ $(admin "select count(*) from pg_database where datname='mem0'") == 0 ]]; then
-    echo "CREATE DATABASE mem0 OWNER mem0app DBCOMPATIBILITY 'PG';" | sql postgres
+  if [[ $(admin "select count(*) from pg_database where datname='$MEM0_DB_NAME'") == 0 ]]; then
+    echo "CREATE DATABASE \"$MEM0_DB_NAME\" OWNER \"$MEM0_DB_USER\" DBCOMPATIBILITY 'PG';" | sql postgres
   fi
-  echo "CREATE SCHEMA IF NOT EXISTS mem0app AUTHORIZATION mem0app;" | sql mem0
+  echo "CREATE SCHEMA IF NOT EXISTS \"$MEM0_DB_SCHEMA\" AUTHORIZATION \"$MEM0_DB_USER\";" | sql "$MEM0_DB_NAME"
   echo "password_encryption_type=2" >>db/data/postgresql.conf
   og gs_ctl reload -D "$PWD/db/data"
   touch db/provisioned
 fi
-source_query() { og gsql -2 -X -At -v ON_ERROR_STOP=1 -h "$PWD/db" -p "$MEM0_DB_PORT" -d mem0 -c "$1" <db/pw; }
-if [[ $(source_query "SELECT count(*) FROM pg_tables WHERE schemaname='spark' AND tablename IN ('spark_ai_assistant_user_portrait','spark_ai_assistant_user_portrait_feed')") != 2 ]]; then
+source_query() { og gsql -2 -X -At -v ON_ERROR_STOP=1 -h "$PWD/db" -p "$MEM0_DB_PORT" -d "$MEM0_DB_NAME" -c "$1" <db/pw; }
+if [[ $(source_query "SELECT count(*) FROM pg_tables WHERE schemaname='$MEM0_SPARK_SCHEMA' AND tablename IN ('spark_ai_assistant_user_portrait','spark_ai_assistant_user_portrait_feed')") != 2 ]]; then
   if [[ $(source_query "SELECT count(*) FROM pg_roles WHERE rolname='spark'") == 0 ]]; then
-    printf "CREATE ROLE spark NOLOGIN PASSWORD 'Sp!9%s';\n" "$(openssl rand -hex 12)" | sql mem0
+    printf "CREATE ROLE spark NOLOGIN PASSWORD 'Sp!9%s';\n" "$(openssl rand -hex 12)" | sql "$MEM0_DB_NAME"
   fi
-  sql mem0 < ../../db/external/spark.sql
+  ../../.venv/bin/python ../../scripts/database/build_init_sql.py --source | sql "$MEM0_DB_NAME"
 fi

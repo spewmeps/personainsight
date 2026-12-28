@@ -66,9 +66,15 @@ make install
 
 ```dotenv
 MEM0_DB_DSN=
+MEM0_DB_NAME=mem0
+MEM0_DB_USER=mem0app
+MEM0_DB_SCHEMA=mem0app
+MEM0_SPARK_SCHEMA=spark
 MEM0_DB_PORT=25432
 MEM0_AUTO_DB=1
 ```
+
+进程环境变量优先于根目录 `.env`，缺少的库名、用户名、模式、端口和超时使用 `.env.example` 默认值。外部连接的库名和账号由 DSN 决定。两种连接都使用 `MEM0_DB_SCHEMA` 指定应用模式，使用 `MEM0_SPARK_SCHEMA` 指定来源模式。名称限 1 至 63 位小写英文字母、数字和下划线，首位不能是数字。已有库按实际名称填写，配置变更不会迁移数据或修改已有账号。变更后重启 API、Worker 和模拟器，容器需重新创建。
 
 运行 `make up` 或 `make dev` 时，[启动器](../../compose.sh) 自动调用[本机数据库脚本](../../scripts/database/run_opengauss.sh)，首次下载并校验 openGauss Lite 8.0.0-RC1 B012，创建 `mem0` 库、`mem0app` 用户和同名模式，并准备 `spark` 角色及两张空来源表。这个候选版本用于单机测试。数据在 `.runtime/og8/db/data`，应用密码在 `.runtime/og.password`。容器通过[本机覆盖文件](../../docker/compose.local.yaml)挂载 Unix 套接字和应用密码。
 
@@ -119,7 +125,7 @@ MEM0_AUTO_DB=1
    MEM0_DB_TIMEOUT=5
    ```
 
-5. 以应用账号连接目标库，执行 `SELECT current_database(), current_user, current_schema();`。示例配置应返回 `mem0 / mem0app / mem0app`。如果模式不一致，先核对账号的 `search_path` 再启动应用。
+5. 以应用账号连接目标库，执行 `SELECT current_database(), current_user, current_schema();`。示例配置应返回 `mem0 / mem0app / mem0app`。应用连接会显式设置 `search_path`，请确认账号对 `MEM0_DB_SCHEMA` 有访问权限。自定义名称的建表脚本见 [数据库说明](../../db/README.md)。
 
 ## 首次安装建表
 

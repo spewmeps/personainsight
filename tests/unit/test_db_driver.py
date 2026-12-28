@@ -28,6 +28,8 @@ class DriverTests(TestCase):
             ),
             patch.object(database, "driver") as load,
         ):
+            cursor = load.return_value.connect.return_value.cursor.return_value.__enter__.return_value
+            cursor.fetchone.return_value = (database.DB_SCHEMA,)
             database.connect()
             load.return_value.connect.assert_called_once_with(
                 "host=db",
@@ -38,6 +40,18 @@ class DriverTests(TestCase):
             conn = Mock()
             self.assertIs(db_driver.atomic(conn), conn.transaction.return_value)
             conn.transaction.assert_called_once()
+
+    def test_reject_missing_app_schema(self):
+        with patch.object(database, "_open_connection") as open_db:
+            conn = open_db.return_value
+            cur = conn.cursor.return_value.__enter__.return_value
+            cur.fetchone.return_value = ("public",)
+            with (
+                patch.object(database, "DB_SCHEMA", "missing"),
+                self.assertRaisesRegex(RuntimeError, "MEM0_DB_SCHEMA"),
+            ):
+                database.connect()
+            conn.close.assert_called_once()
 
     def test_batch_preserves_parameters(self):
         cur = Mock()

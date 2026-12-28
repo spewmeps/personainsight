@@ -95,7 +95,7 @@ MCP_ALLOWED_HOSTS=persona.example.com
 
 ## 定时写入 Spark 来源数据
 
-在项目根目录激活已安装依赖的 Python 环境，确认 `.env` 中的 `MEM0_DB_DSN` 指向测试库。账号需要对 `spark.spark_ai_assistant_user_portrait` 和 `spark.spark_ai_assistant_user_portrait_feed` 有查询、插入及画像更新权限。脚本不建表，不依赖 API、模型或前端。
+在项目根目录激活已安装依赖的 Python 环境，确认 `.env` 中的 `MEM0_DB_DSN` 指向测试库。模拟器和 Worker 共用 `MEM0_DB_SCHEMA` 和 `MEM0_SPARK_SCHEMA`。可用 `python -m example check-db --debug` 核对连接和模式。以下示例使用默认来源模式，账号需要对 `spark.spark_ai_assistant_user_portrait` 和 `spark.spark_ai_assistant_user_portrait_feed` 有查询、插入及画像更新权限。脚本不建表，不依赖 API、模型或前端。
 
 在 Linux 或 WSL2 中，从项目根目录运行 `example/` 下的管理脚本。如果已进入 `example/` 目录，可省略命令中的 `example/` 前缀。启动后立即写入一批，终端关闭后继续运行。
 
@@ -277,7 +277,7 @@ curl -N http://127.0.0.1:28888/v1/ask \
 
 ## 手动同步 Spark 画像与行为
 
-从项目根目录运行，使用根目录 `.env` 的数据库、模型和租户配置。确认 `MEM0_TENANT` 与 `MEM0_SOURCE_TENANT` 一致。来源为 `spark.spark_ai_assistant_user_portrait` 和 `spark.spark_ai_assistant_user_portrait_feed`。命令会实际写入、调用模型并在发布成功后回写 `is_flash`，不会注入示例数据。建议先验证单个业务 UID。
+从项目根目录运行，使用根目录 `.env` 的数据库、模型和租户配置。确认 `MEM0_TENANT` 与 `MEM0_SOURCE_TENANT` 一致。默认来源为 `spark.spark_ai_assistant_user_portrait` 和 `spark.spark_ai_assistant_user_portrait_feed`。命令会实际写入、调用模型并在发布成功后回写 `is_flash`，不会注入示例数据。建议先验证单个业务 UID。
 
 ```bash
 # 只同步指定用户，首次读取快照，后续处理增量

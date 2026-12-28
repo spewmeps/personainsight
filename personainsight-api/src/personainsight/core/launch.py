@@ -18,7 +18,13 @@ def settings(service):
     if service == "db":
         if external:
             raise ValueError("已配置外部数据库，跳过本地 openGauss")
-        return {"MEM0_DB_PORT": r.DB_PORT}
+        return {
+            "MEM0_DB_PORT": r.DB_PORT,
+            "MEM0_DB_NAME": r.DB_NAME,
+            "MEM0_DB_USER": r.DB_USER,
+            "MEM0_DB_SCHEMA": r.DB_SCHEMA,
+            "MEM0_SPARK_SCHEMA": r.SPARK_SCHEMA,
+        }
     values = {
         "MEM0_DASHBOARD_HOST": r.DASHBOARD_HOST,
         "MEM0_DASHBOARD_PORT": r.DASHBOARD_PORT,

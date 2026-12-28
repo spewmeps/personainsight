@@ -8,7 +8,14 @@ from time import monotonic
 
 import psycopg2
 from personainsight.core.config import ROOT
-from personainsight.core.resources import DB_PORT, SERVER_URL
+from personainsight.core.resources import (
+    DB_NAME,
+    DB_PORT,
+    DB_SCHEMA,
+    DB_USER,
+    SERVER_URL,
+    SPARK_SCHEMA,
+)
 from personainsight.repositories.database import connect
 from personainsight.repositories.db_driver import (
     driver,
@@ -22,7 +29,7 @@ from psycopg2.extensions import parse_dsn
 def database_target():
     dsn = os.getenv("MEM0_DB_DSN")
     if not dsn:
-        return f"本地 Unix socket，port={DB_PORT} dbname=mem0 user=mem0app"
+        return f"本地 Unix socket，port={DB_PORT} dbname={DB_NAME} user={DB_USER}"
     try:
         params = parse_dsn(dsn)
     except psycopg2.Error:
@@ -113,7 +120,7 @@ class Diagnostics:
 
 
 def check_db(debug):
-    debug.log("开始数据库连接和认证")
+    debug.log(f"开始数据库连接和认证，应用模式={DB_SCHEMA}，来源模式={SPARK_SCHEMA}")
     with closing(connect()) as conn, conn.cursor() as cur:
         if use_gaussdb():
             debug.log(f"认证成功，服务端协议版本={conn.pgconn.protocol_version}")

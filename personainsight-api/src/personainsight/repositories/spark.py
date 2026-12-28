@@ -1,9 +1,10 @@
 """Source contract shared by the one-time importer and the worker."""
 
 from personainsight.core.config import digest
+from personainsight.core.resources import SPARK_SCHEMA
 from personainsight.models.registry import SOURCES
 
-PROFILE = "spark.spark_ai_assistant_user_portrait"
+PROFILE = f'"{SPARK_SCHEMA}".spark_ai_assistant_user_portrait'
 FEED = PROFILE + "_feed"
 
 TYPES = {s.name: s.feed_type for s in SOURCES.values() if s.feed_type}

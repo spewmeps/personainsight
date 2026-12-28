@@ -11,7 +11,7 @@ from sqlalchemy.pool import QueuePool
 
 from personainsight.core.config import number
 from personainsight.core.credentials import RUNTIME
-from personainsight.core.resources import DB_PORT
+from personainsight.core.resources import DB_NAME, DB_PORT, DB_SCHEMA, DB_USER
 from personainsight.migrations import collection_name, create_vector_table, ddl
 from personainsight.migrations.spark_tables import rename_plan, rename_tables
 from personainsight.repositories.db_driver import atomic, driver, use_gaussdb
@@ -28,7 +28,7 @@ APP_MODULES = (
 )
 
 
-def connect():
+def _open_connection():
     timeout = number("MEM0_DB_TIMEOUT", 5)
     dbapi = driver()
     if use_gaussdb():
@@ -45,13 +45,28 @@ def connect():
     return dbapi.connect(
         host=os.getenv("MEM0_SOCKET_DIR") or str(RUNTIME / "og8/db"),
         port=DB_PORT,
-        dbname="mem0",
-        user="mem0app",
+        dbname=DB_NAME,
+        user=DB_USER,
         connect_timeout=timeout,
         password=Path(os.getenv("MEM0_DB_PASSWORD_FILE") or RUNTIME / "og.password")
         .read_text()
         .strip(),
     )
+
+
+def connect():
+    conn = _open_connection()
+    try:
+        with atomic(conn), conn.cursor() as cur:
+            cur.execute(f'SET search_path TO "{DB_SCHEMA}", public')
+            # A missing or inaccessible schema silently falls through to public.
+            cur.execute("SELECT current_schema()")
+            if cur.fetchone()[0] != DB_SCHEMA:
+                raise RuntimeError(f"MEM0_DB_SCHEMA={DB_SCHEMA} 不存在或无访问权限")
+    except BaseException:
+        conn.close()
+        raise
+    return conn
 
 
 @lru_cache(maxsize=1)

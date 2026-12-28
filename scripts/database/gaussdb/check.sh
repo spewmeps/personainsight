@@ -26,10 +26,12 @@ print('Python',sys.version.split()[0],'gaussdb',gaussdb.__version__,'华为 libp
 if sys.argv[2]=='--load-only': sys.exit(0)
 if sys.argv[2]: sys.exit('仅支持 --load-only 或省略该选项')
 from dotenv import dotenv_values
-dsn=os.getenv('MEM0_DB_DSN') or dotenv_values(Path.cwd()/'.env').get('MEM0_DB_DSN')
+config=dotenv_values(Path.cwd()/'.env')
+dsn=os.getenv('MEM0_DB_DSN', config.get('MEM0_DB_DSN'))
+timeout=int(os.getenv('MEM0_DB_TIMEOUT', config.get('MEM0_DB_TIMEOUT', '5')))
 if not dsn: sys.exit('未找到 MEM0_DB_DSN，请在项目根目录运行。')
 try:
-    with gaussdb.connect(dsn,connect_timeout=5,autocommit=True) as db:
+    with gaussdb.connect(dsn,connect_timeout=timeout,autocommit=True) as db:
         with db.cursor() as cur:
             cur.execute('SELECT 1')
             if cur.fetchone()!=(1,):sys.exit('查询结果异常')
