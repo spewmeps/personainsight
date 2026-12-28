@@ -51,6 +51,33 @@ class DemoApiTests(TestCase):
         self.start.assert_called_once()
         self.assertIn("已自动启动", self.messages[-1])
 
+    def test_restart_stops_before_start(self):
+        with (
+            patch.object(api, "_stop_local_api") as stop,
+            patch.object(api, "_probe", side_effect=["未监听", "就绪"]),
+        ):
+            api.ensure_api(self.messages.append, restart=True)
+        stop.assert_called_once()
+        self.start.assert_called_once()
+
+    def test_restart_refuses_external_service(self):
+        with (
+            patch.object(api, "_probe", return_value="就绪"),
+            self.assertRaisesRegex(RuntimeError, "原启动方式"),
+        ):
+            api.ensure_api(self.messages.append, restart=True)
+        self.start.assert_not_called()
+
+    def test_restart_refuses_unrelated_pid(self):
+        (api.RUNTIME / "mem0.pid").write_text(str(api.os.getpid()))
+        with (
+            patch.object(api.os, "kill") as kill,
+            self.assertRaisesRegex(RuntimeError, "拒绝重启"),
+        ):
+            api.ensure_api(self.messages.append, restart=True)
+        kill.assert_not_called()
+        self.start.assert_not_called()
+
     def test_concurrent_start(self):
         with patch.object(api, "_probe", side_effect=["未监听", "就绪"]):
             api.ensure_api(self.messages.append)

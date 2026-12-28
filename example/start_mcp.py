@@ -69,25 +69,42 @@ def check_mcp(client):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="后台启动本机 MCP 或仅检查运行状态")
+    parser = argparse.ArgumentParser(
+        description="后台启动、重启本机 MCP 或仅检查运行状态"
+    )
     parser.add_argument(
-        "action", choices=["start", "status"], nargs="?", default="start"
+        "action", choices=["start", "restart", "status"], nargs="?", default="start"
     )
     action = parser.parse_args().action
     try:
         with httpx.Client(base_url=SERVER_URL, timeout=5, trust_env=False) as client:
-            if action == "start":
-                ensure_api(lambda message: print(message, flush=True))
+            if action != "status":
+                ensure_api(
+                    lambda message: print(message, flush=True),
+                    restart=action == "restart",
+                )
             else:
                 state = _probe(client)
                 if state != "就绪":
                     raise RuntimeError(f"后端{state}")
             names = check_mcp(client)
     except (RuntimeError, OSError, httpx.HTTPError, ValueError, KeyError) as exc:
-        label = "启动或检查失败" if action == "start" else "状态检查失败"
+        label = {
+            "start": "启动或检查失败",
+            "restart": "重启或检查失败",
+            "status": "状态检查失败",
+        }[action]
         raise SystemExit(f"MCP {label}（{SERVER_URL}/mcp）：{exc}") from None
-    label = "启动成功，" if action == "start" else ""
+    label = {"start": "启动成功，", "restart": "重启成功，", "status": ""}[action]
     print(f"MCP {label}运行正常  {SERVER_URL}/mcp")
+    print(
+        "鉴权检查："
+        + (
+            "工号模式"
+            if "X-Persona-UID" in client.headers
+            else "令牌模式（未验证工号可用）"
+        )
+    )
     print(f"可用工具：{names}")
 
 

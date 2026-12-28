@@ -3,6 +3,7 @@
 import errno
 import fcntl
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -26,6 +27,7 @@ def _probe(client):
             if path == "/health" and SERVER_URL == f"http://127.0.0.1:{API_PORT}":
                 with socket.socket() as probe:
                     try:
+                        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                         probe.bind(("127.0.0.1", API_PORT))
                     except OSError:
                         pass
@@ -118,7 +120,43 @@ def _relay(offset, progress):
     return offset
 
 
-def ensure_api(progress, *, debug=False):
+def _stop_local_api(progress, deadline):
+    pid_file = RUNTIME / "mem0.pid"
+    if not pid_file.exists():
+        return
+    value = pid_file.read_text().strip()
+    if not value.isdecimal() or not 1 < int(value) <= 2**31 - 1:
+        raise RuntimeError("无效的 .runtime/mem0.pid，拒绝重启")
+    pid = int(value)
+    proc = Path("/proc") / value
+    try:
+        args = (proc / "cmdline").read_bytes().split(b"\0")
+        if args != [b""]:
+            if (proc / "cwd").resolve() != ROOT or args[1:] != [
+                b"-m",
+                b"example.api",
+                b"",
+            ]:
+                raise RuntimeError(f"PID={pid} 不属于本项目的本地 API，拒绝重启")
+            env = (proc / "environ").read_bytes().split(b"\0")
+            port = next(
+                (v.partition(b"=")[2] for v in env if v.startswith(b"MEM0_API_PORT=")),
+                b"28888",
+            )
+            if port != str(API_PORT).encode():
+                raise RuntimeError(f"PID={pid} 使用其他端口，请核对 MEM0_API_PORT")
+            progress(f"正在停止本地 API，PID={pid}")
+            os.kill(pid, signal.SIGTERM)
+            while (proc / "cmdline").read_bytes():
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"等待本地 API 停止超时，PID={pid}")
+                time.sleep(0.1)
+    except (FileNotFoundError, ProcessLookupError):
+        pass
+    pid_file.unlink(missing_ok=True)
+
+
+def ensure_api(progress, *, debug=False, restart=False):
     url = urlsplit(SERVER_URL)
     local = (
         url.scheme == "http"
@@ -132,7 +170,9 @@ def ensure_api(progress, *, debug=False):
     next_report = started + 5
     progress(f"检查 PersonaInsight API {SERVER_URL} 的 /health 和 /ready")
     with httpx.Client(base_url=SERVER_URL, timeout=3, trust_env=False) as client:
-        state = _probe(client)
+        if restart and not local:
+            raise RuntimeError("仅支持重启本机 Demo API")
+        state = None if restart else _probe(client)
         if state == "就绪":
             progress("PersonaInsight API 已启动并就绪，复用现有服务")
             return
@@ -141,10 +181,18 @@ def ensure_api(progress, *, debug=False):
                 f"PersonaInsight API {SERVER_URL} {state}，请检查配置的后端服务，仅自动启动本机 Demo API"
             )
         with _startup_lock(deadline):
+            if restart:
+                _stop_local_api(progress, deadline)
             state = _probe(client)
+            if restart and state != "未监听":
+                raise RuntimeError(
+                    "端口已有非本脚本管理的服务，请通过原启动方式重启（如 Docker Compose）"
+                )
             child = None
             if state == "未监听":
-                progress("本地 PersonaInsight API 未启动，正在后台启动，日志见 .runtime/mem0.log")
+                progress(
+                    "本地 PersonaInsight API 未启动，正在后台启动，日志见 .runtime/mem0.log"
+                )
                 log = RUNTIME / "mem0.log"
                 offset = log.stat().st_size if log.exists() else 0
                 child = _start()

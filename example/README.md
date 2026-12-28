@@ -15,8 +15,11 @@
 
 ```bash
 ./example/start_mcp.sh         # 后台启动或复用已有后端，检查 MCP
+./example/start_mcp.sh restart # 重启本项目的本机 API，重新读取配置
 ./example/start_mcp.sh status  # 仅检查，不启动
 ```
+
+启动时读取项目根目录的 `.env`，已有环境变量优先。修改配置后请用 `restart`，普通启动会复用已有后端。重启会短暂中断该 API 的其他请求。未运行时直接启动，Docker 等外部服务请通过原部署方式重启。仅在可信隔离环境需要工号访问时设置 `MCP_UID_ENABLED=1`，如已设置 `PERSONA_TOKEN`，可用 `PERSONA_TOKEN= ./example/start_mcp.sh status` 临时忽略令牌，确认输出显示“鉴权检查：工号模式”。
 
 MCP 由后端提供，默认地址为 `http://127.0.0.1:28888/mcp`，可用 `MEM0_API_PORT` 修改端口。脚本只连接本机，检查 `/health`、`/ready`、MCP 初始化和工具列表，不查询用户数据。成功返回 0，失败返回非零。新启动的后端日志在 `.runtime/mem0.log`。
 
