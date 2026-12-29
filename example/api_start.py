@@ -156,14 +156,29 @@ def _stop_local_api(progress, deadline):
     pid_file.unlink(missing_ok=True)
 
 
-def ensure_api(progress, *, debug=False, restart=False):
+def _local_api():
     url = urlsplit(SERVER_URL)
-    local = (
+    return (
         url.scheme == "http"
         and url.hostname in ("localhost", "127.0.0.1")
         and (url.port or 80) == API_PORT
         and API_HOST == "127.0.0.1"
     )
+
+
+def stop_api(progress):
+    if not _local_api():
+        raise RuntimeError("仅支持停止本机 Demo API")
+    deadline = time.monotonic() + number("MEM0_START_TIMEOUT", 300)
+    with _startup_lock(deadline):
+        _stop_local_api(progress, deadline)
+        with httpx.Client(base_url=SERVER_URL, timeout=3, trust_env=False) as client:
+            if _probe(client) != "未监听":
+                raise RuntimeError("API 端口仍被占用，请通过原启动方式停止服务")
+
+
+def ensure_api(progress, *, debug=False, restart=False):
+    local = _local_api()
     started = time.monotonic()
     timeout = number("MEM0_START_TIMEOUT", 300)
     deadline = started + timeout

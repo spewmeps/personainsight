@@ -51,6 +51,22 @@ class DemoApiTests(TestCase):
         self.start.assert_called_once()
         self.assertIn("已自动启动", self.messages[-1])
 
+    def test_deploy_stop_does_not_restart(self):
+        with (
+            patch.object(api, "_stop_local_api") as stop,
+            patch.object(api, "_probe", return_value="未监听"),
+        ):
+            api.stop_api(self.messages.append)
+        stop.assert_called_once()
+        self.start.assert_not_called()
+
+    def test_deploy_stop_refuses_unmanaged_api(self):
+        with (
+            patch.object(api, "_probe", return_value="就绪"),
+            self.assertRaisesRegex(RuntimeError, "端口仍被占用"),
+        ):
+            api.stop_api(self.messages.append)
+
     def test_restart_stops_before_start(self):
         with (
             patch.object(api, "_stop_local_api") as stop,

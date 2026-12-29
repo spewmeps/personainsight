@@ -150,6 +150,15 @@ MEM0_AUTO_DB=1
 
 ### 旧库升级到版本 5
 
+**本机 Conda 服务 + 远端数据库**：使用原服务的系统账号，在项目根目录激活原 Conda 环境，保留原 `.env` 及 `MEM0_DB_DSN`。不需要 Docker、项目根目录的 `.venv` 或 `make install`。先检查版本，再由 DBA 确认备份并停止其他写入进程：
+
+```bash
+./deploy.sh --conda --check
+./deploy.sh --conda --backup-confirmed
+```
+
+第一条命令只检查依赖、配置和远端库版本。第二条会停止本项目管理的 Worker、API 和前端，执行版本 4 → 5 迁移或校验现有版本 5，再依次运行 `bash example/run_demo.sh start-api`、`bash start_worker.sh` 和 `bash start_frontend.sh`。如需停服后自动备份，将 `--backup-confirmed` 换为 `--backup-hook /绝对路径/备份脚本`。备份或迁移失败时本地服务保持停止，请修复后重试。非 base Conda 环境且根目录没有可用 `.venv` 时自动选择此模式；可显式指定 `--compose`。
+
 已有标准 Compose 部署可在项目根目录运行 `./deploy.sh --check` 做本机配置检查，然后在维护窗口选择一种方式：
 
 - 本机 openGauss（数据库已运行，使用 root）：`./deploy.sh`。自动备份到 `.runtime/backups/`。
