@@ -9,6 +9,35 @@
 
 生产镜像不包含本目录。客户端示例直接调用已部署的接口，样本导入和 Agent 联调仅用于测试环境。
 
+## 独立上下文检索 Agent
+
+[context_agent.py](context_agent.py) 使用 LangChain `create_agent` 判断是否需要个人数据。需要时，模型根据站点时间调用只读工具，按需补查并选择证据编号。程序按编号返回已发布的事实、记忆、观察和画像，不生成业务回答。刚发生的行为要等同步和发布后才能查到。
+
+在根目录 `.env` 配置支持工具调用的模型（`LLM_MODEL`、`LLM_BASE_URL`、`LLM_API_KEY`），从项目根目录运行以下命令。
+
+```bash
+python -m example.context_agent '什么是向量数据库？'
+python -m example.context_agent --uid 100001 '我上周每天浏览了多少篇文章？'
+python -m example.context_agent --uid 100001 '结合最近的阅读行为和当前工作，推荐学习方向'
+```
+
+在异步函数中也可以直接调用。
+
+```python
+from example.context_agent import run_context_agent
+
+result = await run_context_agent(uid="100001", question="我最近关注哪些技术？")
+for level in result["knowledge_levels"]:
+    print(level, result["context"][level])
+```
+
+- `needs_context=false` 时跳过 MCP。需要查询但个性化关闭时返回 `status="disabled"`。
+- `context` 固定包含 `fact`、`memory`、`observation`、`profile` 四个列表。`knowledge_levels` 列出选中证据所属的层。画像从 `context.profile` 读取。
+- 精确查询事实时，`fact_pages` 保留各页查询条件、总数、分组和分页信息。只查统计时 `context.fact` 可以为空。
+- `missing` 记录模型报告的资料缺口。`stats` 中的 `retrieval_rounds` 和 `tool_calls` 统计检索轮次和查询次数，不计身份和版本校验。
+
+固定使用 MCP，读取 [mcp.toml](mcp.toml) 的服务、鉴权和 `[context_agent]` 配置。默认首轮最多并行 4 项、补查 2 项、合计 6 项。请将示例工号替换为可信调用方绑定的数字工号。令牌模式需设置 `require_uid=false` 和 `PERSONA_TOKEN`，调用时传 `uid=None`。服务需允许 `get_agent_state`、`query_user_data` 和 `search_memories`。模型会收到检索结果用于选取证据，请使用获准处理用户数据的模型服务。
+
 ## 后台启动本机 MCP
 
 在项目根目录执行以下命令。需先配置好本地 Demo 的 Python 环境和数据库，或已有运行中的 Compose 后端。
