@@ -155,12 +155,14 @@ class RemoteDemoTests(TestCase):
             self.assertEqual("[标题](URL)" in prompt, bool(payload["content"]))
             if not payload["content"]:
                 self.assertIn("仅画像探索 100%", prompt)
+                self.assertIn("不能只列技术名词", prompt)
+                self.assertIn("建议25～50字", prompt)
                 self.assertNotIn("[1]", prompt)
                 self.assertNotIn("混排", prompt)
             elif payload["scene_type"] == "home":
                 self.assertIn("文章结合画像 80%（约4条）", prompt)
                 self.assertIn("仅画像探索 20%（约1条）", prompt)
-                self.assertIn("让个性化体现在选题上", prompt)
+                self.assertIn("在 recommend 里直接点出读者的具体任务或兴趣", prompt)
                 self.assertNotIn("首字延迟", prompt)
             elif payload["scene_type"] == "column":
                 self.assertIn("文章结合画像 60%（约3条）", prompt)
@@ -260,7 +262,7 @@ class RemoteDemoTests(TestCase):
         self.assertEqual(len(inputs), 5)
         self.assertEqual(self.site.profiles.call_count, 4)
 
-    def test_standalone_detail_links_and_length(self):
+    def test_standalone_detail_links_preserve_long_recommendations(self):
         from example.question_recommend_agent import run_question_recommend_agent
 
         title = "多副本部署场景下的推理路由和负载均衡实践"
@@ -280,13 +282,14 @@ class RemoteDemoTests(TestCase):
         response = [
             {"recommend": "[2]如何分配任务？", "question": "如何分配任务？"},
             {"recommend": "[1]如何选择路由？", "question": "请阅读[2]，如何选择路由？"},
-            {"recommend": "[1]" + "长" * 40, "question": "长" * 50 + "？"},
-            {"recommend": "[1|路由评测]" + "长" * 40, "question": "怎样评估路由？"},
+            {"recommend": "[1]" + "长" * 60, "question": "长" * 60 + "？"},
+            {"recommend": "[1|路由评测]" + "长" * 60, "question": "怎样评估路由？"},
             {
                 "recommend": "[1|推理路由]如何兼顾缓存与负载？",
                 "question": f"阅读{title}，如何兼顾缓存与负载？",
             },
             {"recommend": "[1]如何避免热点？", "question": "如何避免热点？"},
+            {"recommend": "[1]" + "vLLM、SGLang 和 GPUWorks " * 10 + "如何选型？", "question": "如何验证英文标题？"},
         ]
 
         def respond(request):
@@ -316,10 +319,14 @@ class RemoteDemoTests(TestCase):
                     None, rows, "detail", count=7, use_profile=False
                 )
             )
-        self.assertEqual(len(cards), 3)
-        self.assertIn("怎样评估路由？", cards[0]["recommend"])
-        self.assertIn("[推理路由](https://example.org/1)", cards[1]["recommend"])
-        self.assertIn(f"[{title}](https://example.org/1)", cards[2]["recommend"])
+        self.assertEqual(len(cards), 5)
+        link = f"[{title}](https://example.org/1)"
+        self.assertEqual(cards[0]["recommend"], link + "长" * 60)
+        self.assertTrue(cards[0]["question"].endswith("长" * 60 + "？"))
+        self.assertEqual(cards[1]["recommend"], "[路由评测](https://example.org/1)" + "长" * 60)
+        self.assertIn("[推理路由](https://example.org/1)", cards[2]["recommend"])
+        self.assertIn(link, cards[3]["recommend"])
+        self.assertEqual(cards[4]["recommend"], response[-1]["recommend"].replace("[1]", link))
         for card in cards:
             self.assertIn(f"[{title}](https://example.org/1)", card["question"])
             self.assertNotIn("…", card["question"])
@@ -327,6 +334,8 @@ class RemoteDemoTests(TestCase):
     def test_standalone_content_validation(self):
         from example.question_recommend_agent import run_question_recommend_agent
 
+        with self.assertRaisesRegex(ValueError, "首页每次最多"):
+            asyncio.run(run_question_recommend_agent(None, [], count=11, use_profile=False))
         for content, error in [
             ("旧版文本", TypeError),
             ([], ValueError),

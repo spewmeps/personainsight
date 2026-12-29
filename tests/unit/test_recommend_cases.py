@@ -155,6 +155,13 @@ class RecommendationCasesTests(TestCase):
             )
             path = directory / "cases.json"
             rows = json.loads(path.read_text())
+            for key, value, message in (
+                ("count", 11, "首页每次最多"),
+                ("profile", ["U01", "U02"], "一个用户编号"),
+            ):
+                path.write_text(json.dumps([{**rows[0], key: value}]))
+                with self.assertRaisesRegex(ValueError, message):
+                    load_cases(directory)
             rows[0]["count"] = 7
             path.write_text(json.dumps(rows))
             self.assertEqual(preview("H01")[0]["count"], 7)
@@ -185,12 +192,13 @@ class RecommendationCasesTests(TestCase):
             self.assertEqual(concise.count("### 有画像"), 2)
             self.assertEqual(concise.count("### 无画像"), 1)
             self.assertEqual(concise.count(card["question"]), 11)
+            self.assertIn("#### H06 · 无文章，仅画像探索 · U04 Agent 应用开发工程师", concise)
+            self.assertIn("#### D03-N · DeepInfer 通用阅读", concise)
             for excluded in (
                 "## 栏目",
                 "模拟错误",
                 "## 输入",
                 "执行时间",
-                "D03",
                 "批次汇总",
             ):
                 self.assertNotIn(excluded, concise)
@@ -211,6 +219,24 @@ class RecommendationCasesTests(TestCase):
                 self.assertIn(f"{row['elapsed_ms']} ms", text)
             for value in (*card.values(), "模拟错误", "批次汇总"):
                 self.assertIn(value, text)
+
+    def test_home_report_restarts_numbering_per_user(self):
+        from example.run_recommend_cases import write_output_only
+
+        _, users, cases = load_cases(DEFAULT_DATA)
+        rows = [
+            dict(case, role=users[case["profile"]]["role"],
+                 recommendations=[{"recommend": "推荐", "question": "问题"}] * 5)
+            for case in cases if case["id"] in ("H01", "H02")
+        ]
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "only.md"
+            write_output_only(path, rows)
+            report = path.read_text(encoding="utf-8")
+        self.assertEqual(report.count("1. **推荐语**"), 2)
+        self.assertNotIn("6. **推荐语**", report)
+        self.assertIn("U01 AI 系统架构师", report)
+        self.assertIn("U02 高级推理工程师", report)
 
     def test_explicit_output_formats(self):
         with (

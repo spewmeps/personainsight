@@ -72,6 +72,10 @@ def load_cases(directory):
             or case["count"] <= 0
         ):
             raise ValueError(f"{cid} 场景或数量不合法")
+        if case["scene"] == "home" and case["count"] > 10:
+            raise ValueError(f"{cid} 首页每次最多生成 10 条推荐")
+        if case["profile"] is not None and not isinstance(case["profile"], str):
+            raise ValueError(f"{cid} 每条用例只能指定一个用户编号或 null")
         if case["profile"] is not None and case["profile"] not in users:
             raise ValueError(f"{cid} 画像不存在")
         if case["articles"] == "*":
@@ -170,20 +174,24 @@ def write_output_only(path, results):
             if not selected:
                 continue
             lines.extend([f"### {mode}", ""])
-            cards = (card for row in selected for card in row["recommendations"])
-            for number, card in enumerate(cards, 1):
-                prefix = f"{number}. "
-                indent = " " * len(prefix)
-                recommend = " ".join(card["recommend"].splitlines())
-                question = " ".join(card["question"].splitlines())
-                lines.extend(
-                    [
-                        f"{prefix}**推荐语**　{recommend}",
-                        "",
-                        f"{indent}**下发问题**　{question}",
-                        "",
-                    ]
-                )
+            for row in selected:
+                label = f"{row['id']} · {row['name']}"
+                if enabled:
+                    label += f" · {row['profile']} {row['role']}"
+                lines.extend([f"#### {label}", ""])
+                for number, card in enumerate(row["recommendations"], 1):
+                    prefix = f"{number}. "
+                    indent = " " * len(prefix)
+                    recommend = " ".join(card["recommend"].splitlines())
+                    question = " ".join(card["question"].splitlines())
+                    lines.extend(
+                        [
+                            f"{prefix}**推荐语**　{recommend}",
+                            "",
+                            f"{indent}**下发问题**　{question}",
+                            "",
+                        ]
+                    )
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -212,6 +220,7 @@ async def execute_cases(articles, users, cases, *, report=None):
         user = users.get(case["profile"])
         inputs = agent_input(case, articles, users)
         record = {**case, "user": user["name"] if user else None}
+        record["role"] = user.get("role", "") if user else None
         record["started_at"] = (
             datetime.now().astimezone().isoformat(timespec="milliseconds")
         )

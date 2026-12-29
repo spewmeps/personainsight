@@ -47,6 +47,8 @@ async def run_question_recommend_agent(
     def prepare(state):
         if scene_type not in scenes or type(count) is not int or count < 1:
             raise ValueError("scene_type 需为 home、column 或 detail，count 需为正整数")
+        if scene_type == "home" and count > 10:
+            raise ValueError("首页每次最多生成 10 条推荐")
         if not isinstance(content, list):
             raise TypeError("content 应为文章列表")
         if not isinstance(column_name, str):
@@ -231,9 +233,14 @@ async def run_question_recommend_agent(
         ]
         if profile:
             guidance.append(
-                "优先解决当前工作与目标，再考虑兴趣。按专业能力调整深度，按偏好选择案例、对比或原理。让个性化体现在选题上，无需每条提到用户。"
+                "优先解决当前工作与目标，再考虑兴趣。按专业能力调整深度，按偏好选择案例、对比或原理。有明确关联时，在 recommend 里直接点出读者的具体任务或兴趣，并说明能解决什么问题。不要把关联只留在 question 里。不要把缺少某项经验当成学习意愿。"
                 "只有明确的时间证据才能说‘最近关注’。没有具体联系时，直接讲文章价值，不替读者设定兴趣。"
             )
+            if scene_type == "home":
+                guidance.append(
+                    "先找能直接帮读者做当前决策的内容，放在最前面。有匹配文章时，首条可用‘结合你对…的关注，推荐阅读…’引出具体收获。"
+                    "其他条目换用实际难题或取舍来提问。文章与任务只有宽泛的领域重合时，优先改为基于画像的探索。"
+                )
         if sources:
             guidance.append(
                 "从摘要找出实际讨论的主题。未给结论时请读者总结、比较或核实，不预设某项收益、损失或反常现象一定存在。"
@@ -270,21 +277,21 @@ async def run_question_recommend_agent(
             else:
                 guidance.append(
                     "优先单篇，只有两三篇能共同回答一个问题时才联读并逐篇引用。优先写读者真正想做的选择、应用和收益。"
-                    "别用‘聚焦某策略’‘关注某方案’这类空泛导语。可先提出具体问题再引出文章，也可直接说读完能学到什么。读一遍，删掉不增加信息的前缀和重复术语。"
+                    "从实际困难切入或点明读完能做出什么判断。避免整组重复同一句式。"
                 )
         if profile and (not sources or scene_type != "detail"):
             guidance.append(
                 "仅画像探索应来自明确兴趣，提出有主题和范围的独立检索请求，不带文章编号，不声称已找到内容。"
-                "文章关联弱时可增加探索；若只有表达偏好，优先推荐文章。"
+                "每条探索的 recommend 都要点明画像里的实际场景和想解决的问题，让读者知道点开能获得哪些案例、方法或对比。面向读者直接提问，把检索指令留给 question。文章关联弱时可增加探索。若只有表达偏好，优先推荐文章。"
             )
         guidance.append(
-            "先写一句可独立下发的 question，再提炼为 recommend。recommend 只写一个短问题或一句简短请求，目标20字，最多40字。禁止问完再附一段介绍或答案。"
-            "标题简称也计入长度，建议4到8字，保留核心技术名即可。除简称外尽量不超过18字。"
+            "recommend 是读者点击前看到的邀请。用完整自然的一句话说明具体场景和探索价值，不能只列技术名词、关键词或栏目标题。question 用读者口吻写成简洁、可独立下发的请求。"
+            "recommend 建议25～50字，以自然完整地说清一个要点为先，技术名称和必要背景可以保留。不要为缩短句子删掉关键背景，也不要凑字或承诺没有依据的收益。"
             "核对回答 question 能否兑现 recommend 的承诺，保持主题、对象、时间和任务一致。只输出 JSON，不输出分析。"
         )
-        sample = {"recommend": "一个短问题", "question": "读者的提问或请求"}
+        sample = {"recommend": "在具体工作中，怎样兼顾两个实际目标？", "question": "读者的提问或请求"}
         if sources:
-            sample["recommend"] = "[1|文章简称]一个短问题？"
+            sample["recommend"] = "具体场景中，[1|文章简称]的方法能解决什么问题？"
             guidance.append(
                 "每条文章推荐的 recommend 必须含 [编号|文章简称]，否则无法绑定原文，整条作废。"
                 "编号填写对应文章的数字 id，简称写实际短题名。"
@@ -377,10 +384,6 @@ async def run_question_recommend_agent(
                 topic = min(tags, key=len, default="相关技术")
             scope = column if column.endswith("栏目") else column + "栏目"
             preview = f"{scope}本周有哪些关于{topic}的工程实践？"
-            if len(preview) > 40:
-                preview = f"本栏目本周有哪些关于{topic}的实践？"
-            if len(preview) > 40:
-                preview = "本栏目本周有哪些相关工程实践？"
             cards.append(
                 {
                     "recommend": preview,
@@ -467,21 +470,6 @@ async def run_question_recommend_agent(
             question_ids = [int(value) for value, _ in marker.findall(question)]
             if question_ids and set(question_ids) != set(ids):
                 continue
-            if len(plain) + sum(map(len, labels.values())) > 40:
-                preview = (
-                    question
-                    if question_ids
-                    else question + "".join(f"[{value}]" for value in links)
-                )
-                if (
-                    len(
-                        marker.sub(lambda match, names=labels: names[match[1]], preview)
-                    )
-                    > 40
-                ):
-                    continue
-                text = preview
-
             card["recommend"] = marker.sub(
                 lambda match, bound=links: bound[match[1]], text
             )
