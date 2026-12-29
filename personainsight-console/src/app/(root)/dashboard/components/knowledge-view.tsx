@@ -67,6 +67,7 @@ type Catalog = {
   subject: string;
   version: string;
   as_of: string;
+  updated_at?: Partial<Record<Level, string | null>>;
   count: number;
   active: number;
   groups: Group[];
@@ -94,6 +95,31 @@ type Publication = {
   memories: Record<string, Claim>;
   documents: Record<string, Record<string, unknown>>;
 };
+const updateFormat = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function LastUpdate({ value }: { value?: string | null }) {
+  const date = value ? new Date(value) : null;
+  return (
+    <small>
+      最后更新{" "}
+      {date && Number.isFinite(date.getTime()) ? (
+        <time dateTime={value ?? undefined} className="whitespace-nowrap">
+          {updateFormat.format(date).replaceAll("/", "-")}
+        </time>
+      ) : (
+        "暂无记录"
+      )}
+    </small>
+  );
+}
+
 const tabs = [
   {
     level: "source",
@@ -455,6 +481,7 @@ function Panel({
                 {counts[t.level]} {t.unit}
               </small>
               <small>{t.desc}</small>
+              <LastUpdate value={cat.updated_at?.[t.level]} />
             </div>
             <ArrowRight size={16} />
           </Link>

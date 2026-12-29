@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from personainsight.core.config import DEFAULT_USER, encode
+from personainsight.core.config import DEFAULT_USER, encode, timestamp
 from personainsight.engine.lifecycle.policy import category, deadline, evaluate
 from personainsight.engine.observations import CATEGORIES, catalog
 from personainsight.engine.profiles import block_filter
@@ -13,6 +13,26 @@ from personainsight.security.identity import require_admin
 from personainsight.services.site import Site
 
 router = APIRouter(prefix="/site", tags=["site"])
+
+
+def last_updates(site, published):
+    # Basic profile data is listed separately from the website records.
+    (source_time,) = site.execute(
+        """SELECT max(created_at) FROM spark_persona_core_source_change_log
+           WHERE owner_id=%s AND source_id<>%s""",
+        (site.owner, site.identity_id),
+    ).fetchone()
+    updates = dict.fromkeys(("memory", "observation", "profile"))
+    for claim in (published or {}).get("memories", {}).values():
+        level = claim["kind"]
+        if level not in updates:
+            continue
+        value = claim.get("metadata", {}).get("updated_time")
+        if value:
+            changed = timestamp(value)
+            if updates[level] is None or changed > updates[level]:
+                updates[level] = changed
+    return {"source": source_time, **updates}
 
 
 @router.get("/sources", dependencies=[Depends(require_admin)])
@@ -67,6 +87,7 @@ def sources(
             for k in keys[offset : offset + limit]
         ]
         published = site.get("published")
+        updates = last_updates(site, published) if source is None else None
         if version != site.version():
             raise HTTPException(409, "数据已变更，请刷新")
         if (
@@ -81,6 +102,7 @@ def sources(
             "sync": site.sync_status(version),
             "version": version,
             "as_of": site.now,
+            "updated_at": updates,
             "count": sum(counts.values()),
             "active": sum(active.values()),
             "records": records,
