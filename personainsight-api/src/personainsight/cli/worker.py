@@ -7,7 +7,7 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 
 ROOT = Path.cwd()
 STATE = ROOT / ".runtime"
@@ -86,6 +86,12 @@ def tenant_status(*, quiet=False):
                 (tenant,),
             )
             recent = cur.fetchone()
+            from personainsight.workers import backlog
+
+            print(
+                "当前同步进度 "
+                + backlog.queue_message(backlog.queue_summary(cur, tenant, time()))
+            )
         if recent:
             state, started, age = recent
             print(

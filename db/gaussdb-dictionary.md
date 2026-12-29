@@ -47,7 +47,7 @@
 | `is_flash` | `smallint` | 是 | `0` | 同步标记，0 待处理，1 已确认。业务列更新时触发器置 0 |
 | `del_flag` | `smallint` | 是 | `0` | 软删除标记，0 有效，1 删除并在同步时撤回 |
 | `update_time` | `character varying(255)` | 是 | `(pg_systimestamp())::character varying` | 源行更新时间，以字符串保存，调度按时间解析 |
-| `last_login_time` | `bigint` | 是 | — | 上游最近登录时间戳，初始化调度兼容 Unix 秒和毫秒 |
+| `last_login_time` | `varchar(255)` | 是 | — | 上游最近登录时间，支持 Unix 秒、毫秒或 ISO 8601 日期时间字符串 |
 
 **数据库约束**
 

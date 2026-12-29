@@ -177,7 +177,7 @@ class DatabaseTests(TestCase):
                 uid = int(uuid4().hex[:14], 16)
                 c.execute(
                     f"INSERT INTO {backlog.PROFILE}(uid,w3id,name,last_login_time) VALUES(%s,'test','test',%s)",
-                    (uid, int(now * 1000)),
+                    (uid, str(now * 1000)),
                 )
                 backlog.scan(c, tenant, p, now + 2)
                 backlog.scan(c, tenant, p, now + 3)

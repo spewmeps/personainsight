@@ -14,6 +14,53 @@ from personainsight.workers.monitor import summary
 
 @skipUnless(os.getenv("TEST_PROFILE_DB") == "1", "requires openGauss")
 class MonitorTests(TestCase):
+    def test_sync_progress_log(self):
+        from time import time
+
+        from personainsight.workers import dispatch, policy
+
+        tenant = uuid4().hex
+        worker = dispatch.Dispatcher(tenant, policy.file_policy(), None)
+        self.addCleanup(worker.pool.shutdown)
+        with transaction() as c:
+            c.execute("SAVEPOINT progress_log")
+            try:
+                with self.assertLogs(dispatch.progress, level="INFO") as logs:
+                    worker.report("forecast")
+                self.assertIn("待同步=0", logs.output[0])
+                now = time()
+                for i, state in enumerate(("queued", "queued", "running", "failed")):
+                    c.execute(
+                        """INSERT INTO spark_persona_core_schedule_queue
+                        (owner_id,tenant_id,user_id,dataset,priority_level,source_kind,first_seen_at,last_seen_at,ready_at,retry_at,state)
+                        VALUES(%s,%s,%s,'extended',3,'local',1,2,3,%s,%s)""",
+                        (
+                            tenant + str(i),
+                            tenant,
+                            str(i),
+                            now + 600 if i == 1 else 0,
+                            state,
+                        ),
+                    )
+                for age in (10, 20, 70):
+                    c.execute(
+                        """INSERT INTO spark_persona_core_schedule_execution
+                        (tenant_id,user_id,priority_level,started_at) VALUES(%s,'42',3,%s)""",
+                        (tenant, now - age),
+                    )
+                with self.assertLogs(dispatch.progress, level="INFO") as logs:
+                    worker.report("forecast")
+                line = logs.output[0]
+                self.assertIn(
+                    "队列总数=4 待同步=2（已到执行时间=1 等待合并或重试=1）", line
+                )
+                self.assertIn("运行中=1 已失败=1 逾期=0", line)
+                self.assertIn(
+                    "近1分钟常规派发=2 近10分钟UID已用=1/300 剩余UID额度=299", line
+                )
+            finally:
+                c.execute("ROLLBACK TO progress_log")
+
     def test_generation_tasks(self):
         tenant = uuid4().hex
         owner = prefix(tenant, "extended") + "42"

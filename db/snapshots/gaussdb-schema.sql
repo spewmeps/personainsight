@@ -661,7 +661,7 @@ CREATE TABLE spark_ai_assistant_user_portrait (
     is_flash smallint DEFAULT 0,
     del_flag smallint DEFAULT 0,
     update_time character varying(255) DEFAULT (pg_systimestamp())::character varying,
-    last_login_time bigint,
+    last_login_time varchar(255),
     CONSTRAINT spark_ai_assistant_user_portrait_del_flag_check CHECK ((del_flag = ANY (ARRAY[0, 1]))),
     CONSTRAINT spark_ai_assistant_user_portrait_is_flash_check CHECK ((is_flash = ANY (ARRAY[0, 1])))
 )
@@ -1354,7 +1354,7 @@ COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.portrait_data IS '完�
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.is_flash IS '同步标记，0 待处理，1 已确认。业务列更新时触发器置 0';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.del_flag IS '软删除标记，0 有效，1 删除并在同步时撤回';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.update_time IS '源行更新时间，以字符串保存，调度按时间解析';
-COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.last_login_time IS '上游最近登录时间戳，初始化调度兼容 Unix 秒和毫秒';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.last_login_time IS '上游最近登录时间，支持 Unix 秒、毫秒或 ISO 8601 日期时间字符串';
 
 COMMENT ON TABLE spark.spark_ai_assistant_user_portrait_feed IS '用户行为源表。每行表示一次行为。按 uid 汇入用户快照，id 是行为行标识，业务对象可被多次引用。';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.id IS '源行为主键，样本导入使用负数';

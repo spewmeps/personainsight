@@ -140,7 +140,7 @@ def read(site, *, delta=False, feed_keys=None, issues=None, invalid=None):
                 if w3id:
                     identity["w3id"] = w3id
                 if login is not None:
-                    identity["last_login_time"] = login
+                    identity["last_login_time"] = str(login)
                 if isinstance(data.get("所在部门"), str):
                     identity["department"] = data["所在部门"]
                 docs[site.identity_id] = identity or {"uid": site.uid}

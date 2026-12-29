@@ -28,7 +28,8 @@ class SimulatorTests(TestCase):
                 {**self.data, "users": users[start : start + 5]}, random.Random(start)
             )
             self.assertEqual(len({row[0] for row in batch}), 5)
-            for *_, events in batch:
+            for *_, login, events in batch:
+                self.assertRegex(login, r"^[0-9]{13}$")
                 self.assertEqual({e[3] for e in events}, set(range(1, 12)))
                 self.assertTrue(all(0 < len(e[-1]) <= 255 for e in events))
 
@@ -41,7 +42,7 @@ class SimulatorTests(TestCase):
             patch.multiple(spark, **tables),
         ):
             cur.execute("""CREATE TEMP TABLE llm_users_test(uid bigint primary key,w3id varchar,name varchar,
-            portrait_data jsonb,update_time varchar,last_login_time bigint,is_flash smallint,del_flag smallint)""")
+            portrait_data jsonb,update_time varchar,last_login_time varchar(255),is_flash smallint,del_flag smallint)""")
             cur.execute("""CREATE TEMP TABLE llm_feed_test(id bigint primary key,uid bigint,update_time varchar,type smallint,
             uni_entity_id varchar(255),entity_context varchar(255),is_flash smallint,del_flag smallint)""")
             rows = sim.batch(self.data, random.Random(15))
@@ -60,6 +61,7 @@ class SimulatorTests(TestCase):
                 )
                 docs, marks, _ = spark.read(site, delta=True)
                 self.assertEqual(len(marks), 12)
+                self.assertRegex(docs["identity"]["last_login_time"], r"^[0-9]{13}$")
                 self.assertEqual(
                     {
                         doc["activity_type"]

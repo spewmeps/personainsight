@@ -88,7 +88,7 @@ def batch(data, rng, batch_size=5):
                 user["name"],
                 portrait,
                 at(0),
-                int(now.timestamp() * 1000),
+                str(int(now.timestamp() * 1000)),
                 feeds,
             )
         )

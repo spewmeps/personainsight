@@ -49,7 +49,7 @@ ORDER BY table_schema, table_name, ordinal_position;
 
 | 表 | 本次 SQL 涉及的重点字段 | 项目预期类型 |
 | --- | --- | --- |
-| 画像来源表 | uid、last_login_time、del_flag | bigint、bigint、smallint |
+| 画像来源表 | uid、last_login_time、del_flag | bigint、varchar(255)、smallint |
 | 行为来源表 | uid、type、del_flag、update_time | bigint、smallint、smallint、varchar(255) |
 | 用户活跃表 | owner_id、accessed_at | text、double precision |
 | 同步状态表 | owner_id、key、value | text |
@@ -91,29 +91,32 @@ LIMIT 30;
 
 ### 3.2 画像表：复现登录时间计算
 
-源码按阈值区分秒和毫秒。以下查询用聚合触发计算，避免返回所有用户明细：
+调度器按字符串格式区分 Unix 秒、毫秒和日期时间。以下查询用聚合触发计算，避免返回所有用户明细：
 
 ```sql
 SELECT max(CASE
-               WHEN last_login_time > 100000000000 THEN last_login_time / 1000
-               ELSE coalesce(last_login_time, 0)
-           END) AS latest_login
+    WHEN trim(last_login_time::text) ~ '^[0-9]{10}$' THEN last_login_time::double precision
+    WHEN trim(last_login_time::text) ~ '^[0-9]{13}$' THEN last_login_time::double precision / 1000.0
+    WHEN trim(last_login_time::text) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+        THEN coalesce(extract(epoch from last_login_time::text::timestamptz), 0)
+    ELSE 0
+END) AS latest_login
 FROM spark2012_sit.spark_ai_assistant_user_portrait
 WHERE coalesce(del_flag, 0) = 0;
 ```
 
-若失败，先单独验证 `del_flag` 条件。若实际登录时间为字符列，再筛选非数字值：
+若失败，先单独验证 `del_flag` 条件。再筛选格式异常的值：
 
 ```sql
 SELECT uid, last_login_time
 FROM spark2012_sit.spark_ai_assistant_user_portrait
 WHERE last_login_time IS NOT NULL
   AND (trim(last_login_time::text) = ''
-       OR trim(last_login_time::text) !~ '^[0-9]+$')
+       OR trim(last_login_time::text) !~ '^([0-9]{10}$|[0-9]{13}$|[0-9]{4}-[0-9]{2}-[0-9]{2})')
 LIMIT 30;
 ```
 
-如果实际类型已经是 bigint，不需要排查该列中的非数字字符串。纯数字字符串仍需核对数值范围和时间单位。
+初筛仅检查格式。日期前缀正确但日期无效时，上面的直接转换仍可能报错，Worker 会回退到安全解析并将无效登录时间按 0 处理。
 
 ### 3.3 两组查询都通过
 

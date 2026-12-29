@@ -20,6 +20,14 @@ SOURCE_EPOCH = """CASE
     ELSE extract(epoch from coalesce(update_time::timestamptz,current_timestamp))
 END"""
 
+LOGIN_EPOCH = """CASE
+    WHEN trim(last_login_time::text) ~ '^[0-9]{10}$' THEN last_login_time::double precision
+    WHEN trim(last_login_time::text) ~ '^[0-9]{13}$' THEN last_login_time::double precision / 1000.0
+    WHEN trim(last_login_time::text) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+        THEN coalesce(extract(epoch from last_login_time::text::timestamptz), 0)
+    ELSE 0
+END"""
+
 
 def install(cur):
     cur.execute(ddl("05_profile.sql"))
@@ -55,12 +63,15 @@ def source_query(cur, sql, params):
         BEGIN
             RETURN raw_value::timestamptz;
         EXCEPTION WHEN data_exception OR feature_not_supported THEN
-            RETURN current_timestamp;
+            RETURN NULL;
         END; $$""")
         cur.execute(
             sql.replace(
                 "update_time::timestamptz",
                 "pg_temp.persona_source_time(update_time::text)",
+            ).replace(
+                "last_login_time::text::timestamptz",
+                "pg_temp.persona_source_time(last_login_time::text)",
             ),
             params,
         )
@@ -80,7 +91,7 @@ def seed(cur, tenant, p, now):
     if cur.fetchone():
         return
     cutoff = now - cfg.lookback_days * 86400
-    # A single snapshot fixes membership. Login timestamps may be seconds or milliseconds.
+    # A single snapshot fixes membership.
     source_query(
         cur,
         f"""INSERT INTO spark_persona_core_schedule_queue(owner_id,tenant_id,user_id,dataset,priority_level,source_kind,batch_id,
@@ -89,8 +100,7 @@ def seed(cur, tenant, p, now):
           CASE WHEN x.agent>=%s THEN 0 WHEN x.viewed>=%s THEN 1 ELSE 2 END,%s,%s,
           CASE WHEN x.recent>=%s THEN %s ELSE %s END,%s,x.recent
         FROM (SELECT p.uid,%s||p.uid::text AS owner_id,a.accessed_at agent,f.viewed,
-          greatest(coalesce(a.accessed_at,0),coalesce(f.viewed,0),
-           CASE WHEN p.last_login_time>100000000000 THEN p.last_login_time/1000 ELSE coalesce(p.last_login_time,0) END) recent
+          greatest(coalesce(a.accessed_at,0),coalesce(f.viewed,0),{LOGIN_EPOCH}) recent
           FROM {PROFILE} p LEFT JOIN (
             SELECT uid,max({SOURCE_EPOCH}) viewed FROM {FEED}
             WHERE type=1 AND coalesce(del_flag,0)=0 GROUP BY uid
@@ -365,26 +375,42 @@ def scan(cur, tenant, p, now):
     )
 
 
-def record_scan(cur, tenant, started, interval, *, source_pending=None):
-    """Persist the scan itself, including empty scans, without creating a user job."""
-    now = time()
-    if source_pending is None:
-        cur.execute(
-            """SELECT
+def queue_summary(cur, tenant, now):
+    """Count tasks by state. Readiness here only considers the two time gates."""
+    cur.execute(
+        """SELECT count(*), count(CASE WHEN due_at<%s THEN 1 END), min(first_seen_at),
           count(CASE WHEN state='queued' AND ready_at<=%s AND retry_at<=%s THEN 1 END),
           count(CASE WHEN state='queued' THEN 1 END),
           count(CASE WHEN state='running' THEN 1 END),
           count(CASE WHEN state='failed' THEN 1 END)
           FROM spark_persona_core_schedule_queue WHERE tenant_id=%s""",
-            (now, now, tenant),
-        )
-        ready, queued, running, failed = cur.fetchone()
-        details = {
-            "ready": ready,
-            "waiting": queued - ready,
-            "running": running,
-            "failed": failed,
-        }
+        (now, now, now, tenant),
+    )
+    total, late, oldest, ready, queued, running, failed = cur.fetchone()
+    return {
+        "pending": total,
+        "overdue": late,
+        "oldest": oldest,
+        "queued": queued,
+        "ready": ready,
+        "waiting": queued - ready,
+        "running": running,
+        "failed": failed,
+    }
+
+
+def queue_message(summary):
+    return (
+        "队列总数={pending} 待同步={queued}（已到执行时间={ready} 等待合并或重试={waiting}）"
+        " 运行中={running} 已失败={failed} 逾期={overdue}"
+    ).format(**summary)
+
+
+def record_scan(cur, tenant, started, interval, *, source_pending=None):
+    """Persist the scan itself, including empty scans, without creating a user job."""
+    now = time()
+    if source_pending is None:
+        details = queue_summary(cur, tenant, now)
     else:
         details = {"source_pending": source_pending}
     details["interval_seconds"] = interval
@@ -394,6 +420,7 @@ def record_scan(cur, tenant, started, interval, *, source_pending=None):
         VALUES(%s,'scan','succeeded',%s,%s,%s)""",
         (tenant, started, time(), json.dumps(details)),
     )
+    return details
 
 
 def latest_scan(cur, tenant):

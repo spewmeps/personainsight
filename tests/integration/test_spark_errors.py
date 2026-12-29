@@ -2,6 +2,7 @@
 
 import os
 from contextlib import closing
+from pathlib import Path
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from uuid import uuid4
@@ -49,7 +50,7 @@ class SparkErrors(TestCase):
         database.initialize()
         with database.transaction() as c:
             c.execute(
-                """CREATE TABLE portrait(uid bigint primary key,w3id text,name text,portrait_data jsonb,last_login_time bigint,update_time text,del_flag int default 0,is_flash int default 0)"""
+                """CREATE TABLE portrait(uid bigint primary key,w3id text,name text,portrait_data jsonb,last_login_time varchar(255),update_time text,del_flag int default 0,is_flash int default 0)"""
             )
             c.execute(
                 """CREATE TABLE feed(id bigint primary key,uid bigint,type int,uni_entity_id text,entity_context text,update_time text,del_flag int default 0,is_flash int default 0)"""
@@ -99,6 +100,43 @@ class SparkErrors(TestCase):
             cur.execute("""SELECT last_seen_at FROM spark_persona_core_schedule_queue
                            WHERE user_id='41'""")
             self.assertEqual(cur.fetchall(), [(1798441712.123,)])
+
+    def test_login_migration(self):
+        path = Path(__file__).resolve().parents[2] / "db/external/migrate_last_login_time.sql"
+        sql = path.read_text().replace("spark.", self.tenant + ".")
+        # Keep both runs inside the isolated test transaction.
+        sql = sql.split("BEGIN;", 1)[1].strip().removesuffix("COMMIT;")
+        with database.transaction() as c:
+            c.execute("""CREATE TABLE spark_ai_assistant_user_portrait(
+                last_login_time bigint, is_flash smallint DEFAULT 1)""")
+            c.execute("""INSERT INTO spark_ai_assistant_user_portrait(last_login_time)
+                         VALUES (1798441707123), (NULL)""")
+            c.execute("""CREATE FUNCTION login_dirty() RETURNS trigger AS $$
+                BEGIN NEW.is_flash := 0; RETURN NEW; END; $$ LANGUAGE plpgsql""")
+            c.execute("""CREATE TRIGGER portrait_changed BEFORE UPDATE OF last_login_time
+                         ON spark_ai_assistant_user_portrait FOR EACH ROW
+                         EXECUTE PROCEDURE login_dirty()""")
+            c.execute(sql)
+            c.execute(sql)
+            c.execute("""SELECT last_login_time FROM spark_ai_assistant_user_portrait
+                         ORDER BY last_login_time NULLS LAST""")
+            self.assertEqual(c.fetchall(), [("1798441707123",), (None,)])
+            c.execute("""UPDATE spark_ai_assistant_user_portrait
+                         SET last_login_time='2026-12-28' RETURNING is_flash""")
+            self.assertEqual(c.fetchall(), [(0,), (0,)])
+
+    def test_login_epoch(self):
+        with database.transaction() as c:
+            c.execute("""INSERT INTO portrait(uid,last_login_time) VALUES
+                (42,' 1798441707 '),(43,'1798441707123'),(44,'2026-12-28T15:08:27+08:00'),
+                (45,'  '),(46,'invalid'),(47,'2026-02-30'),(48,repeat('9',255))""")
+            rows = backlog.source_query(
+                c, f"SELECT {backlog.LOGIN_EPOCH} FROM portrait ORDER BY uid", ()
+            )
+            self.assertEqual(
+                [row[0] for row in rows],
+                [0, 1798441707, 1798441707.123, 1798441707, 0, 0, 0, 0],
+            )
 
     def test_bad_time_does_not_abort_scan(self):
         with database.transaction() as c:

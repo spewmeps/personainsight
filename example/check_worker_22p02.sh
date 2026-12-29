@@ -30,7 +30,7 @@ from personainsight.core.resources import DB_SCHEMA, SPARK_SCHEMA
 from personainsight.repositories.database import connect
 from personainsight.repositories.db_driver import atomic, sqlstate
 from personainsight.repositories.spark import FEED, PROFILE
-from personainsight.workers.backlog import SOURCE_EPOCH
+from personainsight.workers.backlog import LOGIN_EPOCH, SOURCE_EPOCH
 
 failures = []
 
@@ -101,13 +101,12 @@ with closing(connection) as conn:
     check("画像表：删除标记筛选",
           f"SELECT count(*) AS profiles FROM {PROFILE} WHERE coalesce(del_flag, 0) = 0")
     check("画像表：登录时间换算", f"""
-        SELECT max(CASE WHEN last_login_time > 100000000000 THEN last_login_time / 1000
-                        ELSE coalesce(last_login_time, 0) END) AS latest_login
+        SELECT max({LOGIN_EPOCH}) AS latest_login
         FROM {PROFILE} WHERE coalesce(del_flag, 0) = 0
     """)
-    suspicious("画像表：非数字登录时间初筛", PROFILE, "uid, last_login_time",
+    suspicious("画像表：登录时间格式初筛", PROFILE, "uid, last_login_time",
                """last_login_time IS NOT NULL AND
-               (trim(last_login_time::text) = '' OR trim(last_login_time::text) !~ '^[0-9]+$')""")
+               (trim(last_login_time::text) = '' OR trim(last_login_time::text) !~ '^([0-9]{10}$|[0-9]{13}$|[0-9]{4}-[0-9]{2}-[0-9]{2})')""")
 
 if failures:
     raise SystemExit("\n未通过：" + "、".join(failures) + "。请对照 doc/worker-startup-22p02.md 排查。")

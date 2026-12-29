@@ -25,6 +25,7 @@ from personainsight.workers.execution import admission
 from personainsight.workers.pools import Resources
 
 log = logging.getLogger(__name__)
+progress = log.getChild("progress")
 
 
 @dataclass
@@ -484,7 +485,7 @@ class Dispatcher:
             with schedule_step("扫描待同步的用户和来源变更"):
                 backlog.scan(c, self.tenant, self.p, started)
             with schedule_step("保存本轮扫描结果"):
-                backlog.record_scan(
+                details = backlog.record_scan(
                     c, self.tenant, started, self.p.daily.scan_minutes * 60
                 )
             c.execute(
@@ -492,6 +493,9 @@ class Dispatcher:
                 (self.tenant, time() - 7200),
             )
         self.next_scan = monotonic() + self.p.daily.scan_minutes * 60
+        progress.info(
+            "同步扫描完成 租户=%s %s", self.tenant, backlog.queue_message(details)
+        )
         if self.on_scan:
             self.on_scan(self)
 
@@ -501,13 +505,7 @@ class Dispatcher:
             if kind == "checkpoint":
                 with schedule_step("核对未确认的变更并补入队列"):
                     recovered = backlog.reconcile(c, self.tenant, self.p, now)
-            c.execute(
-                """SELECT count(*),sum(CASE WHEN due_at<%s THEN 1 ELSE 0 END),min(first_seen_at)
-              FROM spark_persona_core_schedule_queue WHERE tenant_id=%s""",
-                (now, self.tenant),
-            )
-            total, late, oldest = c.fetchone()
-            summary = {"pending": total, "overdue": late or 0, "oldest": oldest}
+            summary = backlog.queue_summary(c, self.tenant, now)
             if kind == "checkpoint":
                 summary["recovered"] = recovered
             c.execute(
@@ -545,19 +543,29 @@ class Dispatcher:
             )
             summary["calls_last_hour"] = c.fetchone()[0]
             c.execute(
-                """SELECT count(DISTINCT user_id) FROM spark_persona_core_schedule_execution
+                """SELECT count(DISTINCT user_id), count(CASE WHEN started_at>%s THEN 1 END)
+                FROM spark_persona_core_schedule_execution
                 WHERE tenant_id=%s AND started_at>%s AND priority_level>=0""",
-                (self.tenant, now - 600),
+                (now - 60, self.tenant, now - 600),
             )
-            summary["uids_last_10m"] = c.fetchone()[0]
+            summary["uids_last_10m"], summary["dispatched_last_minute"] = c.fetchone()
             summary["uid_limit_10m"] = self.p.model.uid_limit_10m
             c.execute(
                 """INSERT INTO spark_persona_core_schedule_execution(tenant_id,source_kind,state,started_at,finished_at,details)
             VALUES(%s,%s,'succeeded',%s,%s,%s)""",
                 (self.tenant, kind, now, time(), encode(summary)),
             )
-            if late:
-                log.warning("Overdue profile updates %s", summary)
+        progress.log(
+            logging.WARNING if summary["overdue"] else logging.INFO,
+            "同步进度 租户=%s %s 近1分钟常规派发=%s 近10分钟UID已用=%s/%s 剩余UID额度=%s 近1小时模型调用=%s",
+            self.tenant,
+            backlog.queue_message(summary),
+            summary["dispatched_last_minute"],
+            summary["uids_last_10m"],
+            summary["uid_limit_10m"],
+            max(0, summary["uid_limit_10m"] - summary["uids_last_10m"]),
+            summary["calls_last_hour"],
+        )
 
 
 def serve(role="all", *, on_scan=None):

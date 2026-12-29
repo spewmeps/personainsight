@@ -271,6 +271,69 @@ class RemoteDemoTests(TestCase):
         self.assertEqual(len(inputs), 5)
         self.assertEqual(self.site.profiles.call_count, 4)
 
+    def test_personalized_recommendation_keeps_author_title_and_link_together(self):
+        from example.question_recommend_agent import run_question_recommend_agent
+
+        def respond(request):
+            data = json.loads(json.loads(request.content)["messages"][1]["content"])
+            self.assertEqual(data["followed_authors"], {"1": ["陈老师"]})
+            self.assertNotIn("李老师", str(data["profile"]))
+            self.assertEqual(data["content"][0]["title"], "多轮问答缓存实测")
+            rows = [
+                {"recommend": "你关注的陈老师分享了[1]。", "question": "请总结[1]。"},
+                {
+                    "recommend": "你的问答助手如何减少重复计算？",
+                    "question": "请结合[1]分析缓存复用。",
+                },
+            ]
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": json.dumps(rows)}}]}
+            )
+
+        with (
+            patch.dict(
+                os.environ,
+                QUESTION_MODEL="test",
+                QUESTION_BASE_URL="https://example.org",
+                QUESTION_API_KEY="test",
+            ),
+            patch(
+                "httpx.AsyncClient",
+                side_effect=lambda **kw: self.client(
+                    transport=httpx.MockTransport(respond), **kw
+                ),
+            ),
+        ):
+            cards = asyncio.run(
+                run_question_recommend_agent(
+                    None,
+                    [
+                        {
+                            "title": "其他文章",
+                            "summary": "其他内容",
+                            "url": "https://example.org/a",
+                        },
+                        {
+                            "title": "多轮问答缓存实测",
+                            "summary": "缓存复用",
+                            "author": "陈老师、周老师",
+                            "url": "https://example.org/b",
+                        },
+                    ],
+                    count=2,
+                    sample_profile={
+                        "interests": "关注专家：陈老师、李老师。",
+                        "current_focus": "优化多轮问答",
+                    },
+                )
+            )
+        self.assertEqual(len(cards), 2)
+        for card in cards:
+            self.assertIn(
+                "《**[多轮问答缓存实测](https://example.org/b)**》", card["recommend"]
+            )
+            self.assertEqual(card["question"].count("https://example.org/b"), 1)
+
     def test_standalone_detail_links_preserve_long_recommendations(self):
         from example.question_recommend_agent import run_question_recommend_agent
 
@@ -298,6 +361,10 @@ class RemoteDemoTests(TestCase):
                 "question": f"阅读{title}，如何兼顾缓存与负载？",
             },
             {"recommend": "[1]如何避免热点？", "question": "如何避免热点？"},
+            {
+                "recommend": "[1|缓存复用]如何计算命中率？",
+                "question": "请结合[1]分析缓存复用率。",
+            },
             {"recommend": "[1]" + "vLLM、SGLang 和 GPUWorks " * 10 + "如何选型？", "question": "如何验证英文标题？"},
         ]
 
@@ -328,14 +395,15 @@ class RemoteDemoTests(TestCase):
                     None, rows, "detail", count=7, use_profile=False
                 )
             )
-        self.assertEqual(len(cards), 5)
+        self.assertEqual(len(cards), 6)
         link = f"[{title}](https://example.org/1)"
         self.assertEqual(cards[0]["recommend"], link + "长" * 60)
         self.assertTrue(cards[0]["question"].endswith("长" * 60 + "？"))
         self.assertEqual(cards[1]["recommend"], "[路由评测](https://example.org/1)" + "长" * 60)
         self.assertIn("[推理路由](https://example.org/1)", cards[2]["recommend"])
         self.assertIn(link, cards[3]["recommend"])
-        self.assertEqual(cards[4]["recommend"], response[-1]["recommend"].replace("[1]", link))
+        self.assertEqual(cards[4]["question"], f"请结合{link}分析缓存复用率。")
+        self.assertEqual(cards[5]["recommend"], response[-1]["recommend"].replace("[1]", link))
         for card in cards:
             self.assertIn(f"[{title}](https://example.org/1)", card["question"])
             self.assertNotIn("…", card["question"])

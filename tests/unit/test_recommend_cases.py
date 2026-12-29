@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import sys
 from io import StringIO
 from pathlib import Path
@@ -50,6 +51,17 @@ class RecommendationCasesTests(TestCase):
             if payload["scene_type"] == "column":
                 keys.add("column_name")
                 self.assertTrue(payload["column_name"])
+            if payload["profile"]:
+                keys.add("followed_authors")
+                if (
+                    payload["scene_type"] == "detail"
+                    and payload["content"][0]["technical_elements"]
+                ):
+                    keys.add("tracking_topic")
+                    self.assertIn(
+                        payload["tracking_topic"],
+                        payload["content"][0]["technical_elements"],
+                    )
             self.assertEqual(set(payload), keys)
             prefix = "[1|推理实践]" if payload["content"] else ""
             rows = [
@@ -88,17 +100,31 @@ class RecommendationCasesTests(TestCase):
         for payload, case, result in zip(requests, cases, results, strict=True):
             self.assertEqual(result["status"], "complete")
             self.assertEqual(len(result["recommendations"]), 5)
-            self.assertEqual(
-                payload["profile"], users.get(case["profile"], {}).get("profile", {})
-            )
-            self.assertEqual(
-                [item["title"] for item in payload["content"]],
-                [articles[key]["title"] for key in case["articles"]],
-            )
+            expected = users.get(case["profile"], {}).get("profile", {}).copy()
+            if expected:
+                for index, names in payload["followed_authors"].items():
+                    for name in names:
+                        self.assertIn(name, expected["interests"])
+                        self.assertIn(
+                            name, payload["content"][int(index) - 1]["author"]
+                        )
+                expected["interests"] = re.sub(
+                    "关注专家：[^。]*。", "", expected["interests"]
+                )
+            self.assertEqual(payload["profile"], expected)
+            titles = [item["title"] for item in payload["content"]]
+            original = [articles[key]["title"] for key in case["articles"]]
+            if case["scene"] == "home" and case["profile"]:
+                self.assertCountEqual(titles, original)
+            else:
+                self.assertEqual(titles, original)
             if case["scene"] == "detail":
                 self.assertEqual(len(payload["content"]), 1)
                 self.assertEqual(case["articles"], case["expected"])
-            self.assertEqual(result["cited"], case["articles"][:1])
+            self.assertEqual(
+                result["cited"],
+                [case["articles"][original.index(titles[0])]] if titles else [],
+            )
             self.assertEqual(
                 result["hits"],
                 [key for key in result["cited"] if key in case["expected"]],

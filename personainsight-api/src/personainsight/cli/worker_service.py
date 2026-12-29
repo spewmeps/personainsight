@@ -76,6 +76,7 @@ def run():
     logging.getLogger(dispatch.__name__).setLevel(
         logging.INFO if debug else logging.WARNING
     )
+    dispatch.progress.setLevel(logging.INFO)
     # APScheduler otherwise prints unsanitized exception payloads before the listener.
     logging.getLogger("apscheduler.executors").setLevel(logging.CRITICAL)
     report("启动画像调度器和执行器，正在首次扫描")

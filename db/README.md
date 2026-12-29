@@ -10,6 +10,10 @@ python scripts/database/build_init_sql.py --configured > .runtime/init_all.sql
 python scripts/database/build_init_sql.py --source > .runtime/spark.sql
 ```
 
+## 升级已有画像来源表
+
+若 `last_login_time` 仍为 `bigint`，由 DBA 在维护窗口单独执行 [migrate_last_login_time.sql](external/migrate_last_login_time.sql)。自定义来源模式需先将脚本中的 `spark.` 替换为实际模式名。脚本会独占锁表，将原时间戳按十进制文本保存为 `varchar(255)`，保留 NULL，并恢复原有的 `portrait_changed` 触发器。已改为 `varchar(255)` 的库无需执行。首次建表脚本不会升级已有表。
+
 ## 一份 SQL 创建全部 29 张表
 
 只需复制 [init_all.sql](init_all.sql)。在目标 openGauss 数据库中用有建模式、转移属主和授权权限的 DBA 账号整份执行。数据库及 `mem0app`、`spark` 角色需预先存在，脚本不创建账号或设置密码。需要 DataVec、BM25 和 PL/pgSQL，默认模型为 `text-embedding-v4`，向量维度为 1024。

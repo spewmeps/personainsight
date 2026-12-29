@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS spark.spark_ai_assistant_user_portrait (
  uid bigint PRIMARY KEY, w3id varchar NOT NULL, name varchar NOT NULL,
  portrait_data jsonb, is_flash smallint DEFAULT 0 CHECK (is_flash IN (0,1)),
  del_flag smallint DEFAULT 0 CHECK (del_flag IN (0,1)),
- update_time varchar(255) DEFAULT CURRENT_TIMESTAMP::varchar, last_login_time bigint
+ update_time varchar(255) DEFAULT CURRENT_TIMESTAMP::varchar, last_login_time varchar(255)
 );
 CREATE TABLE IF NOT EXISTS spark.spark_ai_assistant_user_portrait_feed (
  id bigint PRIMARY KEY, uid bigint NOT NULL,
@@ -25,6 +25,7 @@ COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.portrait_data IS '画�
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.is_flash IS '0待同步，1已同步';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.del_flag IS '0未删除，1删除';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.update_time IS '修改时间';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait.last_login_time IS '上游最近登录时间，支持 Unix 秒、毫秒或 ISO 8601 日期时间字符串';
 COMMENT ON TABLE spark.spark_ai_assistant_user_portrait_feed IS 'AI助手用户行为';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.id IS '主键';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.uid IS '用户uid';
