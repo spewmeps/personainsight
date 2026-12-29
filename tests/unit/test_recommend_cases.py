@@ -1,0 +1,248 @@
+"""Offline checks for the DeepSeek reading recommendation suite."""
+
+import asyncio
+import json
+import os
+import sys
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+import httpx
+
+from example.run_recommend_cases import DEFAULT_DATA, execute_cases, load_cases, main
+
+
+class RecommendationCasesTests(TestCase):
+    def test_all_cases_through_agent(self):
+        articles, users, cases = load_cases(DEFAULT_DATA)
+        self.assertEqual((len(articles), len(users), len(cases)), (10, 5, 30))
+        variants = {}
+        for case in cases:
+            if case["articles"]:
+                key = (
+                    case["scene"],
+                    case.get("column_name"),
+                    tuple(case["articles"]),
+                    case["count"],
+                )
+                variants.setdefault(key, set()).add(bool(case["profile"]))
+        self.assertEqual(len(variants), 12)
+        self.assertTrue(all(modes == {True, False} for modes in variants.values()))
+        for scene in ("home", "column", "detail"):
+            self.assertEqual(
+                {
+                    case["profile"]
+                    for case in cases
+                    if case["scene"] == scene and case["profile"]
+                },
+                set(users),
+            )
+        requests = []
+
+        async def post(client, url, *, headers, json):
+            messages = json["messages"]
+            payload = decode(messages[1]["content"])
+            requests.append(payload)
+            keys = {"scene_type", "profile", "content"}
+            if payload["scene_type"] == "column":
+                keys.add("column_name")
+                self.assertTrue(payload["column_name"])
+            self.assertEqual(set(payload), keys)
+            prefix = "[1|推理实践]" if payload["content"] else ""
+            rows = [
+                {
+                    "recommend": f"{prefix}问题{num}",
+                    "question": f"如何分析第{num}个瓶颈？",
+                }
+                for num in range(5)
+            ]
+            return httpx.Response(
+                200,
+                request=httpx.Request("POST", url),
+                json={
+                    "choices": [
+                        {"message": {"content": encode({"recommendations": rows})}}
+                    ]
+                },
+            )
+
+        encode, decode = json.dumps, json.loads
+        with (
+            patch.dict(
+                os.environ,
+                QUESTION_MODEL="offline",
+                QUESTION_BASE_URL="https://model.invalid/v1",
+                QUESTION_API_KEY="offline",
+            ),
+            patch(
+                "example.question_recommend_agent.streamable_http_client",
+                side_effect=AssertionError("unexpected MCP"),
+            ),
+            patch.object(httpx.AsyncClient, "post", post),
+            patch("sys.stderr", new_callable=StringIO),
+        ):
+            results = asyncio.run(execute_cases(articles, users, cases))
+        for payload, case, result in zip(requests, cases, results, strict=True):
+            self.assertEqual(result["status"], "complete")
+            self.assertEqual(len(result["recommendations"]), 5)
+            self.assertEqual(
+                payload["profile"], users.get(case["profile"], {}).get("profile", {})
+            )
+            self.assertEqual(
+                [item["title"] for item in payload["content"]],
+                [articles[key]["title"] for key in case["articles"]],
+            )
+            if case["scene"] == "detail":
+                self.assertEqual(len(payload["content"]), 1)
+                self.assertEqual(case["articles"], case["expected"])
+            self.assertEqual(result["cited"], case["articles"][:1])
+            self.assertEqual(
+                result["hits"],
+                [key for key in result["cited"] if key in case["expected"]],
+            )
+
+    def test_detail_requires_one_article(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for name in ("articles.json", "profiles.json"):
+                (directory / name).write_bytes((DEFAULT_DATA / name).read_bytes())
+            cases = json.loads((DEFAULT_DATA / "cases.json").read_text(encoding="utf-8"))
+            case = next(row for row in cases if row.get("scene") == "detail")
+            for ids in ([], ["A02", "A05"], "*"):
+                with self.subTest(ids=ids):
+                    case["articles"] = ids
+                    (directory / "cases.json").write_text(json.dumps([case]), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "只能指定一篇"):
+                        load_cases(directory)
+
+    def test_selection_and_reload(self):
+        with (
+            TemporaryDirectory() as temp,
+            patch("sys.stdout", new_callable=StringIO) as output,
+        ):
+            directory = Path(temp)
+            for path in DEFAULT_DATA.glob("*.json"):
+                (directory / path.name).write_bytes(path.read_bytes())
+
+            def preview(*args):
+                output.seek(0)
+                output.truncate()
+                with patch.object(
+                    sys, "argv", ["cases", "--data-dir", temp, "--dry-run", *args]
+                ):
+                    self.assertEqual(main(), 0)
+                return json.loads(output.getvalue())
+
+            self.assertEqual(
+                [row["id"] for row in preview("D03", "D05")], ["D03", "D05"]
+            )
+            self.assertEqual(len(preview("--scene", "column")), 12)
+            self.assertEqual(len(preview("--all")), 30)
+            for mode, count in [("with", 18), ("without", 12)]:
+                selected = preview("--all", "--profile-mode", mode)
+                self.assertEqual(len(selected), count)
+                self.assertEqual(
+                    {case["scene"] for case in selected}, {"home", "column", "detail"}
+                )
+                for case in selected:
+                    self.assertEqual(case["use_profile"], mode == "with")
+                    self.assertEqual(bool(case["sample_profile"]), mode == "with")
+            self.assertEqual(
+                preview("--scene", "home", "--user", "U01")[0]["id"], "H01"
+            )
+            path = directory / "cases.json"
+            rows = json.loads(path.read_text())
+            rows[0]["count"] = 7
+            path.write_text(json.dumps(rows))
+            self.assertEqual(preview("H01")[0]["count"], 7)
+            self.assertEqual(preview("H00")[0]["count"], 7)
+            rows[0]["articles"] = ["A99"]
+            path.write_text(json.dumps(rows))
+            with self.assertRaises(ValueError):
+                load_cases(directory)
+
+    def test_batch_markdown_report(self):
+        card = {"recommend": "推理如何提速？", "question": "请比较两种优化方式。"}
+        with (
+            TemporaryDirectory() as temp,
+            patch("example.run_recommend_cases.REPORT_DIR", Path(temp)),
+            patch.object(sys, "argv", ["cases", "D03", "D05", "H06", "D03-N"]),
+            patch("sys.stdout", new_callable=StringIO) as output,
+            patch("sys.stderr", new_callable=StringIO),
+            patch(
+                "example.question_recommend_agent.run_question_recommend_agent",
+                side_effect=[[card] * 5, ValueError("模拟错误"), [card], [card] * 5],
+            ) as agent,
+        ):
+            self.assertEqual(main(), 1)
+            (report,) = Path(temp).glob("*-only.md")
+            concise = report.read_text(encoding="utf-8")
+            self.assertLess(concise.index("## 首页"), concise.index("## 文章详情"))
+            self.assertEqual(concise.count("1. **推荐语**"), 3)
+            self.assertEqual(concise.count("### 有画像"), 2)
+            self.assertEqual(concise.count("### 无画像"), 1)
+            self.assertEqual(concise.count(card["question"]), 11)
+            for excluded in (
+                "## 栏目",
+                "模拟错误",
+                "## 输入",
+                "执行时间",
+                "D03",
+                "批次汇总",
+            ):
+                self.assertNotIn(excluded, concise)
+            report = report.with_name(report.name.removesuffix("-only.md") + ".md")
+            text = report.read_text(encoding="utf-8")
+            rows = json.loads(output.getvalue())
+            self.assertEqual(
+                [row["status"] for row in rows],
+                ["complete", "error", "partial", "complete"],
+            )
+            for row, call in zip(rows, agent.call_args_list, strict=True):
+                self.assertIn(f"## {row['id']} ·", text)
+                self.assertIn(
+                    json.dumps(call.kwargs, ensure_ascii=False, indent=2), text
+                )
+                self.assertIn(row["started_at"], text)
+                self.assertIn(row["finished_at"], text)
+                self.assertIn(f"{row['elapsed_ms']} ms", text)
+            for value in (*card.values(), "模拟错误", "批次汇总"):
+                self.assertIn(value, text)
+
+    def test_explicit_output_formats(self):
+        with (
+            TemporaryDirectory() as temp,
+            patch(
+                "example.question_recommend_agent.run_question_recommend_agent",
+                return_value=[],
+            ),
+            patch("sys.stderr", new_callable=StringIO),
+        ):
+            for suffix in ("md", "json"):
+                path = Path(temp) / "reports" / f"report.{suffix}"
+                with patch.object(sys, "argv", ["cases", "H06", "--output", str(path)]):
+                    self.assertEqual(main(), 1)
+                text = path.read_text(encoding="utf-8")
+                if suffix == "md":
+                    self.assertIn("## H06", text)
+                    self.assertEqual(
+                        path.with_name("report-only.md").read_text().strip(),
+                        "# 个性化阅读推荐",
+                    )
+                else:
+                    self.assertEqual(json.loads(text)[0]["id"], "H06")
+
+    def test_batch_continues_after_failure(self):
+        articles, users, cases = load_cases(DEFAULT_DATA)
+        with (
+            patch(
+                "example.question_recommend_agent.run_question_recommend_agent",
+                side_effect=[ValueError("invalid response"), []],
+            ),
+            patch("sys.stderr", new_callable=StringIO),
+        ):
+            results = asyncio.run(execute_cases(articles, users, cases[:2]))
+        self.assertEqual([record["status"] for record in results], ["error", "partial"])

@@ -44,6 +44,68 @@ MCP 由后端提供，默认地址为 `http://127.0.0.1:28888/mcp`，可用 `MEM
 
 单次问答结束时显示总耗时、启动至首段回答、检索与整理、回答生成。总耗时从 Python 入口开始计时，包含模块加载、连接和最终校验。首段回答时间从同一起点算起，与其他阶段重叠。检索与整理包含意图识别和证据选择，回答生成包含等待首段。使用 `--json` 时查看 `timing_ms` 中的 `total`、`first_output`、`retrieval` 和 `generation`，单位为毫秒。
 
+### 单函数阅读推荐 Agent
+
+使用 [DeepSeek 推荐场景用例](datasets/deepseek/README.md) 可对比 10 篇文章、5 个模拟用户和 30 个用例。在 `example/` 下执行 `python run_recommend_cases.py --list` 查看目录，执行 `python run_recommend_cases.py H01 H00` 对照同一批文章有画像和无画像时的结果。
+
+[question_recommend_agent.py](question_recommend_agent.py) 仅暴露一个异步函数 `run_question_recommend_agent`。输入准备、画像读取和推荐生成均为函数内部的 LangGraph 节点。[run_question_recommend.py](run_question_recommend.py) 负责解析参数、读取文章和打印 JSON。安装项目 demo 依赖后，在 `example/` 目录执行以下命令。
+
+```bash
+# 默认使用五篇示例文章，不读取画像
+python run_question_recommend.py
+
+# 首页，使用 MCP 画像和默认文章
+python run_question_recommend.py --uid 810026943 --scene home --count 5
+
+# 栏目，使用文章、画像及文章所属部门
+python run_question_recommend.py --uid 810026943 --scene column --column-name 推理引擎 --count 5
+
+# 详情页，只输入当前文章
+python run_recommend_cases.py D06
+```
+
+- 读取仓库根目录的 `.env`，同名环境变量优先。`QUESTION_MODEL`、`QUESTION_BASE_URL`、`QUESTION_API_KEY` 分别回退到对应的 `LLM_*` 配置，超时使用 `LLM_TIMEOUT`。模型接口需支持 OpenAI 兼容的 Chat Completions JSON 模式。
+- `--uid` 使用 `PERSONA_URL` 或 [mcp.toml](mcp.toml) 中的 `base_url` 连接 MCP，要求服务端允许 UID 访问。画像正文会在遮蔽当前工号后发送给配置的模型。省略 UID 或指定 `--no-profile` 跳过 MCP。授权失败会报错。
+- `--content` 接受 JSON 数组或文件路径，默认读取 [question_content.json](datasets/fixtures/question_content.json)。函数的 `content` 参数直接接收列表。标题、URL、摘要必填。未知作者、部门填空字符串，技术要素填字符串列表。程序保留原始 URL 并按编号绑定链接，其余五项提交给模型。空列表仅在有可用画像时生成探索建议。
+- 一次请求生成整批结果，不自动补题。函数和命令行均直接返回列表，每项只有推荐语 `recommend` 和点击后发送的 `question`。命令行将条数不足的提示写入标准错误。可传入 `emit(number, card)` 逐条回调。
+
+| 场景 | 提示词建议分布 | 五条时的参考数量 |
+| --- | --- | --- |
+| 首页 home | 文章结合画像 80%，仅画像探索 20% | 4 + 1 |
+| 栏目 column | 文章结合画像 60%，仅画像探索 20%，部门 20% | 3 + 1 + 1 |
+| 详情 detail | 总结与精读 40%，作者追踪、相似阅读和技术追踪合计 60% | 2 + 3 |
+
+按 `count` 换算各类建议条数，模型可根据内容调整。缺少画像时改为基于文章提问。示例数据未提供部门，栏目场景会将部门份额转给文章。详情页每条都关联当前文章。
+
+有文章时，栏目固定预留一条本周探索。传入 `column_name` 指定栏目名，默认显示“本栏目”。模型选取文章和技术要素，程序把输入文章的完整链接写入下发问题，请求先概括该文，再查找本周新增的相关案例。输入文章本身不受发布时间限制。实际检索由点击后的下游 AI 执行。
+
+推荐语目标为 20 字，最多 40 字，包含显示标题，不计链接地址。长标题由模型概括简称，未提供有效简称时保留原题，不做字符截断。推荐语超长时尝试用同条短问题和文章链接作为预览，仍超过 40 字时跳过。下发问题中的链接始终使用完整标题。详情页无作者时，以实践复用代替作者追踪。示例输出如下。
+
+```json
+[
+  {
+    "recommend": "[动态推测解码](https://huggingface.co/blog/dynamic_speculation_lookahead)如何减少无效预测？",
+    "question": "请阅读[动态推测解码](https://huggingface.co/blog/dynamic_speculation_lookahead)，文中的方法如何减少无效预测？"
+  }
+]
+```
+
+在 Python 异步函数内可以直接调用以下示例。作者和部门为示意数据。
+
+```python
+from question_recommend_agent import run_question_recommend_agent
+
+content = [{
+    "title": "动态推测解码",
+    "url": "https://huggingface.co/blog/dynamic_speculation_lookahead",
+    "summary": "根据草稿模型的置信度动态调整推测长度，减少无效预测。",
+    "author": "示例作者",
+    "department": "示例推理团队",
+    "technical_elements": ["推测解码", "草稿模型"]
+}]
+result = await run_question_recommend_agent(uid="810026943", content=content, count=1)
+```
+
 ### 文章导读（场景 10 和 questions）
 
 [个性化阅读推荐的 LangGraph 流程与 Agent 源码](doc/个性化阅读推荐.md)

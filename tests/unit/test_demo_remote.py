@@ -1,5 +1,6 @@
 """Offline protocol tests using the real MCP and HTTP ASGI routes."""
 
+import asyncio
 import json
 import os
 import sys
@@ -115,6 +116,274 @@ class RemoteDemoTests(TestCase):
     def test_mcp_from_config(self):
         self.assertEqual(self.cli("profile")["interests"]["text"], "推理")
         self.assertEqual(set(self.requests), {"/mcp"})
+
+    def test_standalone_recommend_agent(self):
+        from example.question_recommend_agent import run_question_recommend_agent
+
+        self.site.profiles.return_value = {"interests": {"text": "100001 关注推理"}}
+        inputs = []
+
+        def respond(request):
+            data = json.loads(request.content)
+            self.assertEqual(data["model"], "guide-test")
+            self.assertEqual(
+                str(request.url), "https://model.invalid/v1/chat/completions"
+            )
+            self.assertEqual(request.headers["Authorization"], "Bearer test-key")
+            payload = json.loads(data["messages"][1]["content"])
+            inputs.append(payload)
+            self.assertNotIn("100001", str(payload))
+            self.assertNotIn("https://", str(payload))
+            self.assertNotIn("articles", payload)
+            self.assertNotIn("question", payload)
+            if payload["content"]:
+                self.assertEqual(
+                    payload["content"][0],
+                    {
+                        "id": 1,
+                        "title": "A",
+                        "summary": "摘要 A",
+                        "author": "作者 A",
+                        "department": "推理团队",
+                        "technical_elements": ["推理", "调度"],
+                    },
+                )
+            prompt = data["messages"][0]["content"]
+            self.assertIn("禁止调用工具", prompt)
+            self.assertIn("能否兑现 recommend 的承诺", prompt)
+            self.assertEqual("最近关注" in prompt, bool(payload["profile"]))
+            self.assertEqual("[标题](URL)" in prompt, bool(payload["content"]))
+            if not payload["content"]:
+                self.assertIn("仅画像探索 100%", prompt)
+                self.assertNotIn("[1]", prompt)
+                self.assertNotIn("混排", prompt)
+            elif payload["scene_type"] == "home":
+                self.assertIn("文章结合画像 80%（约4条）", prompt)
+                self.assertIn("仅画像探索 20%（约1条）", prompt)
+                self.assertIn("让个性化体现在选题上", prompt)
+                self.assertNotIn("首字延迟", prompt)
+            elif payload["scene_type"] == "column":
+                self.assertIn("文章结合画像 60%（约3条）", prompt)
+                self.assertIn("部门 20%（约1条）", prompt)
+                self.assertIn("栏目主题", prompt)
+            else:
+                self.assertIn("文章本身 40%（约2条）", prompt)
+                self.assertIn("作者、部门、技术要素 60%（约3条）", prompt)
+                self.assertNotIn("仅画像探索", prompt)
+                for intent in ("总结", "精读", "作者追踪", "相似阅读", "技术追踪"):
+                    self.assertIn(intent, prompt)
+                self.assertNotIn("反而更卡", prompt)
+            text = (
+                "联读[1]与[2]，怎样加速推理？" if payload["content"] else "探索推理技术"
+            )
+            content = {
+                "column_pick": {"id": 2, "topic": "调度"},
+                "recommendations": [
+                    {
+                        "recommend": text,
+                        "question": "哪些方法能加速推理？",
+                        "reason": "比较不同方案。",
+                    }
+                ],
+            }
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": json.dumps(content)}}]}
+            )
+
+        def client(**kwargs):
+            if "headers" in kwargs:
+                return self.client(
+                    transport=httpx.ASGITransport(app=self.app), **kwargs
+                )
+            return self.client(transport=httpx.MockTransport(respond), **kwargs)
+
+        async def exercise():
+            async with self.app.router.lifespan_context(self.app):
+                for enabled, supplied, scene in [
+                    (True, True, "home"),
+                    (True, True, "column"),
+                    (True, False, "column"),
+                    (True, True, "detail"),
+                    (False, True, "detail"),
+                ]:
+                    rows = [
+                        {
+                            "title": name,
+                            "url": f"https://example.org/{name}",
+                            "summary": f"摘要 {name}",
+                            "author": f"作者 {name}",
+                            "department": "推理团队",
+                            "technical_elements": ["推理", "调度"],
+                        }
+                        for name in ("A", "B")
+                    ]
+                    emitted = []
+                    result = await run_question_recommend_agent(
+                        "100001",
+                        content=rows if supplied else [],
+                        scene_type=scene,
+                        column_name="推理引擎" if scene == "column" else "",
+                        count=5,
+                        use_profile=enabled,
+                        emit=lambda number, card, output=emitted: output.append(card),
+                    )
+                    self.assertEqual(result, emitted)
+                    if scene == "column" and supplied:
+                        weekly = emitted.pop(0)
+                        self.assertIn("推理引擎栏目本周", weekly["recommend"])
+                        self.assertIn("调度", weekly["question"])
+                        self.assertIn("[B](https://example.org/B)", weekly["question"])
+                    self.assertEqual(len(emitted), 1)
+                    self.assertEqual(inputs[-1]["scene_type"], scene)
+                    self.assertEqual(bool(inputs[-1]["profile"]), enabled)
+                    self.assertEqual(set(emitted[0]), {"recommend", "question"})
+                    for key in ("question", "recommend"):
+                        self.assertEqual(
+                            emitted[0][key].count("https://"), 2 if supplied else 0
+                        )
+
+        with (
+            patch.dict(
+                os.environ,
+                QUESTION_MODEL="guide-test",
+                MCP_UID_ENABLED="1",
+                QUESTION_API_KEY="",
+                LLM_API_KEY="test-key",
+                QUESTION_BASE_URL="https://model.invalid/v1",
+                QUESTION_INCLUDE_REASON="1",
+            ),
+            patch("httpx.AsyncClient", side_effect=client),
+        ):
+            self.app = FastAPI()
+            install(self.app)
+            asyncio.run(exercise())
+        self.assertEqual(len(inputs), 5)
+        self.assertEqual(self.site.profiles.call_count, 4)
+
+    def test_standalone_detail_links_and_length(self):
+        from example.question_recommend_agent import run_question_recommend_agent
+
+        title = "多副本部署场景下的推理路由和负载均衡实践"
+        rows = [
+            {
+                "title": title,
+                "summary": "缓存与路由",
+                "url": "https://example.org/1",
+                "technical_elements": ["路由"],
+            },
+            {
+                "title": "调度策略",
+                "summary": "任务调度",
+                "url": "https://example.org/2",
+            },
+        ]
+        response = [
+            {"recommend": "[2]如何分配任务？", "question": "如何分配任务？"},
+            {"recommend": "[1]如何选择路由？", "question": "请阅读[2]，如何选择路由？"},
+            {"recommend": "[1]" + "长" * 40, "question": "长" * 50 + "？"},
+            {"recommend": "[1|路由评测]" + "长" * 40, "question": "怎样评估路由？"},
+            {
+                "recommend": "[1|推理路由]如何兼顾缓存与负载？",
+                "question": f"阅读{title}，如何兼顾缓存与负载？",
+            },
+            {"recommend": "[1]如何避免热点？", "question": "如何避免热点？"},
+        ]
+
+        def respond(request):
+            prompt = json.loads(request.content)["messages"][0]["content"]
+            self.assertIn("文章本身 40%（约3条）", prompt)
+            self.assertIn("作者、部门、技术要素 60%（约4条）", prompt)
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": json.dumps(response)}}]}
+            )
+
+        with (
+            patch.dict(
+                os.environ,
+                QUESTION_MODEL="test",
+                QUESTION_BASE_URL="https://example.org",
+                QUESTION_API_KEY="test",
+            ),
+            patch(
+                "httpx.AsyncClient",
+                side_effect=lambda **kwargs: self.client(
+                    transport=httpx.MockTransport(respond), **kwargs
+                ),
+            ),
+        ):
+            cards = asyncio.run(
+                run_question_recommend_agent(
+                    None, rows, "detail", count=7, use_profile=False
+                )
+            )
+        self.assertEqual(len(cards), 3)
+        self.assertIn("怎样评估路由？", cards[0]["recommend"])
+        self.assertIn("[推理路由](https://example.org/1)", cards[1]["recommend"])
+        self.assertIn(f"[{title}](https://example.org/1)", cards[2]["recommend"])
+        for card in cards:
+            self.assertIn(f"[{title}](https://example.org/1)", card["question"])
+            self.assertNotIn("…", card["question"])
+
+    def test_standalone_content_validation(self):
+        from example.question_recommend_agent import run_question_recommend_agent
+
+        for content, error in [
+            ("旧版文本", TypeError),
+            ([], ValueError),
+            (
+                [{"title": "标题", "summary": "摘要", "technical_elements": 123}],
+                TypeError,
+            ),
+        ]:
+            with self.subTest(content=content), self.assertRaises(error):
+                asyncio.run(
+                    run_question_recommend_agent(None, content, use_profile=False)
+                )
+
+    def test_standalone_recommend_runner(self):
+        from example.run_question_recommend import main
+
+        def respond(request):
+            data = json.loads(request.content)
+            self.assertEqual(data["model"], "fallback")
+            self.assertEqual(
+                len(json.loads(data["messages"][1]["content"])["content"]), 5
+            )
+            content = {
+                "recommendations": [
+                    {
+                        "recommend": "[2]怎样提高推理效率？",
+                        "question": "怎样提高推理效率？",
+                    }
+                ]
+            }
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": json.dumps(content)}}]}
+            )
+
+        with (
+            patch.object(sys, "argv", ["run_question_recommend.py", "--count", "1"]),
+            patch.dict(
+                os.environ,
+                QUESTION_MODEL="",
+                LLM_MODEL="fallback",
+                QUESTION_BASE_URL="",
+                LLM_BASE_URL="https://model.invalid",
+                LLM_API_KEY="test-key",
+            ),
+            patch(
+                "httpx.AsyncClient",
+                side_effect=lambda **kwargs: self.client(
+                    transport=httpx.MockTransport(respond), **kwargs
+                ),
+            ),
+            patch("sys.stdout", new_callable=StringIO) as output,
+        ):
+            self.assertEqual(main(), 0)
+        card = json.loads(output.getvalue())[0]
+        self.assertEqual(set(card), {"recommend", "question"})
+        self.assertIn("[动态推测解码](", card["question"])
+        self.site.profiles.assert_not_called()
 
     def guide_requests(self, replies):
         requests = []

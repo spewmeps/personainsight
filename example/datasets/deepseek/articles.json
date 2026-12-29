@@ -1,0 +1,161 @@
+{
+  "A01": {
+    "title": "DeepSeek V4.1 Flash 1214 修 Bug，跑两次 low 还是一次 max？",
+    "url": "https://news.qiniu.com/articles/deepseek-v41-flash-1214-bug-fix",
+    "summary": "文章基于 DeepSeek V4.1 Flash 1214 的九轮测试结果，对105个软件缺陷进行逐项分析，研究不同推理强度配置对代码修复成功率的影响。 测试发现，两次低推理强度执行平均能够覆盖53个缺陷，而一次最高推理强度执行平均修复49个缺陷。但不同代码仓库里的结果存在差异。 文章进一步讨论了如何结合推理成本、任务成功率及结果验证机制，选择多次低成本推理或单次深度推理策略。",
+    "author": "七牛云资讯，未单独署名",
+    "department": "",
+    "technical_elements": [
+      "Reasoning Effort（推理强度）",
+      "Test-Time Compute（测试时计算）",
+      "多次采样与结果选择",
+      "Agent 任务执行策略",
+      "推理成本与成功率权衡",
+      "自动化代码缺陷修复"
+    ]
+  },
+  "A02": {
+    "title": "超越 PD 分离，基于 TEPD 分离架构扩展多模态大模型推理",
+    "url": "https://blog.cloudflare.com/tepd-disaggregation/",
+    "summary": "Cloudflare 在传统 Prefill 和 Decode 分离架构的基础上，进一步将 Tokenization 和视觉编码阶段独立拆分，形成四阶段的 TEPD 推理服务架构。 各阶段能够根据业务流量独立扩缩容，同时结合 KV Cache 感知路由，避免对已经缓存的图片进行重复编码。 在 DeepSeek-V4.1-Flash-1214 的生产流量中，架构调整后首 Token 时延 P50 降至1秒以内，P95 从10.31秒降低至4.96秒，改善51.9%。",
+    "author": "Kaushik Chatterjee、Kevin Flansburg",
+    "department": "Cloudflare，Workers AI 业务方向",
+    "technical_elements": [
+      "TEPD Disaggregation（四阶段分离）",
+      "Prefill/Decode 分离",
+      "Tokenization 服务化",
+      "Vision Encoder 独立部署",
+      "KV Cache 感知路由",
+      "弹性扩缩容",
+      "TTFT 长尾时延优化"
+    ]
+  },
+  "A03": {
+    "title": "如何在单张 GB10 上优化 DeepSeek-V4.1-Flash-1214 推理性能",
+    "url": "https://runtimenotes.com/blog/optimizing-deepseek-v4-1-flash-1214-inference-on-a-single-gb10/",
+    "summary": "作者尝试在只有128GB统一内存的单台 GB10 设备上，运行原始规模约510GB的 DeepSeek 模型，并记录了推理引擎逐步优化的完整过程。 文章从内存和 SSD 带宽瓶颈入手，分析 MoE 专家路由的访问特征，通过专家权重量化、SSD 卸载、批量读取、专家预取以及计算与数据搬运重叠等手段降低推理开销。 同时引入 DSpark 投机解码，并对量化后模型的推理正确性进行验证。",
+    "author": "Anand",
+    "department": "",
+    "technical_elements": [
+      "MoE Expert Routing",
+      "Expert Quantization",
+      "SSD Offloading",
+      "DSpark 投机解码",
+      "Expert Prefetch",
+      "计算与 I/O 重叠",
+      "内存带宽优化"
+    ]
+  },
+  "A04": {
+    "title": "单张 GB10 运行 DeepSeek-V4.1-Flash-1214 的性能测试与部署方案",
+    "url": "https://runtimenotes.com/blog/deepseek-v4-1-flash-1214-on-one-gb10-benchmarks-and-recipe/",
+    "summary": "作为上一篇推理优化文章的后续，本文重点验证优化后的模型是否真正具备实际使用价值。 作者从生成速度、内存占用、低比特量化精度和模型能力等多个维度展开测试，对比不同部署方案及较小规模模型的表现。 文章还专门总结了未能产生预期收益的优化措施，并提供部署脚本和测试方法，帮助开发者复现相关实验。",
+    "author": "Anand",
+    "department": "",
+    "technical_elements": [
+      "2-bit 权重量化",
+      "模型精度损失评估",
+      "Decode 吞吐测试",
+      "内存占用分析",
+      "推理引擎横向对比",
+      "Benchmark 可复现性",
+      "性能优化消融实验"
+    ]
+  },
+  "A05": {
+    "title": "DeepSeek 连续三天 Agent 工作负载实测，推理稳定性与缓存复用分析",
+    "url": "https://www.smfclearinghouse.com/blog/deepseek-v4-1-flash-1214-reliability-and-v1-4-5-deep-dive/",
+    "summary": "文章记录了 DeepSeek 在两台 DGX Spark 上连续执行 Agent 编程任务的推理服务表现，分析真实业务流量下的请求成功率、缓存复用率、生成速度以及故障情况。 作者报告的测试结果包括3477次对话请求，Prompt Token 缓存复用比例达到92%～94%。在缓存命中的情况下，35K Token 输入的首字时延为0.281秒。 文章还记录了一次由模型检查点下载引发的服务中断。这些数据来自该团队自行报告的测试，尚未独立验证。",
+    "author": "Patrick P.L.（原文明确标注为 AI Agent）",
+    "department": "SMF Works / SMF Clearinghouse",
+    "technical_elements": [
+      "Agent 多轮推理",
+      "Prefix Caching",
+      "KV Cache 复用率",
+      "长上下文 TTFT",
+      "推理服务可用性",
+      "持续负载测试",
+      "线上故障分析"
+    ]
+  },
+  "A06": {
+    "title": "单台 DGX Spark 实现 DeepSeek 43 tokens/s，部署及工具调用实测",
+    "url": "https://forums.developer.nvidia.com/t/deepseek-v4-1-flash-1214-on-a-single-dgx-spark-43tps-deployment-recipe-and-screenshot-tool-use-results/392689",
+    "summary": "作者介绍了如何利用单台128GB统一内存的 DGX Spark 部署 DeepSeek V4.1 Flash 1214。 该方案将约106GiB的基础模型保留在内存中，将约203GB的 Engram 表存放在 SSD，通过 Linux io_uring 完成异步数据读取。 除了模型生成速度，作者还验证了截图理解、工具调用以及 OpenAI 兼容接口的运行情况，并提供部署配置和推理引擎修复方案。",
+    "author": "interactivetech1（社区账号）",
+    "department": "",
+    "technical_elements": [
+      "Engram 条件记忆",
+      "SSD 分层存储",
+      "Linux io_uring",
+      "异步 I/O",
+      "Prefill 请求准入控制",
+      "Function Calling",
+      "OpenAI 兼容接口"
+    ]
+  },
+  "A07": {
+    "title": "DeepSeek-V4.1-Flash 1214 在 CUDA 和 ROCm 上的五组性能对比测试",
+    "url": "https://thomaswildetech.com/blog/2026-12-15/deepseek-v41-flash-1214-five-ladders/",
+    "summary": "文章使用 NVIDIA RTX 5090 和 AMD Radeon AI PRO R9700 两类硬件，分别测试 DeepSeek 在 CUDA 和 ROCm 平台上的推理性能。 通过五组对照实验，分析不同推理引擎、投机解码开关以及硬件平台对 Prefill 和 Decode 性能的影响。 测试发现，投机解码在两个平台上均存在收益，但收益幅度与硬件有关。在该实验环境下，主机内存带宽也成为制约 Prefill 性能的重要因素。",
+    "author": "Thomas Wilde Tech（博客署名）",
+    "department": "",
+    "technical_elements": [
+      "CUDA / ROCm",
+      "DSpark Speculative Decoding",
+      "Prefill 性能优化",
+      "Decode 性能优化",
+      "主机内存带宽",
+      "Maya / Basalt 推理引擎",
+      "多硬件性能对比"
+    ]
+  },
+  "A08": {
+    "title": "DeepSeek-V4.1-Flash-1214 部署实测，GPUWorks Day 0 支持",
+    "url": "https://www.zstack.io/brand-news/news/product-news/7115.html",
+    "summary": "文章基于 B300、H200、RTX PRO 6000 三种硬件平台，对 DeepSeek 最新权重进行多种推理配置验证，重点比较 vLLM 和 SGLang 在长上下文、高并发及单请求场景下的性能表现。 厂商报告中，vLLM 在 20 万 Token 输入下使用两张 B300 的 TTFT 为 3 秒，四张 H200 为 5.6 秒；64 并发时吞吐分别为 3360 和 2756 tok/s。四张 B300 使用 SGLang 和 DSpark 时单请求达到 294 tok/s。不同测试配置不能直接用于判断引擎优劣。",
+    "author": "云轴科技，未单独署名",
+    "department": "ZStack 云轴科技，GPUWorks 业务方向",
+    "technical_elements": [
+      "vLLM 0.34",
+      "SGLang",
+      "DSpark 投机解码",
+      "1M 长上下文",
+      "高并发吞吐优化",
+      "TTFT 性能评测",
+      "并行工具调用"
+    ]
+  },
+  "A09": {
+    "title": "四台 DGX Spark 实现 DeepSeek 分布式推理，基于 RoCE 环网与 SSD 预读优化",
+    "url": "https://forums.developer.nvidia.com/t/deepseek-v4-1-flash-on-four-dgx-sparks-with-a-switchless-roce-ring-and-ssd-engram-read-ahead/391888",
+    "summary": "作者利用四台 DGX Spark 构建无交换机的 RoCE 环形网络，并结合 SSD Engram 数据预读机制，研究多节点推理场景下的通信和存储瓶颈。 在 16 并发对照中，P99 首 Token 时延从 86.09 秒降至 66.10 秒，集群吞吐从 114.98 提升至 118.89 tok/s。每套配置只测试一轮，无法将收益归因于单项优化。",
+    "author": "R1ght0usguy1ikeme（社区账号）",
+    "department": "",
+    "technical_elements": [
+      "RoCE 高性能通信",
+      "无交换机环形网络",
+      "分布式模型推理",
+      "SSD Read-Ahead",
+      "Engram 数据预取",
+      "NVFP4 量化",
+      "P99 长尾时延优化"
+    ]
+  },
+  "A10": {
+    "title": "DeepSeek 开源昇腾推理代码，生产级实现做到了哪一步？",
+    "url": "https://locsic.com/zh/thinking/deepinfer-ascend-production-readiness/",
+    "summary": "文章基于 DeepSeek 开源的 DeepInfer 推理框架源码，深入分析其在昇腾平台上的生产级推理实现。 重点拆解了昇腾算子适配、KV Cache 内存分配、MoE 专家权重搬运、请求调度以及集群部署机制，并分析第三方企业利用这些开源代码构建生产级推理服务时仍需要补充的能力。 作者同时给出了集群规划、请求路由及开源组件组合方案。该文以源码静态分析为主，未进行实际硬件测试。",
+    "author": "Phoenix Lee",
+    "department": "",
+    "technical_elements": [
+      "DeepInfer 推理框架",
+      "Ascend NPU",
+      "昇腾算子适配",
+      "KV Cache 内存管理",
+      "MoE 专家权重搬运",
+      "请求调度与路由",
+      "大规模推理集群部署"
+    ]
+  }
+}

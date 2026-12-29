@@ -1,0 +1,52 @@
+{
+  "U01": {
+    "name": "张伟",
+    "role": "AI 系统架构师",
+    "profile": {
+      "identity_expertise": "Cloudflare，Workers AI / 大模型推理架构部，AI 系统架构师，10年经验，专家级。擅长分布式系统、推理服务架构、集群调度。熟悉推理引擎原理，对底层算子开发了解有限。",
+      "interests": "关注领域：大模型推理架构、分布式推理、弹性调度。关注技术：PD 分离、TEPD、KV Cache、负载均衡。关注产品：DeepSeek、vLLM、SGLang、Dynamo。关注专家：Kaushik Chatterjee、Kevin Flansburg、Bingjia Wang。关注部门：Workers AI、蚂蚁国际 AI Infra、NVIDIA 推理优化团队。",
+      "current_focus": "负责 Workers AI 大模型推理服务架构设计。当前正在推进多模态大模型推理服务的架构升级。解决 DeepSeek 长上下文场景下首字时延过高的问题。研究 PD 分离架构下不同计算阶段的资源利用率。希望通过架构优化降低推理成本，提高集群吞吐量。",
+      "preferences": "喜欢系统架构图、技术方案对比和性能数据。优先阅读本部门技术实践及其他大厂的架构设计。关注技术方案的收益、风险和适用条件。不喜欢基础概念介绍及产品宣传。"
+    }
+  },
+  "U02": {
+    "name": "李明",
+    "role": "高级推理工程师",
+    "profile": {
+      "identity_expertise": "云轴科技 ZStack，GPUWorks / 大模型推理引擎开发部，高级推理工程师，6年经验，高级。擅长vLLM、Python、PyTorch、Linux、性能压测。可以阅读推理引擎源码，缺少芯片底层开发经验。",
+      "interests": "关注领域：大模型部署、推理加速、性能调优。关注技术：Prefix Caching、Chunked Prefill、MTP、投机解码。关注产品：DeepSeek、vLLM、SGLang、GPUWorks。关注专家：Bingjia Wang、Pei Li、Anand。关注部门：GPUWorks、蚂蚁国际 AI Infra、NVIDIA。",
+      "current_focus": "负责 GPUWorks 平台的大模型部署和推理性能优化。当前正在验证 DeepSeek 在不同硬件上的部署效果。对比 vLLM 和 SGLang 的推理性能。解决高并发场景下吞吐量不足及长尾时延问题。建立不同模型、硬件及参数组合的最佳部署配置。",
+      "preferences": "喜欢具体配置参数、部署命令和代码示例。喜欢具有优化前后对比数据的文章。优先关注本部门发布的性能测试报告。喜欢可以直接复现的工程实践。"
+    }
+  },
+  "U03": {
+    "name": "王磊",
+    "role": "高性能算子专家",
+    "profile": {
+      "identity_expertise": "DeepSeek，AI Infra / 高性能算子开发部，高性能算子专家，8年经验，专家级。擅长CUDA、C++、GPU Kernel、矩阵计算、通信优化。精通底层计算原理，对 Agent 上层业务了解有限。",
+      "interests": "关注领域：高性能计算、AI 芯片、算子开发。关注技术：FlashMLA、DeepGEMM、DeepEP、FP8、FP4。关注产品：DeepSeek、DeepInfer、CUDA、CANN。关注专家：Chenggang Zhao、Jiashi Li、Shengyu Liu。关注部门：DeepSeek AI Infra、华为昇腾计算团队、NVIDIA。",
+      "current_focus": "负责 DeepSeek 推理框架的高性能算子开发。当前正在优化 MLA 注意力算子的计算效率。研究 MoE 专家并行场景下的通信性能问题。降低 Decode 阶段的内存访问开销。推进不同硬件平台的算子适配及性能优化。",
+      "preferences": "喜欢源码解析、算法推导及底层实现。优先关注本团队专家发布的技术成果。关注计算效率、带宽利用率和硬件资源利用率。接受高难度英文论文及技术报告。不关注应用层产品宣传。"
+    }
+  },
+  "U04": {
+    "name": "陈晨",
+    "role": "Agent 应用开发工程师",
+    "profile": {
+      "identity_expertise": "七牛云，AI 平台部 / Agent 应用开发部，Agent 应用开发工程师，5年经验，中高级。擅长Python、LangChain、LangGraph、RAG、API 开发。熟悉应用层开发，缺少推理引擎及芯片底层开发经验。",
+      "interests": "关注领域：Agent、RAG、上下文工程、智能编程。关注技术：Function Calling、推理强度控制、Prompt Cache、Agent Harness。关注产品：DeepSeek、LangChain、LangGraph、Claude Code。关注专家：Anand、Bingjia Wang。关注部门：七牛云 AI 平台、Cloudflare Workers AI、SMF Works。",
+      "current_focus": "负责七牛云 AI 平台的 Agent 应用开发。基于 DeepSeek 构建智能编程及知识问答助手。当前正在优化 Agent 多次模型调用导致的响应时延。研究不同推理强度对任务成功率的影响。在保证任务质量的前提下降低 Token 消耗及推理成本。",
+      "preferences": "喜欢 Python 示例、开源项目和实际业务案例。优先关注本部门的模型能力评测。关注任务成功率、用户体验及端到端时延。喜欢通俗易懂的技术原理解释。不喜欢复杂数学公式和底层算子源码。"
+    }
+  },
+  "U05": {
+    "name": "刘洋",
+    "role": "AI 技术规划专家",
+    "profile": {
+      "identity_expertise": "华为，计算产品线 / 昇腾架构与技术规划部，AI 技术规划专家，12年经验，专家级。擅长技术规划、架构分析、产业洞察、竞争分析。深入理解技术体系，较少参与具体代码开发。",
+      "interests": "关注领域：AI 基础设施、国产算力、软硬件协同优化。关注技术：DeepInfer、MoE、MLA、推理成本、异构计算。关注产品：DeepSeek、昇腾 NPU、CANN、vLLM Ascend。关注专家：Chenggang Zhao、Jiashi Li、Phoenix Lee。关注部门：昇腾计算团队、DeepSeek AI Infra、NVIDIA。",
+      "current_focus": "负责昇腾 AI 基础设施的技术规划与竞争分析。持续跟踪 DeepSeek 模型架构及推理技术演进。当前重点研究 DeepSeek 对昇腾硬件的适配情况。分析国产算力与 NVIDIA 在大模型推理领域的竞争力。识别未来1～3年的技术创新方向。",
+      "preferences": "喜欢技术洞察、技术趋势及竞争分析。喜欢技术演进路线图、横向对比和关键数据。重点关注与本部门技术规划相关的外部技术突破。优先阅读权威专家及头部企业的技术文章。不关注具体部署命令和日常故障排查。"
+    }
+  }
+}
