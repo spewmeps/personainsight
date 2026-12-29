@@ -202,7 +202,7 @@
   margin-right: 9px;
   font-weight: 600;
 }
-.list td:nth-child(5) span {
+.list td:nth-child(4) span {
   background: color-mix(in srgb, var(--tone) 10%, var(--paper));
   border-radius: 20px;
   color: var(--tone);

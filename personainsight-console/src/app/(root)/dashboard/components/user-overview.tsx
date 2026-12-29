@@ -1,4 +1,5 @@
 "use client";
+import { userLabel, type UserIdentity } from "./user-label";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -40,15 +41,14 @@ type Summary = {
   page: number;
   counts: Record<Status, number>;
   daily: { day: string; active: number; added: number }[];
-  users: {
+  users: (UserIdentity & {
     uid: string;
-    name: string | null;
     department: string | null;
     last_active: string | null;
     active: boolean;
     joined: string | null;
     sync: Status;
-  }[];
+  })[];
 };
 const analysisUrl = (uid: string) =>
   "/dashboard/sources?" + new URLSearchParams({ uid, analysis: "1" });
@@ -344,8 +344,8 @@ export default function UserOverview() {
                 <input
                   type="search"
                   maxLength={256}
-                  aria-label="姓名或用户 ID"
-                  placeholder="输入姓名或用户 ID"
+                  aria-label="姓名或 W3ID"
+                  placeholder="输入姓名或 W3ID"
                   value={text}
                   onChange={(e) => {
                     setText(e.target.value);
@@ -366,8 +366,7 @@ export default function UserOverview() {
                 <thead>
                   <tr>
                     {[
-                      "用户姓名",
-                      "用户 ID",
+                      "用户",
                       "所属部门",
                       "最近活跃时间",
                       "同步状态",
@@ -386,11 +385,8 @@ export default function UserOverview() {
                           href={analysisUrl(u.uid)}
                           title="查看分类与证据分析"
                         >
-                          {u.name || "未命名用户"}
+                          {userLabel(u)}
                         </Link>
-                      </td>
-                      <td>
-                        <Link href={analysisUrl(u.uid)}>{u.uid}</Link>
                       </td>
                       <td>{u.department || "—"}</td>
                       <td>{u.last_active ? time(u.last_active) : "—"}</td>

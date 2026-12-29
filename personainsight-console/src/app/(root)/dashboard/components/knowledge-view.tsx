@@ -17,6 +17,7 @@ import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { tabs } from "./knowledge-tabs";
+import { profileText } from "./user-label";
 import UserPicker from "./user-picker";
 import {
   Sheet,
@@ -420,7 +421,7 @@ function Panel({
         className={styles.observation}
         onClick={() => setMid(id)}
       >
-        <span>{c.text}</span>
+        <span>{profileText(c.text, uid)}</span>
         <span className={styles.meta}>
           {c.metadata.cross_article && <i>跨文章归纳</i>} {c.refs.length} 条来源{" "}
           <ChevronRight size={14} />
@@ -625,7 +626,7 @@ function Panel({
                       </h3>
                       <code>{model.key}</code>
                     </div>
-                    <p>{c?.text || "暂无足够证据"}</p>
+                    <p>{c?.text ? profileText(c.text, uid) : "暂无足够证据"}</p>
                     <footer>
                       {c && id ? (
                         <>
@@ -811,7 +812,9 @@ function Panel({
           )}
           {current && pub && (
             <>
-              <p className="my-4 text-sm leading-6">{current.text}</p>
+              <p className="my-4 text-sm leading-6">
+                {profileText(current.text, uid)}
+              </p>
               <code className="text-xs break-all text-muted-foreground">
                 Mem0 ID · {mid}
                 <br />

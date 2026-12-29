@@ -44,6 +44,7 @@ def activity_row(uid, docs, identity_id, terms, first, now, sync):
     identity = docs.get(identity_id, {})
     if terms and blocked(encode(identity)):
         identity = {}
+    display = display_identity(identity)
     latest = None
     active_days = set()
     for doc in docs.values():
@@ -62,7 +63,8 @@ def activity_row(uid, docs, identity_id, terms, first, now, sync):
             active_days.add(at.date())
     return {
         "uid": uid,
-        "name": identity.get("name"),
+        "name": display.get("name"),
+        "w3id": display.get("w3id"),
         "department": identity.get("department"),
         "last_active": latest,
         "active": now.date() in active_days,
@@ -93,8 +95,10 @@ def summarize(entries, now, *, scope="all", q="", page=1, page_size=10):
             or (scope == "added" and user["joined"] == now.date())
         ):
             continue
-        if q and q not in user["uid"] and q not in (user["name"] or "").casefold():
-            continue
+        if q and q not in user["uid"]:
+            label = " ".join(filter(None, (user["name"], user.get("w3id"))))
+            if q not in label.casefold():
+                continue
         users.append(user)
     users.sort(
         key=lambda u: (

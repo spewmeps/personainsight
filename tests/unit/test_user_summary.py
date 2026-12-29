@@ -47,6 +47,14 @@ class TestUserSummary(TestCase):
         self.assertIsNone(user["name"])
         self.assertIsNone(user["last_active"])
 
+    def test_search_display_identity(self):
+        entry = self.entry(profile={"name": "张三", "w3id": " Ab12 "})
+        for query in ("ab12", "张三 AB12"):
+            result = summarize([entry], self.now, q=query)
+            self.assertEqual(result["users"][0]["w3id"], "Ab12")
+        hidden = self.entry(profile={"name": "隐藏", "w3id": "Ab12"})
+        self.assertFalse(summarize([hidden], self.now, q="ab12")["users"])
+
     def test_sync(self):
         self.assertEqual(self.entry("running")[0]["sync"], "pending")
         self.assertEqual(self.entry("succeeded", 1)[0]["sync"], "pending")

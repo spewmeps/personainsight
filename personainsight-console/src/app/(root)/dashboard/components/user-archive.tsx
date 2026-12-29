@@ -1,4 +1,5 @@
 "use client";
+import { userLabel } from "./user-label";
 
 import { useEffect, useState } from "react";
 import {
@@ -160,8 +161,12 @@ function Records({
 export function Identity({ info, open }: { info: Info; open: Open }) {
   const identity = info.identity;
   const fields = [
-    ["姓名", identity.name],
-    ["工号", identity.employee_id],
+    ["用户", userLabel(identity)],
+    ...(identity.employee_id &&
+    identity.employee_id !== info.uid &&
+    identity.employee_id !== identity.w3id
+      ? [["工号", identity.employee_id]]
+      : []),
     ["所属部门", identity.department],
     ["岗位", identity.role],
     ["认证角色", identity.verified_role],
@@ -174,7 +179,6 @@ export function Identity({ info, open }: { info: Info; open: Open }) {
             <UserRound />
           </span>
           <h2>基本信息</h2>
-          <small>用户 ID　{info.uid}</small>
           {Object.keys(identity).length > 0 && (
             <button onClick={() => open("archive", "profile:P01:v1")}>
               查看原始记录 <ChevronRight />

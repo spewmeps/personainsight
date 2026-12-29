@@ -1,4 +1,5 @@
 "use client";
+import { profileText, userLabel, type UserIdentity } from "./user-label";
 import { Suspense, useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -110,7 +111,10 @@ const labels: Record<string, string> = {
   content: "内容",
 };
 const label = (s: string) => labels[s] || s;
-const analysis: Record<string, "source" | "memory" | "observation" | "profile"> = {
+const analysis: Record<
+  string,
+  "source" | "memory" | "observation" | "profile"
+> = {
   sources: "source",
   notes: "memory",
   observations: "observation",
@@ -169,7 +173,7 @@ export type Info = {
   profiles: { type: string; text: string; refs: number; id: string }[];
   as_of: string;
 };
-type Account = { uid: string; user: string; dataset: string };
+type Account = UserIdentity & { uid: string; user: string; dataset: string };
 type Turn = {
   source_id: string;
   content: string;
@@ -319,6 +323,7 @@ function Workspace({ view }: { view: string }) {
   const sessions = current === "messages";
   const dataView = !op && !sessions;
   const scope = { uid: f.uid };
+  const currentUser = userLabel(options.accounts.find((a) => a.uid === f.uid));
   const href = (path: string, extra: Record<string, string> = {}) =>
     "/dashboard/" + path + "?" + new URLSearchParams({ ...scope, ...extra });
   const open = (view: string, id: string) => {
@@ -449,7 +454,7 @@ function Workspace({ view }: { view: string }) {
       return;
     }
     if (!next.uid) {
-      setError("请输入用户 ID");
+      setError("请选择用户");
       return;
     }
     setF({ ...next });
@@ -573,7 +578,7 @@ function Workspace({ view }: { view: string }) {
     );
   const picker = (
     <div className={styles.userField}>
-      <span>用户 ID</span>
+      <span>用户</span>
       <UserPicker
         accounts={ready ? options.accounts : undefined}
         uid={draft.uid}
@@ -728,7 +733,7 @@ function Workspace({ view }: { view: string }) {
                     {p.refs} 条证据 <ChevronRight />
                   </span>
                 </div>
-                <p>{p.text}</p>
+                <p>{profileText(p.text, f.uid)}</p>
               </button>
             ))}
           </div>
@@ -767,11 +772,7 @@ function Workspace({ view }: { view: string }) {
           按会话汇总已授权的用户提问。列表统计符合条件的提问，详情展示该会话的全部已授权提问。
         </p>
       )}
-      {view === "jobs" && (
-        <p>
-          历史任务缺少创建时间时显示为「—」。
-        </p>
-      )}
+      {view === "jobs" && <p>历史任务缺少创建时间时显示为「—」。</p>}
       {view === "memories" && (
         <p>
           当前发布的全部 Mem0
@@ -1020,7 +1021,7 @@ function Workspace({ view }: { view: string }) {
               <table>
                 <thead>
                   <tr>
-                    <th>用户 ID</th>
+                    <th>用户</th>
                     <th>类型</th>
                     <th>{"内容摘要"}</th>
                     <th>状态</th>
@@ -1040,7 +1041,7 @@ function Workspace({ view }: { view: string }) {
                 <tbody>
                   {data.results.map((r) => (
                     <tr key={r.id} onClick={() => open(current, r.id)}>
-                      <td>{f.uid}</td>
+                      <td>{currentUser}</td>
                       <td>
                         {label(
                           r.direction && current !== "memories"
@@ -1049,7 +1050,7 @@ function Workspace({ view }: { view: string }) {
                         )}
                       </td>
                       <td>
-                        <p>{summary(r)}</p>
+                        <p>{profileText(summary(r), f.uid)}</p>
                         {r.similarity !== undefined && (
                           <small>余弦相似度 {r.similarity.toFixed(3)}</small>
                         )}
@@ -1115,7 +1116,7 @@ function Workspace({ view }: { view: string }) {
       >
         <SheetContent className="w-full sm:max-w-2xl overflow-y-auto">
           <SheetTitle>{target ? titles[target.view] : "记录"}详情</SheetTitle>
-          <SheetDescription>{f.uid || "未知用户"} · 北京时间</SheetDescription>
+          <SheetDescription>{currentUser} · 北京时间</SheetDescription>
           <section className={styles.drawer}>
             {stack.length > 1 && (
               <button
@@ -1166,7 +1167,7 @@ function Workspace({ view }: { view: string }) {
                 <p>
                   {detail.attempt !== undefined
                     ? summary(detail)
-                    : detail.content}
+                    : detail.content && profileText(detail.content, f.uid)}
                 </p>
                 {detail.body && (
                   <pre>{JSON.stringify(detail.body, null, 2)}</pre>
@@ -1184,7 +1185,8 @@ function Workspace({ view }: { view: string }) {
                           )
                         }
                       >
-                        {e.kind} · {summary(e)} <ChevronRight />
+                        {e.kind} · {profileText(summary(e), f.uid)}{" "}
+                        <ChevronRight />
                       </button>
                     ))}
                   </>
@@ -1194,7 +1196,8 @@ function Workspace({ view }: { view: string }) {
                     <h3>共享来源的记忆 · {detail.related.length}</h3>
                     {detail.related.map((e) => (
                       <button key={e.id} onClick={() => open("memories", e.id)}>
-                        {label(e.kind)} · {summary(e)} <ChevronRight />
+                        {label(e.kind)} · {profileText(summary(e), f.uid)}{" "}
+                        <ChevronRight />
                       </button>
                     ))}
                   </>
@@ -1224,6 +1227,7 @@ function Workspace({ view }: { view: string }) {
                           "body",
                           "related",
                           "evidence",
+                          "uid",
                           "subject",
                           "dataset",
                         ].includes(k),

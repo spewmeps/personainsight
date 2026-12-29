@@ -1,4 +1,5 @@
 "use client";
+import { userLabel, type UserIdentity } from "../components/user-label";
 
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
@@ -33,7 +34,11 @@ export default function EntitiesPage() {
   );
 
   const { data: scopes } = useApiQuery<{
-    accounts: { subject: string; uid: string; dataset: string }[];
+    accounts: (UserIdentity & {
+      subject: string;
+      uid: string;
+      dataset: string;
+    })[];
   }>(async () => (await api.get("/site/console/options")).data);
   const handleDelete = async () => {
     if (!entityToDelete) return;
@@ -78,7 +83,11 @@ export default function EntitiesPage() {
       width: 280,
       render: (value: string) => {
         const found = scopes?.accounts.find((a) => a.subject === value);
-        return <span className="text-sm truncate">{found?.uid || value}</span>;
+        return (
+          <span className="text-sm truncate">
+            {found ? userLabel(found) : value}
+          </span>
+        );
       },
     },
     {
