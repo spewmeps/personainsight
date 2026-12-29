@@ -64,6 +64,15 @@ def output(data):
     print(encode(data), flush=True)
 
 
+def output_result(args, result):
+    if args.command in ("10", "questions") and not args.details:
+        compact = {"recommendations": result["recommendations"]}
+        if result["stop_reason"]:
+            compact["stop_reason"] = result["stop_reason"]
+        result = compact
+    output(result)
+
+
 def memory_filters(a):
     return QueryFilters(
         memory_id=a.memory_id,
@@ -397,7 +406,9 @@ def main(debug):
     p.add_argument("--port", type=int, default=DASHBOARD_PORT)
     p.add_argument("--force", action="store_true")
     p.add_argument(
-        "--json", action="store_true", help="输出完整结构化结果，关闭终端流式显示"
+        "--json",
+        action="store_true",
+        help="输出结构化结果，关闭终端流式显示，导读默认只返回推荐和异常原因",
     )
     p.add_argument(
         "--color",
@@ -406,7 +417,9 @@ def main(debug):
         help="终端分色模式",
     )
     p.add_argument(
-        "--details", action="store_true", help="额外打印完整工具返回及证据 ID"
+        "--details",
+        action="store_true",
+        help="额外打印完整工具返回及证据 ID，导读 JSON 包含上下文和统计",
     )
     p.add_argument(
         "--debug",
@@ -532,7 +545,7 @@ def main(debug):
         result = asyncio.run(remote_execute(a))
         report_timing(a, result)
         if a.json or a.command in ("profile", "memories", "tool"):
-            output(result)
+            output_result(a, result)
         if isinstance(result, dict) and result.get("model_count") == 0:
             raise SystemExit(1)
         return
@@ -632,7 +645,7 @@ def main(debug):
         if a.json or not (
             a.command.isdigit() or a.command in ("ask", "demo", "questions")
         ):
-            output(result)
+            output_result(a, result)
         if isinstance(result, dict) and result.get("model_count") == 0:
             raise SystemExit(1)
     finally:

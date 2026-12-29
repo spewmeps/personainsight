@@ -38,6 +38,7 @@ def discovery_card(topic):
 
 class RemoteDemoTests(TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"QUESTION_INCLUDE_REASON": "0"}))
         self.config = Path(self.enterContext(TemporaryDirectory())) / "remote.toml"
         self.config.write_text('tool_mode = "mcp"\n')
         token = uuid4().hex
@@ -154,6 +155,80 @@ class RemoteDemoTests(TestCase):
         )
         return requests
 
+    def test_guide_compact_batch(self):
+        rows = [
+            {"recommendation": f"推荐你阅读[{refs}]。", "question": question}
+            for refs, question in [
+                ("2", "动态推测解码能否有效提升智能体的响应速度？"),
+                ("1]和[3", "如何优化首字延迟？"),
+                ("4", "怎样降低静态图开销？"),
+                ("5", "如何定位请求瓶颈？"),
+            ]
+        ]
+        rows.append(
+            {"recommendation": "看看推理新进展", "question": "帮我找本周的推理文章。"}
+        )
+        invalid = [
+            {**rows[0], "recommendation": value}
+            for value in (
+                "[0]",
+                "[99]",
+                "[1]和[1]",
+                "[1][2][3][4]",
+                "[2](https://fake.invalid)",
+                "[x]",
+            )
+        ]
+        requests = self.guide_requests(
+            iter([json.dumps({"recommendations": invalid + rows}, ensure_ascii=False)])
+        )
+        result = self.cli("10", "--json")
+        self.assertEqual(len(requests), 1)
+        prompt, data = requests[0]
+        self.assertIn("[文章名称](链接地址)", prompt)
+        for field in ("type", "article_ids", "dispatch_prompt", "reason", "推荐理由"):
+            self.assertNotIn(field, prompt + data["question"])
+        self.assertEqual(set(result), {"recommendations"})
+        cards = result["recommendations"]
+        self.assertEqual(len(cards), 5)
+        link = (
+            "[动态推测解码](https://huggingface.co/blog/dynamic_speculation_lookahead)"
+        )
+        self.assertEqual(
+            cards[0],
+            {
+                "recommendation": f"推荐你阅读{link}。",
+                "question": f"请阅读{link}，{rows[0]['question']}",
+            },
+        )
+        self.assertEqual(cards[-1], rows[-1])
+        for field in ("question", "recommendation"):
+            self.assertEqual(cards[1][field].count("https://"), 2)
+            self.assertIn("[重新审视 vLLM 推理性能](", cards[1][field])
+            self.assertIn("[更聪明的推理请求路由](", cards[1][field])
+
+    def check_guide_reason(self, enabled):
+        row = {
+            "recommendation": "推荐[2]。",
+            "question": "怎样提高推理速度？",
+            "reason": "对比两种方案。",
+        }
+        payload = json.dumps({"recommendations": [row]}, ensure_ascii=False)
+        requests = self.guide_requests(iter([payload]))
+        result = self.cli("10", "--json")
+        self.assertEqual("reason" in requests[0][0], enabled)
+        card = result["recommendations"][0]
+        self.assertEqual(card.get("reason"), row["reason"] if enabled else None)
+        self.assertIn("stop_reason", result)
+
+    @patch.dict(os.environ, QUESTION_INCLUDE_REASON="1")
+    def test_guide_reason_enabled(self):
+        self.check_guide_reason(True)
+
+    def test_guide_reason_unset(self):
+        os.environ.pop("QUESTION_INCLUDE_REASON", None)
+        self.check_guide_reason(False)
+
     def test_guide_passes_whole_profile_without_planning(self):
         from example.cli import MENU
 
@@ -162,7 +237,7 @@ class RemoteDemoTests(TestCase):
             "identity_expertise": {"text": "研究组（工号 100001）", "refs": ["b"]},
         }
         requests = self.guide_requests(iter([GUIDE]))
-        result = self.cli("10", "--json")
+        result = self.cli("10", "--json", "--details")
         self.site.profiles.assert_called_once()
         self.retrieve.assert_not_called()
         prompt, data = requests[0]
@@ -181,7 +256,7 @@ class RemoteDemoTests(TestCase):
         )
         self.assertEqual(result["call_stats"]["context_model_calls"], 0)
         self.assertEqual(result["call_stats"]["tool_calls"], 1)
-        self.assertEqual(len(result["questions"]), 5)
+        self.assertEqual(len(result["recommendations"]), 5)
 
     def test_guide_discovery_only(self):
         rows = [
@@ -193,15 +268,15 @@ class RemoteDemoTests(TestCase):
         )
         result = self.cli("10", "--json")
         self.assertEqual(len(requests), 1)
-        self.assertIn("profile_discovery", requests[0][0])
+        self.assertIn("探索方向", requests[0][0])
         self.retrieve.assert_not_called()
-        self.assertEqual(result["model_count"], 5)
-        self.assertEqual(result["sources"], [{"articles": []}] * 5)
+        self.assertEqual(len(result["recommendations"]), 5)
         for card, row in zip(result["recommendations"], rows, strict=True):
             self.assertEqual(
-                card, {**row, "articles": [], "dispatch_prompt": row["question"]}
+                card, {key: row[key] for key in ("recommendation", "question")}
             )
 
+    @patch.dict(os.environ, QUESTION_INCLUDE_REASON="1")
     def test_guide_mixed_batch_validates_bindings(self):
         discovery = discovery_card("推理成本")
         rows = [
@@ -227,22 +302,17 @@ class RemoteDemoTests(TestCase):
         )
         result = self.cli("10", "--json")
         self.assertEqual(len(requests), 1)
-        self.assertEqual(result["model_count"], 5)
+        self.assertEqual(len(result["recommendations"]), 5)
         for card, row in zip(result["recommendations"], rows[4:], strict=True):
-            self.assertEqual(card["type"], row["type"])
-            self.assertEqual(
-                card["recommendation"].split("联读：")[0].rstrip("。"),
-                row["recommendation"].rstrip("。"),
-            )
+            self.assertEqual(set(card), {"recommendation", "reason", "question"})
             self.assertEqual(card["reason"], row["reason"])
-            self.assertEqual(
-                card["dispatch_prompt"].count("https://"), len(row["article_ids"])
-            )
+            for key in ("recommendation", "question"):
+                self.assertEqual(card[key].count("https://"), len(row["article_ids"]))
 
     def test_guide_partial_batch_never_retries(self):
         lines = GUIDE.splitlines()
         requests = self.guide_requests(iter(["\n".join(lines[:3])]))
-        result = self.cli("questions", "--json", "--tool-mode", "direct")
+        result = self.cli("questions", "--json", "--tool-mode", "direct", "--details")
         self.assertEqual(len(requests), 1)
         self.retrieve.assert_not_called()
         self.assertEqual(result["call_stats"]["guide_model_calls"], 1)
@@ -250,6 +320,7 @@ class RemoteDemoTests(TestCase):
         self.assertEqual(result["model_count"], 3)
         self.assertTrue(result["stop_reason"])
 
+    @patch.dict(os.environ, QUESTION_INCLUDE_REASON="true")
     def test_guide_json_across_chunks_skips_only_invalid_items(self):
         rows = []
         for line in GUIDE.splitlines():
@@ -278,9 +349,9 @@ class RemoteDemoTests(TestCase):
         requests = self.guide_requests(iter([chunks]))
         result = self.cli("10", "--json")
         self.assertEqual(len(requests), 1)
-        self.assertEqual(result["model_count"], 5)
-        self.assertEqual(result["reasons"][0], rows[0]["reason"])
-        self.assertEqual(result["recommendations"][-1]["article_ids"], [1, 3, 5])
+        self.assertEqual(len(result["recommendations"]), 5)
+        self.assertEqual(result["recommendations"][0]["reason"], rows[0]["reason"])
+        self.assertEqual(result["recommendations"][-1]["question"].count("https://"), 3)
 
     def test_guide_truncated_json_keeps_complete_cards(self):
         ids, text, reason, question = GUIDE.splitlines()[0].split("|")
@@ -294,7 +365,7 @@ class RemoteDemoTests(TestCase):
         requests = self.guide_requests(iter([response]))
         result = self.cli("10", "--json")
         self.assertEqual(len(requests), 1)
-        self.assertEqual(result["questions"], [question])
+        self.assertTrue(result["recommendations"][0]["question"].endswith(question))
         self.assertIn("不完整", result["stop_reason"])
 
     def test_guide_legacy_markdown_table(self):
@@ -302,7 +373,7 @@ class RemoteDemoTests(TestCase):
         requests = self.guide_requests(iter([table]))
         result = self.cli("10", "--json")
         self.assertEqual(len(requests), 1)
-        self.assertEqual(result["model_count"], 5)
+        self.assertEqual(len(result["recommendations"]), 5)
 
     def test_guide_streams_one_batch_and_rejects_duplicates(self):
         lines = GUIDE.splitlines()
@@ -318,9 +389,11 @@ class RemoteDemoTests(TestCase):
         requests = self.guide_requests(iter([chunks]))
         result = self.cli("10", "--json")
         self.assertEqual(len(requests), 1)
-        self.assertEqual(result["questions"], [line.split("|")[3] for line in lines])
-        self.assertIn("dynamic_speculation", result["sources"][1]["url"])
+        for card, line in zip(result["recommendations"], lines, strict=True):
+            self.assertTrue(card["question"].endswith(line.split("|")[3]))
+        self.assertIn("dynamic_speculation", result["recommendations"][1]["question"])
 
+    @patch.dict(os.environ, QUESTION_INCLUDE_REASON="yes")
     def test_guide_preserves_model_paraphrase(self):
         lines = GUIDE.splitlines()
         reason = "摘要提到的取舍，能帮你判断让助手提前猜答案究竟值不值得。"
@@ -338,29 +411,31 @@ class RemoteDemoTests(TestCase):
         )
         result = self.cli("10", "--json")
         self.assertEqual(len(requests), 1)
-        self.assertEqual(len(result["questions"]), 4)
+        self.assertEqual(len(result["recommendations"]), 4)
 
     def test_guide_joint_titles_and_dispatch(self):
         requests = self.guide_requests(iter([GUIDE]))
         result = self.cli("10", "--json")
         self.assertEqual(len(requests), 1)
         self.assertNotIn("url", requests[0][1]["articles"][0])
-        cards = result["recommendations"]
-        self.assertEqual(
-            [card["article_ids"] for card in cards], [[1], [2], [4], [2, 3], [1, 3, 5]]
+        articles = json.loads(
+            (
+                Path(__file__).parents[2]
+                / "example/datasets/fixtures/question_articles.json"
+            ).read_text()
         )
-        for card in cards:
-            question = card["question"]
-            self.assertLessEqual(len(question), 50)
-            self.assertNotEqual(question, card["recommendation"])
-            self.assertTrue(card["dispatch_prompt"].startswith(question + "\n\n"))
-            for article in card["articles"]:
-                label = f"《{article['short_title']}》"
-                self.assertEqual(card["recommendation"].count(label), 1)
-                self.assertIn(f"[{label}]({article['url']})", card["dispatch_prompt"])
-            self.assertEqual(
-                card["dispatch_prompt"].count("https://"), len(card["articles"])
-            )
+        for card, line in zip(
+            result["recommendations"], GUIDE.splitlines(), strict=True
+        ):
+            ids, _, _, question = line.split("|")
+            self.assertEqual(set(card), {"recommendation", "question"})
+            self.assertTrue(card["question"].startswith("请阅读"))
+            self.assertTrue(card["question"].endswith(question))
+            for index in ids.split(","):
+                article = articles[int(index) - 1]
+                link = f"[{article['short_title']}]({article['url']})"
+                for value in card.values():
+                    self.assertEqual(value.count(link), 1)
 
     def test_guide_rejects_invalid_dispatch(self):
         lines = GUIDE.splitlines()
@@ -378,7 +453,8 @@ class RemoteDemoTests(TestCase):
         )
         self.guide_requests(iter(["\n".join(invalid + lines)]))
         result = self.cli("10", "--json")
-        self.assertEqual(result["questions"], [line.split("|")[3] for line in lines])
+        for card, line in zip(result["recommendations"], lines, strict=True):
+            self.assertTrue(card["question"].endswith(line.split("|")[3]))
 
     def test_guide_empty_profile_uses_article_only_prompt(self):
         self.site.profiles.return_value = {"interests": {"text": "  ", "refs": []}}
@@ -390,9 +466,11 @@ class RemoteDemoTests(TestCase):
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0][1]["profile"], {})
         self.assertIn("直接围绕原始问题", requests[0][0])
-        self.assertTrue(all(card["articles"] for card in result["recommendations"]))
+        self.assertTrue(
+            all("https://" in card["question"] for card in result["recommendations"])
+        )
         self.assertNotIn("推荐你阅读", requests[0][0])
-        self.assertEqual(result["model_count"], 5)
+        self.assertEqual(len(result["recommendations"]), 5)
 
     def test_guide_disabled_no_personal_data(self):
         self.site.get.return_value = False

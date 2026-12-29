@@ -50,25 +50,34 @@ MCP 由后端提供，默认地址为 `http://127.0.0.1:28888/mcp`，可用 `MEM
 
 执行 `bash run_demo.sh 10 --tool-mode mcp --uid 810026943` 预览推荐，追加 `--json` 获取结构化结果。一次模型请求生成五条，逐条流式展示，不补查或重试。模型接口需支持流式 JSON 模式（`response_format: {"type":"json_object"}`），返回 `recommendations` 数组。旧四列文本和 Markdown 表格仍可用于文章导读。不足五条时保留有效条目并报告原因。
 
-由模型结合画像、原始问题和摘要判断关联，程序只校验格式、重复项和文章绑定。三种类型可混排，不设固定比例。
+默认 `--json` 只返回 `recommendations`，不足五条时附加 `stop_reason`。每条包含展示用的 `recommendation` 和可直接下发的 `question`。设置 `QUESTION_INCLUDE_REASON=1` 后提示词和结果才会增加 `reason`，也支持 `true`、`yes`、`on`。例如在 `example/` 目录执行以下命令。
 
-| 类型 | 适用情形 | 点击后发送的 `dispatch_prompt` |
-| --- | --- | --- |
-| `single_article` | 单篇推荐，推荐语包含《短标题》 | 简短问题和原文链接 |
-| `multi_article` | 两三篇从不同角度回答同一问题，点击前列全篇名 | 简短问题和全部原文链接 |
-| `profile_discovery` | 画像有明确兴趣，现有文章与之关联弱 | 独立检索请求，例如“帮我查找本周发布的智能体系统工程实践，精选三篇并附原文链接。” |
+```bash
+bash run_demo.sh 10 --json
+QUESTION_INCLUDE_REASON=1 bash run_demo.sh 10 --json
+bash run_demo.sh 10 --json --details
+```
 
-若文章均不相关，五条都可以是画像探索。没有画像或缺少具体兴趣依据时，只围绕原始问题和文章推荐。命令行只预览，不执行探索检索或发送问题。调用方可在用户点击后将请求交给具备检索能力的 AI。
+单篇示例（仅展示一条）：
 
-自定义文章须提供 `title`、`summary` 和有效的 HTTP(S) `url`，建议同时提供 `short_title`（不带书名号，最多 30 字）。未配置时，单篇可由模型概括短标题，联读使用原题。编号从 1 开始。
+```json
+{
+  "recommendations": [
+    {
+      "recommendation": "根据你对智能体系统的关注，推荐你阅读[动态推测解码](https://huggingface.co/blog/dynamic_speculation_lookahead)。",
+      "question": "请阅读[动态推测解码](https://huggingface.co/blog/dynamic_speculation_lookahead)，动态推测解码能否有效提升智能体的响应速度？"
+    }
+  ]
+}
+```
 
-每条推荐包含 `recommendation`（推荐语）、`reason`（推荐理由）、`question`（20～50 字的单句）、`type`、`article_ids`、`articles` 和 `dispatch_prompt`。文章链接由程序按编号绑定。画像探索的两个文章数组均为空，`dispatch_prompt` 与 `question` 相同。
+模型在推荐语里引用编号，程序在推荐语和问题中填入相同的 Markdown 链接，联读时列全两三篇。画像有明确兴趣而文章关联弱时，模型可改为探索建议，问题仅包含独立检索请求。命令行只预览，点击后由调用方直接发送 `question`。
 
-仍输出 `questions`、`reasons`、`sources`。单篇的 `sources` 条目保留原始标题和 URL，联读和画像探索条目包含 `articles` 数组。新调用方请直接使用 `recommendations`。
+自定义文章须提供 `title`、`summary` 和有效的 HTTP(S) `url`。建议同时提供 `short_title`（不带书名号，最多 30 字），默认链接文本使用短标题，缺省时使用原题。
 
 默认 L3 先调用一次 `get_profile`，再把已发布的全部画像正文、原始问题和文章标题及摘要交给问题生成 Agent。工号继续脱敏，不发送证据编号。不经过普通问答的 Context Agent 规划，也不按文章关键词裁剪画像。请确认所配置的导读模型可以接收这些个人信息。
 
-L2 仅查询个人偏好，L0/L1 或关闭个性化时不读画像。身份和版本校验单独执行。在 `--json` 的 `call_stats` 中查看 `guide_model_calls` 和 `tool_calls`，有效推荐数见 `model_count`。
+L2 仅查询个人偏好，L0/L1 或关闭个性化时不读画像。身份和版本校验单独执行。在 `--json --details` 的 `call_stats` 中查看 `guide_model_calls` 和 `tool_calls`，有效推荐数见 `model_count`。
 
 ### 普通问答的检索轮数和耗时
 

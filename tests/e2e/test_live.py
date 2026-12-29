@@ -173,11 +173,11 @@ def run():
             guide(a, DEMO_DATASETS / "fixtures/question_articles.json", 45)
         )
         check(
-            0
-            < items["model_count"]
-            == len(items["reasons"])
-            == len(items["sources"])
-            <= 5
+            0 < items["model_count"] == len(items["recommendations"]) <= 5
+            and all(
+                card["recommendation"] and card["question"]
+                for card in items["recommendations"]
+            )
             and items["agent_tools"] == [],
             "真实流式导读及来源",
         )

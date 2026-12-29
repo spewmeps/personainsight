@@ -6,7 +6,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from .agent import articles_from, recommend
+from .agent import article_link, articles_from, recommend
 
 
 class ReadingState(TypedDict, total=False):
@@ -74,11 +74,12 @@ async def generate_guide(run, path, timeout, context):
     articles = articles_from(json.loads(path.read_text()))
     result = {}
     run.write.event("执行", f"导读输入 · {len(articles)} 篇文章 · {timeout:g} 秒")
-    for i, article in enumerate(articles, 1):
-        run.write.event(
-            "中间结果",
-            f"文章 {i} · {article['title']}\n    {article['summary']}",
-        )
+    if run.write.details:
+        for index, article in enumerate(articles, 1):
+            run.write.event(
+                "中间结果",
+                f"文章 {index} · {article_link(article)}\n    {article['summary']}",
+            )
 
     def log_guide(message, *, result=False):
         run.write.event("中间结果" if result else "执行", message)
@@ -95,9 +96,9 @@ async def generate_guide(run, path, timeout, context):
             run.first_output = time.monotonic()
             first_ms = round((run.first_output - run.start) * 1000)
         run.write(f"\n{number}. {card['recommendation']}\n")
-        run.write(f"   推荐理由　{card['reason']}\n")
-        action = "探索相关内容" if card["type"] == "profile_discovery" else "问问 AI"
-        run.write(f"   {action}（下发预览）\n{card['dispatch_prompt']}\n", "出处")
+        if "reason" in card:
+            run.write(f"   推荐理由　{card['reason']}\n")
+        run.write(f"   问问 AI（下发预览）\n{card['question']}\n", "出处")
 
     await run.verify()
     run.write.event("执行", "单次请求生成五条推荐，逐条显示")
@@ -115,14 +116,6 @@ async def generate_guide(run, path, timeout, context):
         ],
         context_rounds=run.calls,
         recommendations=cards,
-        questions=[card["question"] for card in cards],
-        reasons=[card["reason"] for card in cards],
-        sources=[
-            {"title": card["articles"][0]["title"], "url": card["articles"][0]["url"]}
-            if len(card["articles"]) == 1
-            else {"articles": card["articles"]}
-            for card in cards
-        ],
         model_count=count,
         stop_reason=stop,
         first_question_ms=first_ms,
