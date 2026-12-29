@@ -5,6 +5,8 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 
+from personainsight.providers.llm import ModelOutputError
+
 
 @contextmanager
 def schedule_step(step, *, uid=None, dataset=None, run=None):
@@ -127,6 +129,9 @@ def diagnostic(exc, stage="同步", debug=False):
             "来源已存在，未找到待同步版本",
         ):
             reason = msg
+    if isinstance(exc, ModelOutputError):
+        info[0] = "画像模型输出"
+        reason = str(exc)
     if not reason:
         reason = (
             "连接或执行超时"

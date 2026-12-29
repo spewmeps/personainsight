@@ -28,6 +28,7 @@ export type Config = {
   >;
   model: {
     max_concurrency: number;
+    uid_limit_10m: number;
     hourly_limit: number | null;
     peak_emergency_cap: number;
     p0_wait_trigger_minutes: number;
@@ -164,6 +165,7 @@ export function validate(c: Config) {
       c.daily.max_merge_minutes,
       c.model.p0_wait_trigger_minutes,
       c.model.hourly_limit ?? 1,
+      c.model.uid_limit_10m,
     ].some((v) => !int(v))
   )
     return "时间和调用额度须为正整数。";
@@ -201,6 +203,7 @@ const labels: Record<string, string> = {
   max_merge_minutes: "最长合并（分钟）",
   recent_agent_hours: "近期活跃（小时）",
   max_concurrency: "全局并发",
+  uid_limit_10m: "每 10 分钟 UID 上限",
   hourly_limit: "每小时调用",
   peak_emergency_cap: "紧急并发",
   p0_wait_trigger_minutes: "P0 触发时间（分钟）",

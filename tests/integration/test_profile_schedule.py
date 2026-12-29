@@ -40,6 +40,19 @@ class PolicyTests(TestCase):
         with self.assertRaises(ValueError):
             policy.Policy.model_validate(p.model_dump())
 
+    def test_uid_limit_legacy_policy_and_override(self):
+        raw = policy.file_policy().model_dump()
+        del raw["model"]["uid_limit_10m"]
+        p = policy.Policy.model_validate(raw)
+        self.assertEqual(p.model.uid_limit_10m, 300)
+        with patch.dict(os.environ, SYNC_UID_LIMIT_10M="12"):
+            self.assertEqual(policy.effective(p).model.uid_limit_10m, 12)
+        with (
+            patch.dict(os.environ, SYNC_UID_LIMIT_10M="0"),
+            self.assertRaises(ValueError),
+        ):
+            policy.effective(p)
+
     def test_weights(self):
         credit = Counter()
         w = policy.load().scheduler.share_percent["daily"]
@@ -51,6 +64,45 @@ class PolicyTests(TestCase):
 
 @skipUnless(os.getenv("TEST_PROFILE_DB"), "set TEST_PROFILE_DB=1 for openGauss")
 class DatabaseTests(TestCase):
+    def test_rolling_uid_limit(self):
+        tenant = uuid4().hex
+        p = policy.file_policy()
+        p.model.uid_limit_10m = 1
+        now = datetime.fromisoformat("2026-12-26T09:00+08:00").timestamp()
+        with transaction() as c, Resources() as resources:
+            c.execute("SAVEPOINT uid_window")
+            try:
+                backlog.install(c)
+
+                def push(uid, data="baseline", rank=0):
+                    owner = backlog.prefix(tenant, data) + uid
+                    backlog.enqueue(
+                        c, tenant, p, [(owner, data, rank, "local", now, now, uid)], now
+                    )
+
+                push("1")
+                push("2")
+                push("3", "extended", 5)
+                d = Dispatcher(tenant, p, resources)
+                self.addCleanup(d.pool.shutdown)
+                (first,) = d.claim(c, now)
+                d.finish(first, {"state": "error"}, now)
+                other = Dispatcher(tenant, p, resources)
+                self.addCleanup(other.pool.shutdown)
+                self.assertFalse(other.claim(c, now + 1))
+                push("4", rank=-1)
+                (safe,) = other.claim(c, now + 2)
+                self.assertEqual(safe.uid, "4")
+                other.finish(safe, {"state": "succeeded"}, now + 3)
+                (retry,) = other.claim(c, now + 61)
+                self.assertEqual(retry.uid, first.uid)
+                other.finish(retry, {"state": "succeeded"}, now + 62)
+                self.assertFalse(other.claim(c, now + 660))
+                (next_user,) = other.claim(c, now + 661)
+                self.assertNotEqual(next_user.uid, first.uid)
+            finally:
+                c.execute("ROLLBACK TO uid_window")
+
     def test_pipeline(self):
         tenant = uuid4().hex
         p = policy.load()

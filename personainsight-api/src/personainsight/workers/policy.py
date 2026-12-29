@@ -73,6 +73,7 @@ class Daily(Plan):
 
 
 class Model(Strict):
+    uid_limit_10m: PositiveInt = 300
     max_concurrency: Annotated[int, Field(ge=1, le=64)]
     hourly_limit: PositiveInt | None
     peak_emergency_cap: Cap
@@ -183,6 +184,7 @@ def file_policy():
 
 
 ENV_FIELDS = [
+    ("SYNC_UID_LIMIT_10M", "model", "uid_limit_10m"),
     ("MODEL_MAX_CONCURRENCY", "model", "max_concurrency"),
     ("MODEL_HOURLY_LIMIT", "model", "hourly_limit"),
     ("INIT_SCHEDULE_MODE", "initialization", "mode"),

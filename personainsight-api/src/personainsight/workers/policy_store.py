@@ -64,7 +64,7 @@ def snapshot(tenant):
                 "actor": a,
                 "at": t,
                 "restored_from": r,
-                "config": json.loads(raw),
+                "config": policy.Policy.model_validate_json(raw).model_dump(),
             }
             for v, a, t, r, raw in c
         ]

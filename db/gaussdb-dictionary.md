@@ -546,6 +546,7 @@
 - `btree (tenant_id, due_at) · spark_persona_core_schedule_execution_deadline_idx`
 - `btree (tenant_id, state, id) · spark_persona_core_schedule_execution_state_idx`
 - `btree (tenant_id, started_at) · spark_persona_core_schedule_execution_timer_idx`
+- `btree (tenant_id, started_at, user_id) · spark_persona_core_schedule_execution_uid_window_idx WHERE (priority_level >= 0)`
 
 <a id="tbl-spark_persona_core_schedule_model_call"></a>
 

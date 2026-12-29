@@ -29,6 +29,7 @@ def scanned(worker):
         f"已就绪 租户={worker.tenant} 策略版本={worker.revision} "
         f"初始化={policy.initialization.enabled} 日常同步={policy.daily.enabled} "
         f"并发={policy.model.max_concurrency} 扫描间隔={policy.daily.scan_minutes} 分钟 "
+        f"每10分钟UID上限={policy.model.uid_limit_10m} "
         f"预计下次扫描={due.isoformat(timespec='seconds')}"
     )
     temp = READY.with_suffix(f".{os.getpid()}.tmp")

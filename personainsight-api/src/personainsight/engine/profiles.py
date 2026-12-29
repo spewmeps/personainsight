@@ -11,6 +11,7 @@ from personainsight.engine.facts import document_claim
 from personainsight.engine.lifecycle.policy import category, weight
 from personainsight.engine.observations import observations
 from personainsight.models.registry import BY_NAME, OBSERVATIONS, PROFILES
+from personainsight.providers.llm import ModelOutputError
 
 SUMMARIES = {
     "current_focus": ("task", {"AI助手提问"}),
@@ -35,11 +36,28 @@ def explicit_preference(row):
     )
 
 
+def check_output(result, fields, require_memories):
+    if not isinstance(result, dict):
+        raise ModelOutputError("模型未返回 JSON 对象")
+    for field in fields:
+        if field not in result:
+            raise ModelOutputError(f"模型缺少字段 {field}")
+        part = result[field]
+        if not isinstance(part, dict):
+            raise ModelOutputError(
+                f"模型字段 {field} 应为对象，收到 {type(part).__name__}"
+            )
+        if not isinstance(part.get("text"), str) or not isinstance(
+            part.get("refs"), list
+        ):
+            raise ModelOutputError(f"模型字段 {field} 缺少有效的 text 或 refs")
+    if require_memories and not isinstance(result.get("memories"), list):
+        raise ModelOutputError("模型未返回 memories 数组")
+
+
 def validated(field, part, numbered, limit, blocked):
     text = part.get("text")
     refs = part.get("refs")
-    if not isinstance(text, str) or not isinstance(refs, list):
-        raise TypeError(f"模型字段 {field} 缺少有效的 text 或 refs")
     if (
         not text.strip()
         or blocked(text)
@@ -109,8 +127,6 @@ def extract(jobs, cache, blocked, request):
             ):
                 part = None
             ids = result.get("memories") if candidates else []
-            if not isinstance(ids, list):
-                raise ValueError("模型未返回 memories 数组")
             memories = {}
             for index in ids:
                 key = candidates.get(str(index))
@@ -259,14 +275,29 @@ def build(
 
     def request(fields, instruction, payload):
         rank = min(ranks[field] for field in fields)
-        result = resources.llm.submit(
-            priority * 100 + rank, generate, instruction, payload
-        ).result()
-        if not isinstance(result, dict):
-            raise TypeError("模型未返回 JSON 对象")
-        if not all(isinstance(result.get(field), dict) for field in fields):
-            raise ValueError("模型未返回所有请求字段")
-        return result
+        template = {field: {"text": "", "refs": []} for field in fields}
+        if "tasks" in payload and "preferences" in fields:
+            template["memories"] = []
+        instruction += (
+            " 严格按以下顶层结构返回，所有键必须保留，无依据时保留空值："
+            + encode(template)
+        )
+
+        # Resubmit through the same meter so correction consumes the normal quota.
+        def submit(prompt):
+            result = resources.llm.submit(
+                priority * 100 + rank, generate, prompt, payload
+            ).result()
+            check_output(result, fields, bool(payload.get("memory_candidates")))
+            return result
+
+        try:
+            return submit(instruction)
+        except ModelOutputError as exc:
+            return submit(
+                instruction
+                + f" 上次输出有误（{exc}），请重新生成完整 JSON，不要添加外层包装。"
+            )
 
     for field, (kinds, instruction) in SCOPES.items():
         if not any(

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS spark_persona_core_schedule_lease (
     owner_id text NOT NULL UNIQUE, expires_at double precision NOT NULL
 );
 CREATE INDEX IF NOT EXISTS spark_persona_core_schedule_lease_expiry_idx ON spark_persona_core_schedule_lease(tenant_id,expires_at);
+CREATE INDEX IF NOT EXISTS spark_persona_core_schedule_execution_uid_window_idx ON spark_persona_core_schedule_execution(tenant_id,started_at,user_id) WHERE priority_level>=0;
 CREATE INDEX IF NOT EXISTS spark_persona_core_schedule_execution_timer_idx ON spark_persona_core_schedule_execution(tenant_id,started_at) WHERE user_id IS NULL;
 CREATE INDEX IF NOT EXISTS spark_persona_core_schedule_execution_deadline_idx ON spark_persona_core_schedule_execution(tenant_id,due_at) WHERE state='succeeded' AND priority_level>=0 AND finished_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS spark_persona_core_schedule_execution_state_idx ON spark_persona_core_schedule_execution(tenant_id,state,id);

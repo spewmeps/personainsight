@@ -35,6 +35,10 @@ def endpoint(kind="LLM"):
     )
 
 
+class ModelOutputError(ValueError):
+    """Only include fixed schema names and types, never model or source content."""
+
+
 def generate(instruction, payload):
     llm = endpoint()
     response = httpx.post(
@@ -58,4 +62,17 @@ def generate(instruction, payload):
         },
     )
     response.raise_for_status()
-    return json.loads(response.json()["choices"][0]["message"]["content"])
+    try:
+        choice = response.json()["choices"][0]
+        if not isinstance(choice, dict):
+            raise ModelOutputError("模型响应缺少有效选项")
+        if choice.get("finish_reason") == "length":
+            raise ModelOutputError("模型输出被截断")
+        content = choice["message"]["content"]
+        if not isinstance(content, str):
+            raise ModelOutputError("模型响应缺少文本")
+        return json.loads(content)
+    except json.JSONDecodeError:
+        raise ModelOutputError("模型响应不是有效 JSON") from None
+    except (KeyError, IndexError, TypeError):
+        raise ModelOutputError("模型响应缺少有效消息") from None

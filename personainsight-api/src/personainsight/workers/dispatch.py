@@ -281,7 +281,7 @@ class Dispatcher:
                 self.credit[w.lane] -= 100 * (w.calls - 1)
             del self.active[key]
 
-    def candidates(self, c, now):
+    def candidates(self, c, now, *, allowed_uids=None):
         daily, init, urgent = limits(self.p, now)
         soon = self.p.scheduler.compensation_at_percent / 100
         conditions = {
@@ -299,14 +299,20 @@ class Dispatcher:
                 continue
             if lane == "normal" and urgent:
                 continue
+            # Filter before LIMIT so a full window cannot hide an eligible retry.
+            quota_filter = ""
+            quota_args = ()
+            if allowed_uids is not None and lane != "safety":
+                quota_filter = "AND user_id IN %s"
+                quota_args = (allowed_uids,)
             args = (now, soon) if lane in ("normal", "compensation") else ()
             c.execute(
                 f"""SELECT owner_id,user_id,dataset,priority_level,batch_id,first_seen_at,due_at,failure_count,source_kind
-                FROM spark_persona_core_schedule_queue WHERE tenant_id=%s AND state='queued' AND ready_at<=%s AND retry_at<=%s AND {condition}
+                FROM spark_persona_core_schedule_queue WHERE tenant_id=%s AND state='queued' AND ready_at<=%s AND retry_at<=%s AND {condition} {quota_filter}
                 AND NOT EXISTS (SELECT 1 FROM spark_persona_core_schedule_lease l
                     WHERE l.owner_id=spark_persona_core_schedule_queue.owner_id)
                 ORDER BY due_at NULLS LAST,group_no,activity DESC,first_seen_at,owner_id LIMIT 64""",
-                (self.tenant, now, now, *args),
+                (self.tenant, now, now, *args, *quota_args),
             )
             rows[lane] = [Work(*r, lane) for r in c]
         return rows
@@ -321,7 +327,18 @@ class Dispatcher:
             (self.tenant,),
         )
         used = Counter(row[0] >= 5 for row in c if row[0] is not None)
-        rows = self.candidates(c, now)
+        # Under the tenant admission lock, count starts even after failure or restart.
+        # Manual executions have NULL priority and withdrawals have negative priority.
+        c.execute(
+            """SELECT DISTINCT user_id FROM spark_persona_core_schedule_execution
+            WHERE tenant_id=%s AND started_at>%s AND priority_level>=0""",
+            (self.tenant, now - 600),
+        )
+        recent = {row[0] for row in c}
+        limit = p.model.uid_limit_10m
+        rows = self.candidates(
+            c, now, allowed_uids=tuple(recent) if len(recent) >= limit else None
+        )
         weights = p.scheduler.share_percent[
             "bootstrap" if init and rows.get("initialization") else "daily"
         ]
@@ -365,6 +382,8 @@ class Dispatcher:
             w = rows[lane].pop(0)
             if w.owner in self.active:
                 continue
+            if w.rank >= 0 and w.uid not in recent and len(recent) >= limit:
+                continue
             with schedule_step("领取用户任务并登记执行记录", uid=w.uid, dataset=w.data):
                 c.execute(
                     "UPDATE spark_persona_core_schedule_queue SET state='running' WHERE owner_id=%s AND state='queued'",
@@ -398,6 +417,8 @@ class Dispatcher:
                     (w.run, self.tenant, w.owner, now + self.ttl),
                 )
             used[w.init] += 1
+            if w.rank >= 0:
+                recent.add(w.uid)
             claimed.append(w)
         return claimed
 
@@ -523,6 +544,13 @@ class Dispatcher:
                 (self.tenant, now - 3600),
             )
             summary["calls_last_hour"] = c.fetchone()[0]
+            c.execute(
+                """SELECT count(DISTINCT user_id) FROM spark_persona_core_schedule_execution
+                WHERE tenant_id=%s AND started_at>%s AND priority_level>=0""",
+                (self.tenant, now - 600),
+            )
+            summary["uids_last_10m"] = c.fetchone()[0]
+            summary["uid_limit_10m"] = self.p.model.uid_limit_10m
             c.execute(
                 """INSERT INTO spark_persona_core_schedule_execution(tenant_id,source_kind,state,started_at,finished_at,details)
             VALUES(%s,%s,'succeeded',%s,%s,%s)""",

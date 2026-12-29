@@ -351,6 +351,11 @@ function Editor({ c, set }: { c: Config; set: (c: Config) => void }) {
               value={m.max_concurrency}
               set={(v) => set({ ...c, model: { ...m, max_concurrency: v } })}
             />
+            <Num
+              name="每 10 分钟 UID 上限（初始化与日常共用）"
+              value={m.uid_limit_10m}
+              set={(v) => set({ ...c, model: { ...m, uid_limit_10m: v } })}
+            />
             {m.hourly_limit !== null && (
               <Num
                 name="每小时调用上限"
@@ -736,6 +741,7 @@ export default function PolicyPage() {
             sections[k],
             c[k].enabled ? names[c[k].mode] : "暂停",
           ]),
+          ["滚动 10 分钟上限", c.model.uid_limit_10m + " 个不同 UID"],
           ["全局并发上限", c.model.max_concurrency + " 个主体"],
           [
             "模型调用额度",

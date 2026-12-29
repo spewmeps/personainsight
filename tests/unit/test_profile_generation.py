@@ -1,11 +1,13 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from personainsight.engine.compute import version
 from personainsight.engine.profiles import build
+from personainsight.providers.llm import ModelOutputError, generate
 from personainsight.services.site import Site
+from personainsight.workers.diagnostics import diagnostic
 from personainsight.workers.pools import Limits, Resources
 
 
@@ -117,11 +119,59 @@ class GenerationTests(TestCase):
         self.assertEqual(set(self.generate.call_args.args[1]), {"preferences"})
         self.assertFalse(any(item["kind"] == "profile" for item in claims))
 
-    def test_missing_memory_array_aborts_publication(self):
-        del self.analysis["memories"]
-        with self.assertRaisesRegex(ValueError, "memories"):
+    def test_repair_missing_field_and_invalid_synthesis(self):
+        self.generate.side_effect = [
+            {"preferences": None, "private": "敏感原文"},
+            self.analysis,
+            {"current_focus": {"text": "错", "refs": None}},
+            self.profiles,
+        ]
+        cache, _ = self.sync()
+        self.assertEqual(self.generate.call_count, 4)
+        self.assertTrue(cache["profiles"]["preferences"]["part"])
+        for i in (1, 3):
+            prompt = self.generate.call_args_list[i].args[0]
+            self.assertIn("上次输出有误", prompt)
+            self.assertNotIn("敏感原文", prompt)
+            self.assertIn("current_focus", prompt)
+            self.assertIn("preferences", prompt)
+
+    def test_invalid_model_output_is_bounded_and_redacted(self):
+        self.generate.side_effect = [{}, {"current_focus": ["敏感原文"]}]
+        with self.assertRaises(ModelOutputError) as error:
+            self.sync()
+        message = diagnostic(error.exception, "来源读取或发布")
+        self.assertIn("画像模型输出", message)
+        self.assertIn("current_focus", message)
+        self.assertIn("list", message)
+        self.assertNotIn("敏感原文", message)
+        self.assertEqual(self.generate.call_count, 2)
+
+    def test_transport_failure_is_not_a_format_retry(self):
+        self.generate.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
             self.sync()
         self.assertEqual(self.generate.call_count, 1)
+
+    @patch("personainsight.providers.llm.endpoint")
+    @patch("personainsight.providers.llm.httpx.post")
+    def test_malformed_json_and_truncation(self, post, endpoint):
+        for choice in (
+            {"message": {"content": "{secret"}},
+            {"finish_reason": "length"},
+            {},
+        ):
+            post.return_value.json.return_value = {"choices": [choice]}
+            with self.assertRaises(ModelOutputError) as error:
+                generate("test", {})
+            self.assertNotIn("secret", diagnostic(error.exception))
+
+    def test_missing_memory_array_aborts_publication(self):
+        del self.analysis["memories"]
+        self.generate.side_effect = [self.analysis, self.analysis]
+        with self.assertRaisesRegex(ValueError, "memories"):
+            self.sync()
+        self.assertEqual(self.generate.call_count, 2)
 
     def test_missing_memory_array_without_candidates(self):
         del self.docs["chat:pref"]
