@@ -11,6 +11,7 @@ from personainsight.engine.facts import document_claim
 from personainsight.engine.lifecycle.policy import category, weight
 from personainsight.engine.observations import observations
 from personainsight.models.registry import BY_NAME, OBSERVATIONS, PROFILES
+from personainsight.providers.langfuse import Generation
 from personainsight.providers.llm import ModelOutputError
 
 SUMMARIES = {
@@ -284,19 +285,30 @@ def build(
         )
 
         # Resubmit through the same meter so correction consumes the normal quota.
-        def submit(prompt):
-            result = resources.llm.submit(
-                priority * 100 + rank, generate, prompt, payload
-            ).result()
-            check_output(result, fields, bool(payload.get("memory_candidates")))
+        def run(prompt, attempt):
+            task = "行为观察提取" if "tasks" in payload else "用户画像生成"
+            trace = Generation(site.uid, task, sorted(fields), attempt)
+            try:
+                result = generate(prompt, payload, trace)
+                check_output(result, fields, bool(payload.get("memory_candidates")))
+            except Exception as error:
+                trace.send(error)
+                raise
+            trace.send()
             return result
+
+        def submit(prompt, attempt=1):
+            return resources.llm.submit(
+                priority * 100 + rank, run, prompt, attempt
+            ).result()
 
         try:
             return submit(instruction)
         except ModelOutputError as exc:
             return submit(
                 instruction
-                + f" 上次输出有误（{exc}），请重新生成完整 JSON，不要添加外层包装。"
+                + f" 上次输出有误（{exc}），请重新生成完整 JSON，不要添加外层包装。",
+                attempt=2,
             )
 
     for field, (kinds, instruction) in SCOPES.items():

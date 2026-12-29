@@ -1,3 +1,5 @@
+import json
+import os
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest import TestCase
@@ -79,7 +81,7 @@ class GenerationTests(TestCase):
             record=Mock(),
         )
         return build(
-            {},
+            SimpleNamespace(uid="100001", get={}.get),
             self.docs,
             {"summary_inputs": previous or {}},
             work=work,
@@ -88,6 +90,76 @@ class GenerationTests(TestCase):
             priority=1,
             generate=self.generate,
         )
+
+    @patch.dict(
+        os.environ,
+        LANGFUSE_BASE_URL="http://tracing/",
+        LANGFUSE_PUBLIC_KEY="public",
+        LANGFUSE_SECRET_KEY="secret",
+        LLM_BASE_URL="http://model",
+        LLM_MODEL="test",
+        LLM_API_KEY="private",
+    )
+    @patch("httpx.post")
+    def test_langfuse_profile_calls(self, post):
+        self.generate = generate
+        outputs = iter(
+            ["bad json", json.dumps(self.analysis), json.dumps(self.profiles)]
+        )
+        calls, batches = [], []
+
+        def respond(url, **kwargs):
+            response = Mock()
+            if url == "http://model/chat/completions":
+                calls.append(kwargs["json"])
+                response.json.return_value = {
+                    "choices": [{"message": {"content": next(outputs)}}]
+                }
+            else:
+                batches.append((url, kwargs))
+                if len(batches) == 3:
+                    raise TimeoutError()
+                response.json.return_value = {"errors": []}
+            return response
+
+        post.side_effect = respond
+        with self.assertLogs("personainsight.providers.langfuse", level="WARNING"):
+            cache, claims = self.sync()
+        self.assertEqual(self.sync(cache), (cache, claims))
+        self.assertEqual(len(batches), 3)
+        for i, (url, kwargs) in enumerate(batches):
+            self.assertEqual(url, "http://tracing/api/public/ingestion")
+            self.assertEqual(kwargs["auth"], ("public", "secret"))
+            trace, generation = [event["body"] for event in kwargs["json"]["batch"]]
+            self.assertEqual(trace["userId"], "100001")
+            self.assertEqual(
+                trace["name"], "100001_行为观察提取" if i < 2 else "100001_用户画像生成"
+            )
+            self.assertEqual(generation["name"], trace["name"])
+            self.assertEqual(generation["traceId"], trace["id"])
+            self.assertEqual(generation["input"], calls[i]["messages"])
+            self.assertEqual(generation["metadata"]["attempt"], [1, 2, 1][i])
+            self.assertEqual(generation["output"], trace["output"])
+            if i == 0:
+                self.assertEqual(generation["level"], "ERROR")
+                self.assertEqual(generation["output"], "bad json")
+            else:
+                self.assertEqual(
+                    json.loads(generation["output"]),
+                    self.analysis if i == 1 else self.profiles,
+                )
+
+    @patch.dict(os.environ, LANGFUSE_SECRET_KEY="")
+    @patch("httpx.post")
+    @patch("personainsight.providers.llm.endpoint")
+    def test_no_reporting_without_secret(self, endpoint, post):
+        self.generate = generate
+        post.return_value.json.side_effect = [
+            {"choices": [{"message": {"content": json.dumps(result)}}]}
+            for result in (self.analysis, self.profiles)
+        ]
+        self.sync()
+        self.assertEqual(post.call_count, 2)
 
     def test_batched_generation_and_cache(self):
         cache, claims = self.sync()
