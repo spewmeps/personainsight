@@ -407,11 +407,23 @@
   background: var(--soft);
   border-radius: 8px;
 }
-.scan strong { color: var(--green); }
-.scan strong::before { content: "●"; margin-right: 8px; font-size: 11px; }
-.scan small { margin-left: auto; }
-.scan[data-tone="warn"] strong { color: var(--warning); }
-.scan[data-tone="unknown"] strong { color: var(--muted); }
+.scan strong {
+  color: var(--green);
+}
+.scan strong::before {
+  content: "●";
+  margin-right: 8px;
+  font-size: 11px;
+}
+.scan small {
+  margin-left: auto;
+}
+.scan[data-tone="warn"] strong {
+  color: var(--warning);
+}
+.scan[data-tone="unknown"] strong {
+  color: var(--muted);
+}
 
 .failure {
   margin-top: 10px;
@@ -455,4 +467,80 @@
     content: "任务说明　";
     font-weight: 600;
   }
+}
+.switcher,
+.modules,
+.modules a,
+.groupTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.switcher {
+  margin: 16px 0;
+  padding: 4px;
+  background: var(--track);
+  border-radius: 10px;
+}
+.switcher button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.switcher button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--green);
+  box-shadow: 0 1px 3px #142f3420;
+}
+.group {
+  margin: 16px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.groupTitle {
+  padding: 10px 14px;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--soft);
+}
+.groupTitle strong {
+  font-size: 16px;
+}
+.modules {
+  gap: 6px;
+}
+.modules a {
+  padding: 5px 8px;
+  gap: 5px;
+  font-size: 13px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--paper);
+}
+.modules a:hover {
+  border-color: var(--green);
+}
+.group > .item,
+.group > .row {
+  margin: 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+}
+.group summary b {
+  order: -1;
+}
+@container (min-width: 821px) {
+  .group summary {
+    grid-template-columns: minmax(0, 2fr) 1.2fr 1fr 0.6fr;
+  }
+}
+
+.modules a.target {
+  color: var(--paper);
+  background: var(--green);
+  border-color: var(--green);
+}
+.modules a.target:hover {
+  text-decoration: underline;
 }

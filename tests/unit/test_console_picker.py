@@ -16,11 +16,14 @@ class UserPickerTests(TestCase):
         owners = [console.owner_id(scope, uid) for uid in ("1", "2", "3", "4")]
         cur = transaction.return_value.__enter__.return_value
         cur.__iter__.return_value = [
-            (owners[0], '{"name":"张三"}', None, None),
-            (owners[1], '{"name":"李四"}', '["李四"]', None),
-            (owners[2], '{"name":"王五","article_id":"x"}', None, '["x"]'),
+            (owners[0], '{"name":"张三","w3id":" A01 "}', None, None),
+            (owners[1], '{"name":"李四","w3id":"B02"}', '["李四"]', None),
+            (owners[2], '{"name":"王五","w3id":"C03","article_id":"x"}', None, '["x"]'),
         ]
         accounts = console.options()["accounts"]
+        self.assertEqual(
+            [a.get("w3id") for a in accounts], ["A01", None, None, None, None]
+        )
         self.assertEqual(cur.execute.call_args.args[1], (tuple(owners),))
         self.assertEqual(
             [a.get("name") for a in accounts], ["张三", None, None, None, None]

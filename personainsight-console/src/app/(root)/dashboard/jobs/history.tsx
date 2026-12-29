@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/utils/api";
+import { userLabel, type UserIdentity } from "../components/user-label";
+import UserPicker from "../components/user-picker";
+import { tabs } from "../components/knowledge-tabs";
 import s from "./monitor.module.css";
 
 export const states: Record<string, string> = {
@@ -29,6 +32,91 @@ export const kinds: Record<string, string> = {
   checkpoint: "定时核对",
   dispatch: "任务调度",
 };
+export type Account = UserIdentity & { uid: string; dataset: string };
+type UserTask = {
+  uid: string | null;
+  dataset: string | null;
+  source_kind: string;
+};
+
+const syncTasks: Record<string, string> = {
+  bootstrap: "用户画像初始化",
+  spark: "用户画像增量同步",
+  manual_spark: "用户画像手动同步",
+  local: "用户画像更新（本地变更）",
+  agent: "用户画像更新（Agent 检索）",
+  safety: "用户画像更新（权限与撤回）",
+  reconcile: "用户画像对账",
+};
+
+export function taskName(run: UserTask, identities: Map<string, Account>) {
+  const kind = kinds[run.source_kind] || run.source_kind;
+  if (!run.uid) return kind;
+  const identity =
+    run.dataset === "extended" ? identities.get(run.uid) : undefined;
+  return [
+    identity?.name?.trim() || "未命名用户",
+    identity?.w3id?.trim() || "缺少W3ID",
+    syncTasks[run.source_kind] || kind,
+  ].join("_");
+}
+
+export function groupUsers<T extends UserTask>(items: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    if (!item.uid) continue;
+    const group = groups.get(item.uid);
+    if (group) group.push(item);
+    else groups.set(item.uid, [item]);
+  }
+  return Array.from(groups);
+}
+
+export function TaskGroup({
+  uid,
+  name,
+  runs,
+  children,
+}: {
+  uid: string;
+  name?: string;
+  runs: UserTask[];
+  children: React.ReactNode;
+}) {
+  const extended = runs.every((run) => run.dataset === "extended");
+  return (
+    <article className={s.group}>
+      <div className={s.groupTitle}>
+        <div className={s.tools}>
+          <strong>{(extended && name) || "未命名用户"}</strong>
+          <small>本页 {runs.length} 条</small>
+        </div>
+        {extended && (
+          <div className={s.modules}>
+            {tabs.map(({ path, label, icon: Icon }) => (
+              <Link
+                key={path}
+                className={path === "profiles" ? s.target : undefined}
+                prefetch={false}
+                href={
+                  "/dashboard/" +
+                  path +
+                  "?" +
+                  new URLSearchParams({ uid, analysis: "1" })
+                }
+              >
+                <Icon size={15} />
+                {label}
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+      {children}
+    </article>
+  );
+}
+
 export const purposes: Record<string, string> = {
   forecast: "统计积压和逾期任务，估算紧急任务能否按时完成。",
   checkpoint: "核对未确认的变更，把遗漏的同步任务补入队列。",
@@ -238,12 +326,18 @@ function ScanStatus({ scan }: { scan: Snapshot["latest_scan"] }) {
 }
 
 export function History({
+  accounts,
+  identities,
+  grouped = false,
   kind,
   day,
   batch,
   since,
   tick,
 }: {
+  accounts: Account[];
+  identities: Map<string, Account>;
+  grouped?: boolean;
   kind: string;
   day: string;
   batch: string;
@@ -253,8 +347,7 @@ export function History({
   const [pages, setPages] = useState<number[]>([]),
     [source, setSource] = useState(""),
     [state, setState] = useState(""),
-    [uid, setUid] = useState(""),
-    [input, setInput] = useState("");
+    [uid, setUid] = useState("");
   const [data, setData] = useState<Snapshot>(),
     [error, setError] = useState(false),
     [loading, setLoading] = useState(true);
@@ -290,29 +383,119 @@ export function History({
       });
     return () => ctrl.abort();
   }, [tick, before, uid, kind, source, state, batch, day, since]);
+  const renderRun = (run: Run) => (
+    <details key={run.id} className={s.item}>
+      <summary className={kind === "timer" ? s.timerRow : undefined}>
+        <span>{stamp(run.started)}</span>
+        <b>{taskName(run, identities)}</b>
+        {kind === "timer" && (
+          <span className={s.purpose}>{purposes[run.source_kind] || "—"}</span>
+        )}
+        <span
+          className={
+            run.overdue ||
+            run.error ||
+            Number(run.details?.overdue) > 0 ||
+            ["failed", "error", "interrupted"].includes(run.state)
+              ? s.warn
+              : ""
+          }
+        >
+          {resultText(run)}
+          {run.error && " · 查看原因"}
+          {run.overdue ? " · 逾期" : ""}
+        </span>
+        <small>
+          {run.duration_ms === null ? "—" : run.duration_ms + " ms"}
+        </small>
+      </summary>
+      <div className={s.detail}>
+        <b>
+          执行 #{run.id}　{run.level_no !== null && levelName(run.level_no)}　
+          {run.dataset} {run.batch}
+        </b>
+        {kind !== "timer" && !run.uid && purposes[run.source_kind] && (
+          <p>{purposes[run.source_kind]}</p>
+        )}
+        {!run.uid ? (
+          <p>结束 {stamp(run.finished)}</p>
+        ) : (
+          <p>
+            结束 {stamp(run.finished)}　截止 {stamp(run.due)}　模型调用{" "}
+            {run.calls} 次{" "}
+            {run.attempt !== null && " · 第 " + run.attempt + " 次尝试"}
+          </p>
+        )}
+        {Object.keys(run.details || {}).length > 0 && (
+          <p>{describe(run.details)}</p>
+        )}
+        {typeof run.details?.p0_due_15m === "number" &&
+          run.details.p0_due_15m > 0 && (
+            <p>
+              紧急任务指首次检索时缺少画像的用户任务。
+              {typeof run.details.p0_estimated_capacity === "number"
+                ? (run.details.p0_due_15m > run.details.p0_estimated_capacity
+                    ? "预计部分任务可能逾期。"
+                    : "") +
+                  "估算依据为过去 24 小时的平均耗时和未来 15 分钟的并发额度。"
+                : "本次未得到处理量估算。"}
+            </p>
+          )}
+        {(run.error ||
+          ["failed", "error", "interrupted"].includes(run.state)) && (
+          <section>
+            <Failure error={run.error} />
+            {Array.isArray(run.details?.issues) && (
+              <>
+                <p>
+                  跳过 {String(run.details.skipped)} 条，最多展示 10
+                  条。请修复来源后重新同步。
+                </p>
+                <ol>
+                  {run.details.issues.map((issue, index) => (
+                    <li key={index}>{String(issue)}</li>
+                  ))}
+                </ol>
+              </>
+            )}
+          </section>
+        )}
+        {run.version && <small>版本 {run.version}</small>}
+        {run.uid && (
+          <p>
+            <Link href={"/dashboard/jobs?uid=" + encodeURIComponent(run.uid)}>
+              查看单用户任务 ›
+            </Link>
+          </p>
+        )}
+      </div>
+    </details>
+  );
+  const selectUser = (id: string) => {
+    setUid(id);
+    setPages([]);
+  };
   return (
     <section className={s.history}>
       <div className={s.row}>
-        <h2>调度执行记录 {day || batch}</h2>
-        <form
-          className={s.tools}
-          onSubmit={(e) => {
-            e.preventDefault();
-            setUid(input);
-            setPages([]);
-          }}
-        >
+        <h2>
+          {grouped ? "最近同步任务" : "调度执行记录"} {day || batch}
+        </h2>
+        <div className={s.tools}>
           {kind !== "timer" && (
             <>
-              <input
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                aria-label="用户 ID"
-                placeholder="用户 ID"
-                pattern="[0-9]{1,20}"
-                maxLength={20}
-              />
-              <button>查询</button>
+              {accounts.length > 0 && (
+                <UserPicker
+                  accounts={accounts}
+                  uid={uid}
+                  onSelect={selectUser}
+                />
+              )}
+              {uid && (
+                <button type="button" onClick={() => selectUser("")}>
+                  全部用户
+                </button>
+              )}
             </>
           )}
           {kind === "timer" && (
@@ -353,10 +536,14 @@ export function History({
                 </option>
               ))}
           </select>
-        </form>
+        </div>
       </div>
       <small>
-        下方列表按执行开始时间筛选。最近扫描显示当前租户的结果，不受列表筛选影响。
+        {kind === "user"
+          ? grouped
+            ? "每页按用户分组。点击任务查看执行详情，点击右侧模块查看该用户的当前数据。"
+            : "按执行开始时间筛选。"
+          : "下方列表按执行开始时间筛选。最近扫描显示当前租户的结果，不受列表筛选影响。"}
       </small>
       {!error && data && kind !== "user" && (
         <ScanStatus scan={data.latest_scan} />
@@ -380,104 +567,18 @@ export function History({
               <span>耗时</span>
             </div>
           )}
-          {data.items.map((run) => (
-            <details key={run.id} className={s.item}>
-              <summary className={kind === "timer" ? s.timerRow : undefined}>
-                <span>{stamp(run.started)}</span>
-                <b>
-                  {kinds[run.source_kind] || run.source_kind} {run.uid}
-                </b>
-                {kind === "timer" && (
-                  <span className={s.purpose}>
-                    {purposes[run.source_kind] || "—"}
-                  </span>
-                )}
-                <span
-                  className={
-                    run.overdue ||
-                    run.error ||
-                    Number(run.details?.overdue) > 0 ||
-                    ["failed", "error", "interrupted"].includes(run.state)
-                      ? s.warn
-                      : ""
-                  }
+          {grouped
+            ? groupUsers(data.items).map(([id, runs]) => (
+                <TaskGroup
+                  key={id}
+                  uid={id}
+                  name={userLabel(identities.get(id))}
+                  runs={runs}
                 >
-                  {resultText(run)}
-                  {run.error && " · 查看原因"}
-                  {run.overdue ? " · 逾期" : ""}
-                </span>
-                <small>
-                  {run.duration_ms === null ? "—" : run.duration_ms + " ms"}
-                </small>
-              </summary>
-              <div className={s.detail}>
-                <b>
-                  执行 #{run.id}　
-                  {run.level_no !== null && levelName(run.level_no)}　
-                  {run.dataset} {run.batch}
-                </b>
-                {kind !== "timer" && !run.uid && purposes[run.source_kind] && (
-                  <p>{purposes[run.source_kind]}</p>
-                )}
-                {!run.uid ? (
-                  <p>结束 {stamp(run.finished)}</p>
-                ) : (
-                  <p>
-                    结束 {stamp(run.finished)}　截止 {stamp(run.due)}　模型调用{" "}
-                    {run.calls} 次{" "}
-                    {run.attempt !== null && " · 第 " + run.attempt + " 次尝试"}
-                  </p>
-                )}
-                {Object.keys(run.details || {}).length > 0 && (
-                  <p>{describe(run.details)}</p>
-                )}
-                {typeof run.details?.p0_due_15m === "number" &&
-                  run.details.p0_due_15m > 0 && (
-                    <p>
-                      紧急任务指首次检索时缺少画像的用户任务。
-                      {typeof run.details.p0_estimated_capacity === "number"
-                        ? (run.details.p0_due_15m >
-                          run.details.p0_estimated_capacity
-                            ? "预计部分任务可能逾期。"
-                            : "") +
-                          "估算依据为过去 24 小时的平均耗时和未来 15 分钟的并发额度。"
-                        : "本次未得到处理量估算。"}
-                    </p>
-                  )}
-                {(run.error ||
-                  ["failed", "error", "interrupted"].includes(run.state)) && (
-                  <section>
-                    <Failure error={run.error} />
-                    {Array.isArray(run.details?.issues) && (
-                      <>
-                        <p>
-                          跳过 {String(run.details.skipped)} 条，最多展示 10
-                          条。请修复来源后重新同步。
-                        </p>
-                        <ol>
-                          {run.details.issues.map((issue, index) => (
-                            <li key={index}>{String(issue)}</li>
-                          ))}
-                        </ol>
-                      </>
-                    )}
-                  </section>
-                )}
-                {run.version && <small>版本 {run.version}</small>}
-                {run.uid && (
-                  <p>
-                    <Link
-                      href={
-                        "/dashboard/jobs?uid=" + encodeURIComponent(run.uid)
-                      }
-                    >
-                      查看单用户任务 ›
-                    </Link>
-                  </p>
-                )}
-              </div>
-            </details>
-          ))}
+                  {runs.map(renderRun)}
+                </TaskGroup>
+              ))
+            : data.items.map(renderRun)}
         </>
       )}
       <div className={s.tools}>

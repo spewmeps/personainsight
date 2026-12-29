@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ChevronRight, RefreshCw, ArrowLeft, Clock3 } from "lucide-react";
 import { api } from "@/utils/api";
+import { userLabel } from "../components/user-label";
 import Console from "../components/site-console";
 import {
   History,
@@ -11,6 +12,10 @@ import {
   purposes,
   type Snapshot,
   kinds,
+  TaskGroup,
+  groupUsers,
+  taskName,
+  type Account,
   states,
   stamp,
   levelName,
@@ -25,7 +30,13 @@ type ActiveRun = {
   started: number;
 };
 
-function ActiveUsers({ tick }: { tick: number }) {
+function ActiveUsers({
+  tick,
+  identities,
+}: {
+  tick: number;
+  identities: Map<string, Account>;
+}) {
   const [runs, setRuns] = useState<ActiveRun[]>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -70,16 +81,20 @@ function ActiveUsers({ tick }: { tick: number }) {
       ) : !runs.length ? (
         <p>当前没有正在同步的用户</p>
       ) : (
-        runs.map((run) => (
-          <div className={s.item} key={run.id}>
-            <div className={s.row}>
-              <b>UID {run.uid}</b>
-              <span>
-                {kinds[run.source_kind] || run.source_kind} · {run.dataset}
-              </span>
-              <small>开始于 {stamp(run.started)}</small>
-            </div>
-          </div>
+        groupUsers(runs).map(([uid, items]) => (
+          <TaskGroup
+            key={uid}
+            uid={uid}
+            name={userLabel(identities.get(uid))}
+            runs={items}
+          >
+            {items.map((run) => (
+              <div className={s.row} key={run.id}>
+                <b>{taskName(run, identities)}</b>
+                <small>开始于 {stamp(run.started)}</small>
+              </div>
+            ))}
+          </TaskGroup>
         ))
       )}
     </section>
@@ -114,6 +129,7 @@ type Summary = {
   }[];
 };
 type View =
+  | "tasks"
   | "home"
   | "timer"
   | "user"
@@ -273,7 +289,25 @@ function Trends({
 function Monitor() {
   const [days, setDays] = useState(7),
     [tick, refresh] = useState(0),
-    [view, setView] = useState<View>("home");
+    [view, setView] = useState<View>("tasks");
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api
+      .get<{ accounts: Account[] }>("/site/console/options", {
+        signal: ctrl.signal,
+      })
+      .then(({ data }) => {
+        if (!ctrl.signal.aborted)
+          setAccounts(data.accounts.filter((a) => a.dataset === "extended"));
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setAccounts([]);
+      });
+    return () => ctrl.abort();
+  }, [tick]);
+  const identities = new Map(accounts.map((a) => [a.uid, a]));
+  const tasks = view === "tasks";
   const [data, setData] = useState<{
       report: Summary;
       snapshot: Snapshot;
@@ -291,6 +325,10 @@ function Monitor() {
   }, []);
   useEffect(() => {
     const ctrl = new AbortController();
+    if (tasks) {
+      setBusy(false);
+      return;
+    }
     const options = { signal: ctrl.signal, timeout: 25000 };
     setBusy(true);
     Promise.all([
@@ -316,7 +354,7 @@ function Monitor() {
         if (!ctrl.signal.aborted) setBusy(false);
       });
     return () => ctrl.abort();
-  }, [days, tick]);
+  }, [days, tick, tasks]);
   const go = (next: View, d = "", b = "") => {
     setDay(d);
     setBatch(b);
@@ -338,6 +376,7 @@ function Monitor() {
   const latest = batches[0];
   const today = daily[daily.length - 1];
   const title = {
+    tasks: "用户任务",
     home: "运行概览",
     timer: "定时任务执行",
     user: "画像发布",
@@ -355,7 +394,7 @@ function Monitor() {
         <div className={s.tools}>
           <Link href="/dashboard/jobs/policy">调度策略</Link>
           <Link href="/dashboard/jobs?legacy=1">单用户历史</Link>
-          <button onClick={() => go("all")}>执行记录</button>
+
           <button disabled={busy} onClick={() => refresh((n) => n + 1)}>
             <RefreshCw size={15} />
             {busy ? "刷新中" : "刷新"}
@@ -364,20 +403,27 @@ function Monitor() {
       </div>
       <div className={s.row}>
         <div className={s.tools}>
-          {view !== "home" && (
+          <nav className={s.switcher} aria-label="同步任务视图">
+            {(["tasks", "home", "all"] as const).map((v) => (
+              <button key={v} aria-pressed={view === v} onClick={() => go(v)}>
+                {{ tasks: "用户任务", home: "运行概览", all: "执行记录" }[v]}
+              </button>
+            ))}
+          </nav>
+          {!["tasks", "home", "all"].includes(view) && (
             <button onClick={() => go("home")}>
               <ArrowLeft size={15} />
               概览
             </button>
           )}
-          <h2>{title}</h2>
+          {!["tasks", "home", "all"].includes(view) && <h2>{title}</h2>}
         </div>
         <div className={s.tools}>
           <small>
-            <Clock3 size={13} /> {report ? stamp(report.as_of) : "北京时间"} ·
-            每分钟刷新
+            <Clock3 size={13} />{" "}
+            {!tasks && report ? stamp(report.as_of) : "北京时间"} · 每分钟刷新
           </small>
-          {!["all", "queue", "batch"].includes(view) && (
+          {!["tasks", "all", "queue", "batch"].includes(view) && (
             <select
               aria-label="统计时段"
               value={days}
@@ -395,15 +441,28 @@ function Monitor() {
           )}
         </div>
       </div>
-      {problem && (
+      {!tasks && problem && (
         <p role="alert" className={s.warn}>
           统计加载失败，请检查管理接口并重试。
           {report && "当前保留上次成功数据。"}
         </p>
       )}
-      {view === "home" && <ActiveUsers tick={tick} />}
-      {!report && busy && <p role="status">正在读取同步统计…</p>}
-      {report && (
+      {(tasks || view === "home") && (
+        <ActiveUsers tick={tick} identities={identities} />
+      )}
+      {tasks && (
+        <History
+          kind="user"
+          day=""
+          batch=""
+          tick={tick}
+          accounts={accounts}
+          identities={identities}
+          grouped
+        />
+      )}
+      {!tasks && !report && busy && <p role="status">正在读取同步统计…</p>}
+      {!tasks && report && (
         <>
           {view === "home" && (
             <>
@@ -668,6 +727,8 @@ function Monitor() {
           )}
           {["timer", "all", "daily", "user"].includes(view) && (
             <History
+              identities={identities}
+              accounts={accounts}
               key={view + day + batch + days}
               kind={view === "timer" ? "timer" : view === "all" ? "" : "user"}
               day={day}
@@ -697,7 +758,7 @@ function Jobs() {
   const query = useSearchParams();
   return query.has("uid") || query.has("legacy") ? (
     <>
-      <Link href="/dashboard/jobs">← 返回同步概览</Link>
+      <Link href="/dashboard/jobs">← 返回用户任务</Link>
       <Console view="jobs" />
     </>
   ) : (

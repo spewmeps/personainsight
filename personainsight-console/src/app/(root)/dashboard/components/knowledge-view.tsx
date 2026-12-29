@@ -5,21 +5,18 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
-  BookOpen,
-  Brain,
   BriefcaseBusiness,
   ChevronDown,
   ChevronRight,
   Compass,
-  Database,
   Fingerprint,
-  Layers,
   Search,
   SlidersHorizontal,
 } from "lucide-react";
 import { api } from "@/utils/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { tabs } from "./knowledge-tabs";
 import UserPicker from "./user-picker";
 import {
   Sheet,
@@ -120,40 +117,6 @@ function LastUpdate({ value }: { value?: string | null }) {
   );
 }
 
-const tabs = [
-  {
-    level: "source",
-    path: "sources",
-    label: "实时记录",
-    unit: "类来源",
-    desc: "网站记录了什么？",
-    icon: Database,
-  },
-  {
-    level: "memory",
-    path: "notes",
-    label: "用户记忆",
-    unit: "类记忆",
-    desc: "用户明确表达了什么？",
-    icon: Brain,
-  },
-  {
-    level: "observation",
-    path: "observations",
-    label: "行为观察",
-    unit: "个观察方向",
-    desc: "从行为中能推断出什么？",
-    icon: Layers,
-  },
-  {
-    level: "profile",
-    path: "profiles",
-    label: "用户画像",
-    unit: "份心智模型",
-    desc: "综合证据，如何理解用户？",
-    icon: BookOpen,
-  },
-] as const;
 const memoryLabels: Record<string, string> = {
   interests: "明确关注",
   preferences: "长期偏好",

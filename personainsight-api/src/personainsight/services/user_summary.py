@@ -9,6 +9,14 @@ from personainsight.engine.profiles import block_filter
 BEHAVIORS = set(ACTIONS.values()) | {"搜索", "AI助手提问", "评论内容"}
 
 
+def display_identity(identity):
+    return {
+        key: value.strip()
+        for key in ("name", "w3id")
+        if isinstance(value := identity.get(key), str) and value.strip()
+    }
+
+
 def user_row(site, now):
     docs = site.visible()
     status = site.sync_status(site.version(docs))

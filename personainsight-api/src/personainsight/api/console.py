@@ -28,7 +28,7 @@ from personainsight.repositories.database import owner_id, transaction
 from personainsight.security.identity import require_admin
 from personainsight.services.overview import overview_entries
 from personainsight.services.site import Site
-from personainsight.services.user_summary import summarize, user_row
+from personainsight.services.user_summary import display_identity, summarize, user_row
 from personainsight.workers import policy, policy_store
 
 router = APIRouter(prefix="/site/console", dependencies=[Depends(require_admin)])
@@ -114,9 +114,7 @@ def options():
                     continue
                 if block_filter(json.loads(blocked or "[]"))(encode(identity)):
                     continue
-                name = identity.get("name")
-                if isinstance(name, str) and name.strip():
-                    by_owner[owner]["name"] = name.strip()
+                by_owner[owner].update(display_identity(identity))
     return {"accounts": accounts, "sources": list(CATEGORIES) + ["基本信息"]}
 
 

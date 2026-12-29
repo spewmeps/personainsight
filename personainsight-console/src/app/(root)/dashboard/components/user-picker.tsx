@@ -1,4 +1,5 @@
 "use client";
+import { userLabel, type UserIdentity } from "./user-label";
 
 import { useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
@@ -23,7 +24,7 @@ export default function UserPicker({
   className,
   align = "end",
 }: {
-  accounts?: { uid: string; name?: string | null }[];
+  accounts?: (UserIdentity & { uid: string })[];
   uid?: string | null;
   onSelect: (uid: string) => void;
   className?: string;
@@ -31,13 +32,13 @@ export default function UserPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const users = new Map(accounts?.map((a) => [a.uid, a.name]));
+  const users = new Map(accounts?.map((a) => [a.uid, userLabel(a)]));
   const term = query.trim().toLowerCase();
   const matches = Array.from(users).filter(
-    ([id, name]) => id.includes(term) || name?.toLowerCase().includes(term),
+    ([id, name]) => id.includes(term) || name.toLowerCase().includes(term),
   );
   if (term) matches.sort(([a], [b]) => Number(b === term) - Number(a === term));
-  const selectedName = uid && users.get(uid);
+
   return (
     <Popover
       open={open}
@@ -51,14 +52,14 @@ export default function UserPicker({
           variant="outline"
           type="button"
           className={className}
-          aria-label="用户 ID"
+          aria-label="选择用户"
           disabled={!accounts?.length}
         >
           <span className="truncate">
             {accounts?.length === 0
               ? "暂无可选用户"
               : uid
-                ? [selectedName, uid].filter(Boolean).join(" · ")
+                ? users.get(uid) || (accounts ? "未命名用户" : "加载中…")
                 : "选择用户"}
           </span>
           <ChevronDown size={16} />
@@ -67,8 +68,8 @@ export default function UserPicker({
       <PopoverContent align={align} className="p-0">
         <Command shouldFilter={false}>
           <CommandInput
-            placeholder="输入姓名或用户 ID"
-            aria-label="搜索姓名或用户 ID"
+            placeholder="输入姓名或 W3ID"
+            aria-label="搜索姓名或 W3ID"
             value={query}
             onValueChange={setQuery}
           />
@@ -81,7 +82,7 @@ export default function UserPicker({
               : `共 ${users.size} 位可选用户`}
           </div>
           <CommandList>
-            <CommandEmpty>没有匹配的用户，请尝试其他姓名或 ID</CommandEmpty>
+            <CommandEmpty>没有匹配的用户，请尝试其他姓名或 W3ID</CommandEmpty>
             {matches.map(([id, name]) => (
               <CommandItem
                 key={id}
@@ -93,10 +94,7 @@ export default function UserPicker({
                   onSelect(id);
                 }}
               >
-                {name && <span className="truncate">{name}</span>}
-                <span className={name ? "text-muted-foreground" : undefined}>
-                  {id}
-                </span>
+                <span className="truncate">{name}</span>
                 {id === uid && (
                   <Check
                     size={16}
