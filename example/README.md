@@ -408,6 +408,12 @@ curl -N http://127.0.0.1:28888/v1/ask \
 从项目根目录运行，使用根目录 `.env` 的数据库、模型和租户配置。确认 `MEM0_TENANT` 与 `MEM0_SOURCE_TENANT` 一致。默认来源为 `spark.spark_ai_assistant_user_portrait` 和 `spark.spark_ai_assistant_user_portrait_feed`。命令会实际写入、调用模型并在发布成功后回写 `is_flash`，不会注入示例数据。建议先验证单个业务 UID。
 
 ```bash
+# 按 W3ID 批量同步，按输入顺序逐个执行后退出
+bash example/run_demo.sh spark-sync --w3id A001 B002 C003 --debug
+
+# 也可用逗号分隔，--force 对每个指定用户生效
+bash example/run_demo.sh spark-sync --w3ids A001,B002,C003 --force --debug
+
 # 只同步指定用户，首次读取快照，后续处理增量
 bash example/run_demo.sh spark-sync 100001 --debug
 
@@ -419,6 +425,8 @@ mkdir -p .runtime
 set -o pipefail
 bash example/run_demo.sh spark-sync --debug 2>&1 | tee .runtime/spark-sync.log
 ```
+
+W3ID 从 Spark 画像表按大小写精确匹配，去除首尾空格并按输入顺序去重。只处理指定的用户，不要求已有本地画像。找不到或匹配多个 UID 的 W3ID 会跳过并报告，其余用户继续执行。若有匹配异常、用户忙碌或同步未成功，批量命令返回非零。W3ID 列表不能与位置参数 UID 同用。命令无需启动 Worker。
 
 包含此功能的新版后端容器可执行 `bash compose.sh exec -T backend python -m personainsight.cli.spark_sync 100001 --debug`。手动执行无需启动控制台。不要同时对同一用户重复执行。
 

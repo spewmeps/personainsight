@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx
 from personainsight.cli.bootstrap_admin import bootstrap_admin
+from personainsight.cli.spark_sync import add_w3id_argument
 from personainsight.core.config import (
     ACCOUNTS,
     DEMO_DATASETS,
@@ -404,6 +405,7 @@ def main(debug):
         "--interval", type=float, default=os.getenv("MEM0_WORKER_INTERVAL", "3")
     )
     p.add_argument("--port", type=int, default=DASHBOARD_PORT)
+    add_w3id_argument(p)
     p.add_argument("--force", action="store_true")
     p.add_argument(
         "--json",
@@ -431,6 +433,10 @@ def main(debug):
         "--yes", action="store_true", help="确认执行 delete-demo，默认仅预览"
     )
     a = p.parse_args()
+    if a.w3ids is not None and (
+        a.command != "spark-sync" or a.value or a.user is not None
+    ):
+        p.error("--w3id 仅用于 spark-sync，不能与数字 UID 或 --user 同用")
     a.started_at = debug.start
     remote_capable = a.command.isdigit() or a.command in (
         "ask",
@@ -559,7 +565,9 @@ def main(debug):
         configure()
         ensure_demo_tables(progress)
         try:
-            raise SystemExit(sync_spark(a.value, a.force, progress, debug.enabled))
+            raise SystemExit(
+                sync_spark(a.value, a.force, progress, debug.enabled, w3ids=a.w3ids)
+            )
         except ValueError:
             raise
         except Exception as exc:
