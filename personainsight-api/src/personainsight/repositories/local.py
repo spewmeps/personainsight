@@ -33,6 +33,13 @@ class UserNotOnboarded(ValueError):
         )
 
 
+def record_visible(uid, articles, revoked, key, item):
+    return item.get("article_id") not in revoked and (
+        not key.startswith("event:")
+        or uid in articles.get(item["article_id"], {}).get("readers", [])
+    )
+
+
 class LocalStore:
     def __init__(
         self,
@@ -219,11 +226,7 @@ class LocalStore:
         revoked = set(self.get("revoked", []))
         for key, raw in rows:
             item = json.loads(raw)
-            if item.get("article_id") in revoked or (
-                key.startswith("event:")
-                and self.uid
-                not in self.articles.get(item["article_id"], {}).get("readers", [])
-            ):
+            if not record_visible(self.uid, self.articles, revoked, key, item):
                 continue
             docs[key] = item
         return docs

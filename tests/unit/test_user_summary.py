@@ -54,3 +54,37 @@ class TestUserSummary(TestCase):
         self.assertEqual(self.entry("retry_wait")[0]["sync"], "failed")
         self.assertEqual(self.entry()[0]["sync"], "synced")
         self.assertFalse(summarize([], self.now)["users"])
+
+    def test_large_registry_search_and_pagination(self):
+        user, days = self.entry()
+        entries = [
+            (dict(user, uid=str(n), name="Alice" if n == 19999 else None), days)
+            for n in reversed(range(10000, 20001))
+        ]
+        result = summarize(entries, self.now, page=2)
+        self.assertEqual(result["total"], 10001)
+        self.assertEqual(len(result["users"]), 10)
+        self.assertEqual(result["users"][0]["uid"], "10010")
+        result = summarize(entries, self.now, page=2000)
+        self.assertEqual(result["page"], 1001)
+        self.assertEqual(len(result["users"]), 1)
+        for q in ("alice", "19999"):
+            result = summarize(entries, self.now, scope="added", q=q)
+            self.assertEqual(result["filtered_total"], 1)
+            self.assertEqual(result["users"][0]["uid"], "19999")
+            self.assertEqual(result["counts"]["synced"], 10001)
+            self.assertEqual(result["daily"][-1]["added"], 10001)
+
+    def test_scope_preserves_global_counts(self):
+        entries = [
+            self.entry(
+                "failed", a={"action": "view", "occurred_at": self.now.isoformat()}
+            ),
+            self.entry("running"),
+        ]
+        for scope in ("active", "failed", "pending"):
+            result = summarize(entries, self.now, scope=scope)
+            self.assertEqual(result["filtered_total"], 1)
+            self.assertEqual(result["total"], 2)
+            self.assertEqual(result["daily"][-1]["active"], 1)
+        self.assertFalse(summarize(entries, self.now, scope="synced")["users"])

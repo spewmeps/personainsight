@@ -35,6 +35,9 @@ const filters = {
 type Filter = keyof typeof filters;
 type Summary = {
   as_of: string;
+  total: number;
+  filtered_total: number;
+  page: number;
   counts: Record<Status, number>;
   daily: { day: string; active: number; added: number }[];
   users: {
@@ -70,43 +73,50 @@ export default function UserOverview() {
     const ctrl = new AbortController();
     setBusy(true);
     setError(false);
-    api
-      .get<Summary>("/site/console/users", { signal: ctrl.signal })
-      .then(({ data }) => {
-        if (!ctrl.signal.aborted) {
-          setSummary(data);
-          setPage(0);
+    let retry: ReturnType<typeof setTimeout>;
+    async function load() {
+      try {
+        const { data, status } = await api.get<Summary>("/site/console/users", {
+          signal: ctrl.signal,
+          params: {
+            page: page + 1,
+            page_size: pageSize,
+            scope: filter,
+            q: query,
+          },
+        });
+        if (ctrl.signal.aborted) return;
+        if (status === 202) {
+          retry = setTimeout(load, 1000);
+          return;
         }
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setError(true);
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setBusy(false);
-      });
-    return () => ctrl.abort();
-  }, [tick]);
+        setSummary(data);
+        if (data.page !== page + 1) setPage(data.page - 1);
+      } catch {
+        if (ctrl.signal.aborted) return;
+        setError(true);
+        setSummary(undefined);
+      }
+      setBusy(false);
+    }
+    void load();
+    return () => {
+      ctrl.abort();
+      clearTimeout(retry);
+    };
+  }, [tick, page, filter, query]);
   function choose(key: Filter) {
     setPage(0);
     setFilter(key);
     setText("");
     setQuery("");
   }
-  const total = summary?.users.length ?? 0;
+  const total = summary?.total ?? 0;
   const daily = summary?.daily ?? [];
   const today = daily[daily.length - 1];
   const counts = summary?.counts;
-  const rows =
-    summary?.users.filter(
-      (u) =>
-        (filter === "all" ||
-          filter === u.sync ||
-          (filter === "active" && u.active) ||
-          (filter === "added" && u.joined === today.day)) &&
-        (!query ||
-          u.uid.includes(query) ||
-          u.name?.toLowerCase().includes(query.toLowerCase())),
-    ) ?? [];
+  const rows = summary?.users ?? [];
+  const matches = summary?.filtered_total ?? 0;
   const cards =
     summary && counts
       ? ([
@@ -160,11 +170,8 @@ export default function UserOverview() {
           </button>
         </div>
       </header>
-      {error && (
-        <p role="alert">
-          读取用户统计失败，请刷新重试。{summary && "当前显示上次结果。"}
-        </p>
-      )}
+      {busy && !summary && <p role="status">正在统计用户数据…</p>}
+      {error && <p role="alert">读取用户统计失败，请刷新重试。</p>}
       {summary && counts && (
         <div className={css.dashboard}>
           <div className={css.cards}>
@@ -309,11 +316,11 @@ export default function UserOverview() {
             按北京时间统计。活跃指当天有可见的内容互动、搜索或 AI
             提问，新增按首次接入时间计算。待更新包含排队和同步中的用户。
           </small>
-          <section className={css.list}>
+          <section className={css.list} aria-busy={busy}>
             <div className={css.line}>
               <h2>
                 用户列表{" "}
-                <small aria-live="polite">共 {number(rows.length)} 人</small>
+                <small aria-live="polite">共 {number(matches)} 人</small>
               </h2>
               <form
                 className={styles.row}
@@ -336,6 +343,7 @@ export default function UserOverview() {
                 </select>
                 <input
                   type="search"
+                  maxLength={256}
                   aria-label="姓名或用户 ID"
                   placeholder="输入姓名或用户 ID"
                   value={text}
@@ -370,45 +378,41 @@ export default function UserOverview() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows
-                    .slice(page * pageSize, (page + 1) * pageSize)
-                    .map((u) => (
-                      <tr key={u.uid}>
-                        <td>
-                          <span className={css.avatar}>
-                            {u.name?.[0] || "—"}
-                          </span>
-                          <Link
-                            href={analysisUrl(u.uid)}
-                            title="查看分类与证据分析"
-                          >
-                            {u.name || "未命名用户"}
-                          </Link>
-                        </td>
-                        <td>
-                          <Link href={analysisUrl(u.uid)}>{u.uid}</Link>
-                        </td>
-                        <td>{u.department || "—"}</td>
-                        <td>{u.last_active ? time(u.last_active) : "—"}</td>
-                        <td>
-                          <span className={css[u.sync]}>{states[u.sync]}</span>
-                        </td>
-                        <td>
-                          <Link href={analysisUrl(u.uid)} className="mr-4">
-                            分类与证据分析
-                          </Link>
-                          <Link
-                            href={
-                              "/dashboard/overview?uid=" +
-                              encodeURIComponent(u.uid)
-                            }
-                          >
-                            查看详情
-                            <ChevronRight />
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
+                  {rows.map((u) => (
+                    <tr key={u.uid}>
+                      <td>
+                        <span className={css.avatar}>{u.name?.[0] || "—"}</span>
+                        <Link
+                          href={analysisUrl(u.uid)}
+                          title="查看分类与证据分析"
+                        >
+                          {u.name || "未命名用户"}
+                        </Link>
+                      </td>
+                      <td>
+                        <Link href={analysisUrl(u.uid)}>{u.uid}</Link>
+                      </td>
+                      <td>{u.department || "—"}</td>
+                      <td>{u.last_active ? time(u.last_active) : "—"}</td>
+                      <td>
+                        <span className={css[u.sync]}>{states[u.sync]}</span>
+                      </td>
+                      <td>
+                        <Link href={analysisUrl(u.uid)} className="mr-4">
+                          分类与证据分析
+                        </Link>
+                        <Link
+                          href={
+                            "/dashboard/overview?uid=" +
+                            encodeURIComponent(u.uid)
+                          }
+                        >
+                          查看详情
+                          <ChevronRight />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -420,18 +424,18 @@ export default function UserOverview() {
                 )}
               </div>
             )}
-            {rows.length > pageSize && (
+            {matches > pageSize && (
               <div className={css.pager}>
                 <button
-                  disabled={!page}
+                  disabled={busy || !page}
                   aria-label="上一页"
                   onClick={() => setPage(page - 1)}
                 >
                   <ChevronLeft />
                 </button>
-                {page + 1} / {Math.ceil(rows.length / pageSize)}
+                {summary.page} / {Math.ceil(matches / pageSize)}
                 <button
-                  disabled={(page + 1) * pageSize >= rows.length}
+                  disabled={busy || (page + 1) * pageSize >= matches}
                   aria-label="下一页"
                   onClick={() => setPage(page + 1)}
                 >

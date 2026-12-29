@@ -92,9 +92,11 @@ def version(site, *, legacy=False):
         site._edges = edges
         site._edges_mark = mark
     now = site.now
-    future = sorted(
-        (k, t) for k, ts in site._edges.items() for t in ts if timestamp(t) > now
-    )
+    return snapshot_version(site, mark, now, site._edges, legacy=legacy)
+
+
+def snapshot_version(site, mark, now, edges, *, legacy=False):
+    future = sorted((k, t) for k, ts in edges.items() for t in ts if timestamp(t) > now)
     return digest(
         [
             "site-time-v7",

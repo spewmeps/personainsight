@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from personainsight.core.config import ACCOUNTS, TZ, digest, encode
@@ -25,6 +26,7 @@ from personainsight.repositories.console import (
 )
 from personainsight.repositories.database import owner_id, transaction
 from personainsight.security.identity import require_admin
+from personainsight.services.overview import overview_entries
 from personainsight.services.site import Site
 from personainsight.services.user_summary import summarize, user_row
 from personainsight.workers import policy, policy_store
@@ -158,15 +160,25 @@ def verified(mid, payload, claims):
         raise HTTPException(409, "索引与发布清单不一致，请先对账") from None
 
 
+def demo_row(match, now):
+    with registered_site(match) as site:
+        return user_row(site, now)
+
+
 @router.get("/users")
-def users():
-    now = datetime.now(TZ)
-    entries = []
-    for match in list(registry()):
-        if match[2] == "extended":
-            with registered_site(match) as site:
-                entries.append(user_row(site, now))
-    return summarize(entries, now)
+def users(
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 10,
+    scope: Literal["all", "active", "added", "synced", "pending", "failed"] = "all",
+    q: Annotated[str, Query(max_length=256)] = "",
+):
+    result = overview_entries(os.getenv("MEM0_TENANT", "demo"), demo_row)
+    if result is None:
+        return JSONResponse(
+            {"status": "loading"}, status_code=202, headers={"Retry-After": "1"}
+        )
+    entries, now = result
+    return summarize(entries, now, scope=scope, q=q, page=page, page_size=page_size)
 
 
 @router.get("/overview")
