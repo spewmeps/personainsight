@@ -30,7 +30,7 @@ def sync_user(tenant, user, full, single, issues, report, run):
     phase = f"读取 {spark.PROFILE} 和 {spark.FEED}"
     report(phase)
     try:
-        staged = spark.stage(tenant, user, initial=full, issues=issues)
+        staged = spark.stage(tenant, user, initial=full, manual=single, issues=issues)
         if staged is False:
             result = {"state": "failed", "error": "没有可发布的有效来源"}
         elif staged is None and not single:

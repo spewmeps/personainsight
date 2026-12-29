@@ -244,7 +244,7 @@ def catalog(docs, uid):
     return articles
 
 
-def stage(tenant, uid, *, initial=False, issues=None):
+def stage(tenant, uid, *, initial=False, manual=False, issues=None):
     if not enabled(tenant) or not uid.isdecimal():
         raise ValueError("无效的同步用户或租户")
     site = LocalStore(
@@ -262,7 +262,12 @@ def stage(tenant, uid, *, initial=False, issues=None):
         docs, marks, deleted = read(
             site, delta=delta, feed_keys=fresh, issues=issues, invalid=invalid
         )
-        if not marks and not (initial and docs and not site.get("instance")):
+        # A requested snapshot must repair local state even when all upstream
+        # rows were already acknowledged. Never infer deletion from an empty read.
+        snapshot = initial or (manual and prior is None)
+        if not marks and not (
+            snapshot and (docs or deleted) and (manual or not site.get("instance"))
+        ):
             # False denotes an entirely invalid batch. None means no fresh rows.
             return False if invalid else None
         if not site.get("instance"):

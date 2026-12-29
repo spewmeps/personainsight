@@ -2,6 +2,7 @@
 
 import os
 import time
+from collections import Counter
 
 from personainsight.core.config import DEFAULT_USER, digest
 from personainsight.engine.compute import Work
@@ -29,6 +30,18 @@ class DeferredCall(Exception):
     """Scheduling window closed or quota exhausted."""
 
 
+def report_levels(report, memories, updates):
+    counts = Counter(entry["kind"] for entry in memories.values())
+    computed = Counter(kind for kind, _ in updates)
+    report(f"用户记忆：已发布 {counts['memory']} 条")
+    for kind, label, unit in (
+        ("observation", "行为观察", "个方向"),
+        ("profile", "用户画像", "个模型"),
+    ):
+        action = f"计算 {computed[kind]} {unit}" if computed[kind] else "无需重算"
+        report(f"{label}：{action}，已发布 {counts[kind]} 条")
+
+
 class Site(LocalStore):
     def __init__(self, user=DEFAULT_USER, dataset="baseline", *, progress=None):
         if dataset not in ("baseline", "extended"):
@@ -48,14 +61,17 @@ class Site(LocalStore):
         return block_filter(self.get("blocked", []))(text)
 
     def sync_status(self, version):
-        state, attempt, retry, error, priority, unconfirmed = self.execute(
-            """SELECT j.state,j.attempt_count,j.next_retry_at,j.error_message,p.priority,
-            (SELECT count(*) FROM spark_persona_core_source_change_log WHERE owner_id=r.owner_id AND confirmed_at IS NULL)
+        state, attempt, retry, error, priority, unconfirmed, completed_at = (
+            self.execute(
+                """SELECT j.state,j.attempt_count,j.next_retry_at,j.error_message,p.priority,
+            (SELECT count(*) FROM spark_persona_core_source_change_log WHERE owner_id=r.owner_id AND confirmed_at IS NULL),
+            CASE WHEN j.state='succeeded' THEN j.updated_at END
             FROM spark_persona_core_source_revision r LEFT JOIN spark_persona_core_sync_pending_user p ON p.owner_id=r.owner_id
             LEFT JOIN spark_persona_core_sync_task j ON j.owner_id=r.owner_id AND j.version=%s
             WHERE r.owner_id=%s""",
-            (version, self.owner),
-        ).fetchone()
+                (version, self.owner),
+            ).fetchone()
+        )
         if not state or (priority is not None and state == "succeeded"):
             state = "queued"
         return {
@@ -65,6 +81,7 @@ class Site(LocalStore):
             "error": error,
             "priority": priority,
             "unconfirmed": unconfirmed,
+            "completed_at": completed_at,
         }
 
     def version(self, docs=None):
@@ -177,6 +194,9 @@ class Site(LocalStore):
                         if audit:
                             journal.counts["kept"] = len(rows)
                             journal.audit("verified")
+                        if report:
+                            report("来源和索引无变化，已核验当前发布版本")
+                            report_levels(report, pub["memories"], ())
                         return job
             if automatic and (
                 job["state"] == "failed" or job["next_retry"] > time.time()
@@ -244,7 +264,8 @@ class Site(LocalStore):
                 summary_inputs, claims = build(
                     self,
                     docs,
-                    plan if retry else previous,
+                    plan if retry else (None if force else previous),
+                    report=report,
                     cached_facts=cached,
                     work=work,
                     states=states,
@@ -316,6 +337,9 @@ class Site(LocalStore):
                     journal.confirm(mapping, previous)
                     self.set("sync_plan", None)
                     self.set("profile_revisions", revisions)
+                    published_memories = work.carry | {
+                        mid: manifest_entry(c) for mid, c in mapping.items()
+                    }
                     self.set(
                         "published",
                         {
@@ -323,8 +347,7 @@ class Site(LocalStore):
                             "summary_inputs": summary_inputs,
                             "source_hashes": source_hashes,
                             **progress,
-                            "memories": work.carry
-                            | {mid: manifest_entry(c) for mid, c in mapping.items()},
+                            "memories": published_memories,
                             "as_of": self.now.isoformat(),
                         },
                     )
@@ -334,25 +357,6 @@ class Site(LocalStore):
                     )
                     acknowledge(self)
                     update("succeeded")
-                return dict(
-                    job,
-                    state="succeeded",
-                    attempt=attempt + 1,
-                    next_retry=0,
-                    error=None,
-                    memories=len(mapping) + len(work.carry),
-                    fields=sorted(
-                        set(fields)
-                        | {
-                            c["field"]
-                            for c in work.carry.values()
-                            if c["kind"] == "profile"
-                        }
-                    ),
-                    computed=sorted(k for _, k in work.updates),
-                    read_sources=len(docs),
-                    changes=journal.counts,
-                )
             except DeferredCall:
                 with self.write():
                     self.execute(
@@ -384,3 +388,25 @@ class Site(LocalStore):
                             diagnostic(exc),
                         )
                 raise
+            else:
+                if report:
+                    report_levels(report, published_memories, work.updates)
+                return dict(
+                    job,
+                    state="succeeded",
+                    attempt=attempt + 1,
+                    next_retry=0,
+                    error=None,
+                    memories=len(mapping) + len(work.carry),
+                    fields=sorted(
+                        set(fields)
+                        | {
+                            c["field"]
+                            for c in work.carry.values()
+                            if c["kind"] == "profile"
+                        }
+                    ),
+                    computed=sorted(k for _, k in work.updates),
+                    read_sources=len(docs),
+                    changes=journal.counts,
+                )

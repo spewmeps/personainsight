@@ -58,6 +58,8 @@ type Catalog = {
     state: string;
     priority: number | null;
     unconfirmed: number;
+    completed_at?: string | null;
+    partial?: boolean;
     attempt: number;
     next_retry: number;
     error: string | null;
@@ -66,6 +68,7 @@ type Catalog = {
   version: string;
   as_of: string;
   updated_at?: Partial<Record<Level, string | null>>;
+  published_counts?: Record<Exclude<Level, "source">, number> | null;
   count: number;
   active: number;
   groups: Group[];
@@ -94,19 +97,27 @@ type Publication = {
   documents: Record<string, Record<string, unknown>>;
 };
 const updateFormat = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
   hour: "2-digit",
   minute: "2-digit",
+  second: "2-digit",
   hourCycle: "h23",
 });
 
-function LastUpdate({ value }: { value?: string | null }) {
+function LastUpdate({
+  label,
+  value,
+}: {
+  label: string;
+  value?: string | null;
+}) {
   const date = value ? new Date(value) : null;
   return (
     <small>
-      最后更新{" "}
+      {label}{" "}
       {date && Number.isFinite(date.getTime()) ? (
         <time dateTime={value ?? undefined} className="whitespace-nowrap">
           {updateFormat.format(date).replaceAll("/", "-")}
@@ -277,6 +288,7 @@ function Panel({
   const { user, uid, subject } = account;
   const dataset = "extended";
   const [cat, setCat] = useState<Catalog>();
+  const [refresh, setRefresh] = useState(0);
   const [pub, setPub] = useState<Publication>();
   const [group, setGroup] = useState(initial);
   const [table, setTable] = useState(false);
@@ -293,31 +305,72 @@ function Panel({
   useEffect(() => {
     const controller = new AbortController();
     const opts = { params: { user, dataset }, signal: controller.signal };
+    let loading = false;
+    let last = "";
+    const signature = (data: Pick<Catalog, "version" | "sync">) =>
+      JSON.stringify([data.version, data.sync]);
     async function load() {
-      const { data } = await api.get<Catalog>("/site/sources", opts);
-      if (data.subject !== subject) throw Error();
-      setCat(data);
-      if (level !== "source") {
-        const response = await api.get<Publication>("/site/profile", {
-          ...opts,
-          params: { user, dataset, knowledge_level: level },
-        });
-        if (
-          response.data.version !== data.version ||
-          response.data.subject !== data.subject
-        )
-          throw Error();
-        setPub(response.data);
+      if (loading || document.hidden) return;
+      loading = true;
+      try {
+        if (last) {
+          const { data } = await api.get<
+            Pick<Catalog, "subject" | "version" | "sync">
+          >("/site/sources", {
+            ...opts,
+            params: { ...opts.params, status_only: true },
+          });
+          if (data.subject !== subject) throw Error();
+          if (signature(data) === last) {
+            setError("");
+            return;
+          }
+        }
+        const { data } = await api.get<Catalog>("/site/sources", opts);
+        if (controller.signal.aborted) return;
+        if (data.subject !== subject) throw Error();
+        setCat(data);
+        setMatches(undefined);
+        setMid("");
+        setPub(undefined);
+        if (level !== "source" && data.sync?.state !== "running") {
+          const response = await api.get<Publication>("/site/profile", {
+            ...opts,
+            params: { user, dataset, knowledge_level: level },
+          });
+          if (
+            response.data.version !== data.version ||
+            response.data.subject !== subject
+          )
+            throw Error();
+          if (controller.signal.aborted) return;
+          setPub(response.data);
+        }
+        last = signature(data);
+        setError("");
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          last = "";
+          setError(
+            (e as { response?: { data?: { detail?: string } } }).response?.data
+              ?.detail || "读取失败或版本已变更，请刷新页面。",
+          );
+        }
+      } finally {
+        loading = false;
       }
     }
-    load().catch((e) => {
-      if (!controller.signal.aborted)
-        setError(
-          e.response?.data?.detail || "读取失败或版本已变更，请刷新页面。",
-        );
-    });
-    return () => controller.abort();
-  }, [dataset, user, level, subject]);
+    void load();
+    const timer = setInterval(load, 15000);
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener("focus", load);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+      window.removeEventListener("focus", load);
+    };
+  }, [dataset, user, level, subject, refresh]);
   useEffect(() => {
     if (!source || !cat) return;
     const controller = new AbortController();
@@ -339,7 +392,17 @@ function Panel({
       });
     return () => controller.abort();
   }, [source, offset, user, dataset, cat]);
-  if (!cat) return <p role="status">{error || "正在读取来源…"}</p>;
+  if (!cat)
+    return (
+      <p role="status">
+        {error || "正在读取来源…"}
+        {error && (
+          <Button variant="outline" onClick={() => setRefresh((n) => n + 1)}>
+            重试
+          </Button>
+        )}
+      </p>
+    );
   const selectedGroup = cat.groups.find((g) => g.key === group);
   const groupNames = Object.fromEntries(cat.groups.map((g) => [g.key, g.name]));
   const filter = selectedGroup?.key || "";
@@ -359,12 +422,14 @@ function Panel({
     "?" +
     new URLSearchParams({ uid, analysis: "1", ...(key ? { group: key } : {}) });
   const items = pub?.memories || {};
-  const ids = (matches ?? Object.keys(items)).filter(
-    (id) =>
-      !filter ||
-      level !== "observation" ||
-      items[id]?.metadata.observation_group === filter,
-  );
+  const ids = (matches ?? Object.keys(items))
+    .filter((id) => items[id])
+    .filter(
+      (id) =>
+        !filter ||
+        level !== "observation" ||
+        items[id]?.metadata.observation_group === filter,
+    );
   const current = items[mid];
   const directionCount = new Set(ids.map((id) => items[id].field)).size;
   const selector = (
@@ -431,6 +496,18 @@ function Panel({
   }
   return (
     <>
+      <div className={styles.row}>
+        <small>
+          北京时间 · 每 15 秒检查同步状态，内容未变化时保留原更新时间
+        </small>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setRefresh((n) => n + 1)}
+        >
+          刷新
+        </Button>
+      </div>
       <nav className={styles.steps}>
         {tabs.map((t) => (
           <Link
@@ -443,9 +520,17 @@ function Panel({
               <strong>{t.label}</strong>
               <small>
                 {counts[t.level]} {t.unit}
+                {t.level === "source"
+                  ? ` · ${number(cat.count)} 条记录`
+                  : cat.published_counts &&
+                    ` · 已发布 ${number(cat.published_counts[t.level])} 条`}
               </small>
               <small>{t.desc}</small>
-              <LastUpdate value={cat.updated_at?.[t.level]} />
+              <LastUpdate
+                label={cat.sync?.partial ? "部分同步" : "最近同步"}
+                value={cat.sync?.completed_at}
+              />
+              <LastUpdate label="内容更新" value={cat.updated_at?.[t.level]} />
             </div>
             <ArrowRight size={16} />
           </Link>
@@ -460,7 +545,9 @@ function Panel({
       </div>
       {cat.sync && (
         <div className={styles.context} role="status">
-          {syncStates[cat.sync.state] ?? cat.sync.state}
+          {cat.sync.state === "succeeded" && cat.sync.partial
+            ? "部分同步，存在未处理的来源"
+            : (syncStates[cat.sync.state] ?? cat.sync.state)}
           {cat.sync.priority !== null &&
             ` · ${["优先处理", "常规同步", "维护对账"][cat.sync.priority]}`}
           {" · 未确认变更 "}

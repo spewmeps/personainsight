@@ -244,6 +244,7 @@ def build(
     resources,
     priority,
     generate,
+    report=None,
 ):
     terms = site.get("blocked", [])
     blocked = block_filter(terms)
@@ -342,6 +343,10 @@ def build(
             cache[field] = {"token": token, "part": None}
             if inputs:
                 jobs[field] = inputs
+    if report:
+        report(
+            f"用户记忆与行为观察：待提取 {len(jobs)} 项摘要，待核对 {len(work.targets)} 个观察方向"
+        )
     if jobs:
         extract(jobs, cache, blocked, request)
     for field in SCOPES:
@@ -490,6 +495,10 @@ def build(
             )
             work.record("profile", model, token, values)
         claims.extend(values)
+    if report:
+        report(
+            f"用户画像：核对 {len(work.models)} 个模型，其中 {len(pending)} 个需调用大模型合成"
+        )
     if pending:
         synthesize(pending, profile_cache, old.get("profiles", {}), blocked, request)
     for field, entry in profile_cache.items():

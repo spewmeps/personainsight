@@ -62,6 +62,87 @@ class SparkErrors(TestCase):
                 (1,41,5,'ok','2025-01-01'),(2,41,5,'','2025-01-02'),
                 (3,41,5,'private body','invalid'),(4,41,5,'ok','2025-01-04')""")
 
+    def test_w3id_force_reloads_acknowledged_rows_and_reports_publication(self):
+        from types import SimpleNamespace
+
+        from personainsight.api.site_data import sources
+        from personainsight.engine.knowledge import metadata
+        from personainsight.services.site import Engine
+
+        with database.transaction() as c:
+            c.execute("DELETE FROM feed WHERE id IN (2,3)")
+            c.execute("""UPDATE feed SET type=6, is_flash=1, entity_context='工程实践',
+                      update_time=current_timestamp::text""")
+            c.execute("""UPDATE portrait SET name='测试',w3id='A001',is_flash=1,
+                        portrait_data='{"关注的学术领域":["推荐系统"]}'""")
+        rows = []
+
+        def reconcile(claims, **kwargs):
+            mapping = {str(i): claim for i, claim in enumerate(claims)}
+            rows[:] = [
+                {"id": mid, "memory": claim["text"], "metadata": metadata(claim)}
+                for mid, claim in mapping.items()
+            ]
+            return mapping
+
+        self.enterContext(patch.object(Engine, "reconcile", side_effect=reconcile))
+        self.enterContext(patch.object(Engine, "rows", return_value=rows))
+        generate = self.enterContext(
+            patch(
+                "personainsight.services.site.generate",
+                side_effect=[
+                    {
+                        "preferences": {"text": "关注工程实践", "refs": [1, 2]},
+                        "memories": [],
+                    },
+                    {"preferences": {"text": "重视工程实践", "refs": [1]}},
+                ]
+                * 2,
+            )
+        )
+
+        def run(force):
+            messages = []
+            self.assertEqual(
+                spark_sync.run("", force, messages.append, False, w3ids=["A001"]),
+                0,
+                messages,
+            )
+            for level in ("用户记忆", "行为观察", "用户画像"):
+                self.assertIn(level + "：", str(messages))
+            request = SimpleNamespace(state=SimpleNamespace())
+            data = sources(request, user="41", limit=20, offset=0)
+            status = sources(request, user="41", status_only=True)
+            self.assertEqual(data["sync"], status["sync"])
+            self.assertNotIn("records", status)
+            for kind in ("observation", "profile"):
+                self.assertGreater(data["published_counts"][kind], 0)
+            site = Site("41", "extended")
+            with closing(site.db), closing(site.engine):
+                return (
+                    data["sync"]["completed_at"],
+                    data["updated_at"],
+                    site.visible()[site.identity_id]["name"],
+                    messages,
+                )
+
+        first, updates, _, _ = run(False)
+        verified, same, _, messages = run(False)
+        self.assertEqual(generate.call_count, 2)
+        self.assertGreater(verified, first)
+        self.assertEqual(updates, same)
+        self.assertIn("行为观察：无需重算", str(messages))
+        with database.transaction() as c:
+            c.execute("UPDATE portrait SET name='修复后' WHERE is_flash=1")
+            self.assertEqual(c.rowcount, 1)
+        forced, changed, name, messages = run(True)
+        self.assertEqual(name, "修复后")
+        self.assertEqual(generate.call_count, 4)
+        self.assertGreater(forced, verified)
+        self.assertIn("用户画像：计算", str(messages))
+        self.assertIn("行为观察：计算", str(messages))
+        self.assertEqual(updates["memory"], changed["memory"])
+
     def test_mixed_and_repair(self):
         issues = Issues()
         self.assertTrue(spark.stage(self.tenant, "41", issues=issues))

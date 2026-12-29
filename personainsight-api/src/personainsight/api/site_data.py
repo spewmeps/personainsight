@@ -1,6 +1,7 @@
 """Authenticated source catalog, counts and paged evidence for the Dashboard."""
 
 from collections import Counter
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -13,6 +14,24 @@ from personainsight.security.identity import require_admin
 from personainsight.services.site import Site
 
 router = APIRouter(prefix="/site", tags=["site"])
+
+
+def sync_info(site, version):
+    status = site.sync_status(version)
+    # A manual verification can succeed without rewriting the publication or task.
+    row = site.execute(
+        """SELECT finished_at,state FROM spark_persona_core_schedule_execution
+           WHERE tenant_id=%s AND user_id=%s AND owner_id=%s AND version=%s
+             AND state IN ('succeeded','partial') AND finished_at IS NOT NULL
+           ORDER BY id DESC LIMIT 1""",
+        (site.tenant, site.uid, site.owner, version),
+    ).fetchone()
+    if row:
+        finished = datetime.fromtimestamp(row[0], UTC)
+        if not status["completed_at"] or finished >= status["completed_at"]:
+            status["completed_at"] = finished
+            status["partial"] = row[1] == "partial"
+    return status
 
 
 def last_updates(site, published):
@@ -41,6 +60,7 @@ def sources(
     dataset: Literal["baseline", "extended"] = "extended",
     user: str = DEFAULT_USER,
     source: str | None = None,
+    status_only: bool = False,
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ):
@@ -54,6 +74,12 @@ def sources(
     try:
         request.state.site_subject = site.subject
         version = site.version()
+        if status_only:
+            return {
+                "subject": site.subject,
+                "version": version,
+                "sync": sync_info(site, version),
+            }
         docs = site.visible()
         states = evaluate(docs, site.now)
         terms = site.get("blocked", [])
@@ -96,10 +122,19 @@ def sources(
             and site.publication_current(published)
         ):
             version = published["version"]
+        published_counts = None
+        if source is None and published and published["version"] == version:
+            totals = Counter(c["kind"] for c in published["memories"].values())
+            published_counts = {
+                level: totals[level] for level in ("memory", "observation", "profile")
+            }
         return {
             **data,
+            "published_counts": published_counts,
             "subject": site.subject,
-            "sync": site.sync_status(version),
+            "sync": sync_info(site, version)
+            if source is None
+            else site.sync_status(version),
             "version": version,
             "as_of": site.now,
             "updated_at": updates,
