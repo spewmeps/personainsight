@@ -35,6 +35,7 @@ const filters = {
 };
 type Filter = keyof typeof filters;
 type Summary = {
+  invalid?: number;
   as_of: string;
   total: number;
   filtered_total: number;
@@ -50,6 +51,11 @@ type Summary = {
     sync: Status;
   })[];
 };
+type Loading = {
+  ready: number;
+  total: number;
+  preview: Summary | null;
+};
 const analysisUrl = (uid: string) =>
   "/dashboard/sources?" + new URLSearchParams({ uid, analysis: "1" });
 const pageSize = 10;
@@ -63,6 +69,7 @@ export default function UserOverview() {
   const [summary, setSummary] = useState<Summary>();
   const [error, setError] = useState(false);
   const [tick, refresh] = useState(0);
+  const [progress, setProgress] = useState("");
   const [busy, setBusy] = useState(true);
   const [days, setDays] = useState(7);
   const [filter, setFilter] = useState<Filter>("all");
@@ -73,27 +80,46 @@ export default function UserOverview() {
     const ctrl = new AbortController();
     setBusy(true);
     setError(false);
+    setProgress("");
     let retry: ReturnType<typeof setTimeout>;
+    let failures = 0;
     async function load() {
       try {
-        const { data, status } = await api.get<Summary>("/site/console/users", {
-          signal: ctrl.signal,
-          params: {
-            page: page + 1,
-            page_size: pageSize,
-            scope: filter,
-            q: query,
+        const { data, status } = await api.get<Summary | Loading>(
+          "/site/console/users",
+          {
+            signal: ctrl.signal,
+            params: {
+              page: page + 1,
+              page_size: pageSize,
+              scope: filter,
+              q: query,
+            },
           },
-        });
+        );
         if (ctrl.signal.aborted) return;
         if (status === 202) {
-          retry = setTimeout(load, 1000);
+          failures = 0;
+          if ("ready" in data) {
+            setProgress(`${number(data.ready)} / ${number(data.total)}`);
+            setSummary(data.preview ?? undefined);
+            setBusy(!data.preview);
+          }
+          retry = setTimeout(load, 3000);
           return;
         }
+        if (!("users" in data)) throw new Error("用户统计响应无效");
+        setProgress("");
         setSummary(data);
         if (data.page !== page + 1) setPage(data.page - 1);
       } catch {
         if (ctrl.signal.aborted) return;
+        if (failures < 2) {
+          failures += 1;
+          retry = setTimeout(load, failures * 1500);
+          return;
+        }
+        setProgress("");
         setError(true);
         setSummary(undefined);
       }
@@ -170,7 +196,18 @@ export default function UserOverview() {
           </button>
         </div>
       </header>
-      {busy && !summary && <p role="status">正在统计用户数据…</p>}
+      {((busy && !summary) || progress) && (
+        <p role="status">
+          正在统计用户数据… {progress}
+          {progress && summary && "，以下仅展示已完成统计的用户。"}
+        </p>
+      )}
+      {!!summary?.invalid && (
+        <p role="alert">
+          {number(summary.invalid)}{" "}
+          位用户的数据异常，暂未计入统计，后台将自动重试。
+        </p>
+      )}
       {error && <p role="alert">读取用户统计失败，请刷新重试。</p>}
       {summary && counts && (
         <div className={css.dashboard}>

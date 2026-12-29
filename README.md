@@ -11,7 +11,7 @@ PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画�
 
 ## 首次安装与建表
 
-数据库文件集中在根目录 [db/](db/README.md)。**一次创建全部 29 张表用 [db/init_all.sql](db/init_all.sql)**，DBA 可单独复制执行。仅安装 27 张应用表时使用 [db/init.sql](db/init.sql)。通过 Compose 安装时，后端第一次启动会按 `.env` 配置自动建表，通常只需 `make build` 和 `make up`。
+数据库文件集中在根目录 [db/](db/README.md)。**一次创建全部 30 张表用 [db/init_all.sql](db/init_all.sql)**，DBA 可单独复制执行。仅安装 28 张应用表时使用 [db/init.sql](db/init.sql)。通过 Compose 安装时，后端第一次启动会按 `.env` 配置自动建表，通常只需 `make build` 和 `make up`。
 
 | 用途 | 入口 |
 |---|---|
@@ -20,7 +20,7 @@ PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画�
 | 创建两张 Spark 来源表 | [db/external/spark.sql](db/external/spark.sql)，本机脚本自动准备，已有来源表按[同步约定](docs/api/spark-source.md)核对 |
 | 查字段、历史结构和外部库能力 | [数据字典](db/gaussdb-dictionary.md) · [历史快照](db/snapshots/gaussdb-schema.sql) · [兼容性检查](db/checks/gaussdb_8_218_check.sql) |
 
-Compose 管理两个应用服务，数据库独立运行。应用表按 `spark_persona_子系统_模块_对象` 命名。已有库请看[版本 4 升级说明](docs/deployment/install.md#旧库升级到版本-4)，不要重复执行首次建表脚本。
+Compose 管理两个应用服务，数据库独立运行。应用表按 `spark_persona_子系统_模块_对象` 命名。已有库请看[版本 5 升级说明](docs/deployment/install.md#旧库升级到版本-5)，不要重复执行首次建表脚本。
 
 ## 配置环境变量和数据库
 

@@ -7,6 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from personainsight.repositories import database, demo_data, local
+from personainsight.services import overview
 from sqlalchemy.pool import QueuePool
 
 
@@ -61,7 +62,7 @@ class DemoDataTests(TestCase):
     def test_setup_rollback_and_scoped_cleanup(self):
         self.assertEqual(self.remove(), 0)
         database.ensure_demo_tables(self.report)
-        self.assertIn("补建 27 张", self.messages[-1])
+        self.assertIn("补建 28 张", self.messages[-1])
         self.assertNotIn("audit_request", " ".join(self.messages))
         self.cur.execute("DROP TABLE spark_persona_core_auth_api_key")
         database.ensure_demo_tables(self.report)
@@ -117,3 +118,64 @@ class DemoDataTests(TestCase):
         )
         with self.assertRaisesRegex(ValueError, "拒绝删除"):
             self.remove()
+
+    @patch.object(overview, "PAGE_SIZE", 1)
+    @patch.dict(os.environ, DEMO_AS_OF="")
+    def test_persistent_overview(self):
+        database.ensure_demo_tables(self.report)
+        self.cur.execute("DROP TABLE spark_persona_core_source_overview")
+        self.cur.execute(
+            "DELETE FROM spark_persona_core_schema_version WHERE version=5"
+        )
+        database.initialize()
+        prefix = overview.digest([self.scope, "extended", None]) + ":"
+        for suffix in ("1", "2", "3"):
+            self.cur.execute(
+                "INSERT INTO spark_persona_core_source_revision(owner_id) VALUES(%s)",
+                (prefix + suffix,),
+            )
+            self.cur.execute(
+                """INSERT INTO spark_persona_core_sync_user_state VALUES
+                (%s,'instance','"abc"'),(%s,'spark_keys','[]')""",
+                (prefix + suffix, prefix + suffix),
+            )
+        self.cur.execute(
+            """INSERT INTO spark_persona_core_source_record(owner_id,id,body) VALUES
+            (%s,'bad','{'),(%s,'profile:P01:v1','{"name":"Alice"}'),
+            (%s,'search','{"activity_type":"搜索","occurred_at":"2024-01-01T09:00:00+08:00"}')""",
+            (prefix + "1", prefix + "3", prefix + "3"),
+        )
+
+        def read():
+            entries, _, missing, invalid = overview.overview_entries(self.scope, None)
+            return {row["uid"]: row for row, _ in entries}, missing, invalid
+
+        self.assertEqual(read(), ({}, 3, 0))
+        with self.assertLogs(overview.logger, level="WARNING"):
+            overview.refresh_batch(self.scope)
+        rows, missing, invalid = read()
+        self.assertEqual((missing, invalid), (0, 1))
+        self.assertIsNone(rows["2"]["name"])
+        self.assertEqual(rows["3"]["name"], "Alice")
+        self.assertEqual(rows["3"]["last_active"].year, 2024)
+        self.cur.execute(
+            """UPDATE spark_persona_core_source_overview SET version_day='2000-01-01'
+            WHERE owner_id=%s""",
+            (prefix + "3",),
+        )
+        with patch.object(
+            overview, "_documents", side_effect=AssertionError("unexpected scan")
+        ):
+            overview.refresh_batch(self.scope)
+            self.assertEqual(read()[0], rows)
+        self.cur.execute(
+            """INSERT INTO spark_persona_core_sync_user_state VALUES (%s,'blocked','["Alice"]')""",
+            (prefix + "3",),
+        )
+        self.cur.execute(
+            "UPDATE spark_persona_core_source_revision SET revision=revision+1 WHERE owner_id=%s",
+            (prefix + "3",),
+        )
+        self.assertNotIn("3", read()[0])
+        overview.refresh_batch(self.scope)
+        self.assertIsNone(read()[0]["3"]["name"])

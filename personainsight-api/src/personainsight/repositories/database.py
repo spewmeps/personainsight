@@ -16,7 +16,7 @@ from personainsight.migrations import collection_name, create_vector_table, ddl
 from personainsight.migrations.spark_tables import rename_plan, rename_tables
 from personainsight.repositories.db_driver import atomic, driver, use_gaussdb
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 APP_MODULES = (
     "01_auth.sql",
     "02_source.sql",

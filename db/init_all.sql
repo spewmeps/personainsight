@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS spark_persona_core_schema_version (
 CREATE TABLE IF NOT EXISTS spark_persona_core_system_config (
     key varchar(255) PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL
 );
-INSERT INTO spark_persona_core_schema_version(version) VALUES (1), (2), (3), (4);
+INSERT INTO spark_persona_core_schema_version(version) VALUES (1), (2), (3), (4), (5);
 
 -- console/01_auth.sql
 CREATE TABLE IF NOT EXISTS spark_persona_console_auth_account (
@@ -54,6 +54,13 @@ CREATE INDEX IF NOT EXISTS spark_persona_core_source_change_log_event_idx ON spa
 CREATE INDEX IF NOT EXISTS spark_persona_core_source_change_log_owner_time_idx ON spark_persona_core_source_change_log(owner_id,created_at);
 CREATE INDEX IF NOT EXISTS spark_persona_core_source_change_log_unconfirmed_idx ON spark_persona_core_source_change_log(owner_id,created_at) WHERE confirmed_at IS NULL;
 CREATE INDEX IF NOT EXISTS spark_persona_core_source_change_log_time_idx ON spark_persona_core_source_change_log(created_at);
+CREATE TABLE IF NOT EXISTS spark_persona_core_source_overview (
+    owner_id text PRIMARY KEY REFERENCES spark_persona_core_source_revision(owner_id) ON DELETE CASCADE,
+    instance text NOT NULL, revision bigint NOT NULL, config_id text NOT NULL,
+    version_day date NOT NULL, version text NOT NULL, expires_at timestamptz,
+    watermark bigint NOT NULL, joined_on date, last_active timestamptz,
+    display_name text, w3id text, department text, active_days text NOT NULL
+);
 
 -- core/03_sync.sql
 CREATE TABLE IF NOT EXISTS spark_persona_core_sync_user_state (
@@ -214,6 +221,7 @@ ALTER TABLE mem0app.spark_persona_console_auth_refresh_token OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_source_revision OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_source_record OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_source_change_log OWNER TO mem0app;
+ALTER TABLE mem0app.spark_persona_core_source_overview OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_sync_user_state OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_sync_task OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_sync_pending_user OWNER TO mem0app;

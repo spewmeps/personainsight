@@ -15,7 +15,7 @@ BEGIN
     END IF;
 END $$;
 \ir core/01_system.sql
-INSERT INTO spark_persona_core_schema_version(version) VALUES (1), (2), (3), (4);
+INSERT INTO spark_persona_core_schema_version(version) VALUES (1), (2), (3), (4), (5);
 \ir console/01_auth.sql
 \ir core/02_source.sql
 \ir core/03_sync.sql

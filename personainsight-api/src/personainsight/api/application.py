@@ -26,6 +26,7 @@ from personainsight.repositories.database import transaction
 from personainsight.security.identity import require_admin, verify_auth
 from personainsight.services import memory
 from personainsight.services.index import IndexErrorResponse
+from personainsight.services.overview import overview_lifespan
 
 AUTH = Depends(verify_auth)
 ADMIN = Depends(require_admin)
@@ -33,7 +34,12 @@ router = APIRouter()
 
 
 def build_app():
-    app = FastAPI(title="PersonaInsight", version="1.0.0", redirect_slashes=False)
+    app = FastAPI(
+        title="PersonaInsight",
+        version="1.0.0",
+        redirect_slashes=False,
+        lifespan=overview_lifespan,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[DASHBOARD_URL],

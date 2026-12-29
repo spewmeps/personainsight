@@ -133,7 +133,7 @@ MEM0_AUTO_DB=1
 
 - **自动建表**　按下文启动后端，空库会自动初始化。
 - **提前建表**　已执行 `make install`、`make build` 时，执行 `make init-db`，按根目录 `.env` 的模型和维度创建应用表。完成后正常启动即可。
-- **DBA 单文件建表**　使用 [db/init_all.sql](../../db/init_all.sql) 一次创建 27 张应用表和 2 张来源表。预先准备数据库及 `mem0app`、`spark` 角色，按[执行说明](../../db/README.md)整体运行，已有的两张来源表会完整跳过。
+- **DBA 单文件建表**　使用 [db/init_all.sql](../../db/init_all.sql) 一次创建 28 张应用表和 2 张来源表。预先准备数据库及 `mem0app`、`spark` 角色，按[执行说明](../../db/README.md)整体运行，已有的两张来源表会完整跳过。
 - **DBA 手动建表**　默认嵌入模型和维度可用 gsql 执行 [db/init.sql](../../db/init.sql)。保留同级 `core/` 和 `console/` 目录，按[执行说明](../../db/README.md)使用应用账号运行。手工执行不会创建登录账号或导入样本。
 
 ### 建表文件
@@ -148,11 +148,25 @@ MEM0_AUTO_DB=1
 
 后端启动时由 [initialize()](../../personainsight-api/src/personainsight/repositories/database.py) 加锁，检查 `spark_persona_core_schema_version`，按版本执行缺失的迁移、字段补丁和回填。通常无需逐个执行 SQL。已有库可用 `make migrate` 提前执行应用升级。外部库仍须提前建库、授权和准备所需来源表。[旧 SQLite 和 OpenSearch 迁移](../development/development.md)仅供旧系统升级。
 
+### 旧库升级到版本 5
+
+已有标准 Compose 部署可在项目根目录运行 `./deploy.sh --check` 做本机配置检查，然后在维护窗口选择一种方式：
+
+- 本机 openGauss（数据库已运行，使用 root）：`./deploy.sh`。自动备份到 `.runtime/backups/`。
+- 外部库：请 DBA 先完成备份并保证备份后没有新写入，再执行 `./deploy.sh --backup-confirmed`。也可用 `./deploy.sh --backup-hook /绝对路径/备份脚本`，脚本将在停服后从项目根目录无参数运行，必须在完成备份和校验后才返回 0。
+- 已加载新版镜像的离线环境：在对应命令后加 `--no-build`。请先在 `.env` 配置匹配的 `PERSONA_VERSION`，构建时不要复用需要保留的旧镜像标签。
+
+先停止其他机器上的写入进程和独立 Worker。脚本只管理当前 Compose 项目，先构建和核对版本，再停服、备份、迁移、校验统计表并等待服务健康。备份失败时尝试恢复原容器；迁移或启动失败时不会自动降级，请检查 `./compose.sh ps`、`./compose.sh logs --tail 100` 和数据库版本，再决定重试或恢复备份。预检不连接数据库，也不能代替备份。
+
+版本 5 新增 `spark_persona_core_source_overview`。已有版本 4 的环境应先停止旧进程并备份，使用新版后端执行 `make migrate`，再启动 API 和 Worker。非 Compose 环境可在已配置数据库连接的新版后端 Python 环境执行 `python -c 'from personainsight.repositories.database import initialize; initialize()'`。不要在已有库执行首次建表脚本。
+
+API 启动后按租户分批构建用户总览，每批最多 16 位用户，原始记录每次最多读取 512 条。摘要仅保存展示字段、近 30 天活跃日期和版本信息，不保存原始记录正文。构建过程中页面每 3 秒获取进度，只展示已完成的用户。正常空闲时后台每 5 秒检查变更，遇到异常记录会跳过该用户并在 10 分钟后重试；版本变化可提前触发更新。多实例共享同一张表，同一租户应使用相同的模型及时间配置。
+
 ### 旧库升级到版本 4
 
 版本 4 将应用表按业务归属分为 `spark_persona_core_*` 和 `spark_persona_console_*`。控制台通过后端访问数据，调度策略和任务记录归核心服务。外部 `spark` 画像和行为表保持原名、字段及索引。向量表保留模型与维度摘要。
 
-先构建新版镜像，安排维护窗口并停止旧版后端和所有写入进程。本机可用 `./compose.sh stop`、`make backup`、`make migrate`、`make up` 依次完成。外部库由 DBA 备份。升级需要应用对象的所有权和建表权限，索引构建耗时随数据量变化。[升级代码](../../personainsight-api/src/personainsight/migrations/spark_tables.py) 在同一事务中重命名表、字段、索引、约束和序列，目标名称冲突时回滚。发布后检查 `SELECT max(version) FROM spark_persona_core_schema_version` 返回 4。直接查询旧表的外部报表需要同步调整，HTTP 和 MCP 接口字段保持兼容。回退旧镜像时需要同时恢复升级前备份。
+先构建新版镜像，安排维护窗口并停止旧版后端和所有写入进程。本机可用 `./compose.sh stop`、`make backup`、`make migrate`、`make up` 依次完成。外部库由 DBA 备份。升级需要应用对象的所有权和建表权限，索引构建耗时随数据量变化。[升级代码](../../personainsight-api/src/personainsight/migrations/spark_tables.py) 在同一事务中重命名表、字段、索引、约束和序列，目标名称冲突时回滚。发布后检查 `SELECT max(version) FROM spark_persona_core_schema_version` 返回 5（包含版本 4 的迁移）。直接查询旧表的外部报表需要同步调整，HTTP 和 MCP 接口字段保持兼容。回退旧镜像时需要同时恢复升级前备份。
 
 ## 标准双服务
 

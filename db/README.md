@@ -14,7 +14,7 @@ python scripts/database/build_init_sql.py --source > .runtime/spark.sql
 
 若 `last_login_time` 仍为 `bigint`，由 DBA 在维护窗口单独执行 [migrate_last_login_time.sql](external/migrate_last_login_time.sql)。自定义来源模式需先将脚本中的 `spark.` 替换为实际模式名。脚本会独占锁表，将原时间戳按十进制文本保存为 `varchar(255)`，保留 NULL，并恢复原有的 `portrait_changed` 触发器。已改为 `varchar(255)` 的库无需执行。首次建表脚本不会升级已有表。
 
-## 一份 SQL 创建全部 29 张表
+## 一份 SQL 创建全部 30 张表
 
 只需复制 [init_all.sql](init_all.sql)。在目标 openGauss 数据库中用有建模式、转移属主和授权权限的 DBA 账号整份执行。数据库及 `mem0app`、`spark` 角色需预先存在，脚本不创建账号或设置密码。需要 DataVec、BM25 和 PL/pgSQL，默认模型为 `text-embedding-v4`，向量维度为 1024。
 
@@ -22,7 +22,7 @@ python scripts/database/build_init_sql.py --source > .runtime/spark.sql
 gsql -h db.example.internal -p 15432 -U db_admin -d mem0 -v ON_ERROR_STOP=1 -f db/init_all.sql
 ```
 
-也可用支持 openGauss 和 PL/pgSQL 的客户端执行完整脚本。脚本在一个事务中创建 `mem0app` 下的 25 张核心表和 2 张控制台表，以及 `spark` 下的 2 张外部来源表。两张来源表都存在时跳过整个来源模块，保留原数据、权限、注释和触发器。仅存在一张时回滚并提示检查。应用模式已有表时拒绝执行。
+也可用支持 openGauss 和 PL/pgSQL 的客户端执行完整脚本。脚本在一个事务中创建 `mem0app` 下的 26 张核心表和 2 张控制台表，以及 `spark` 下的 2 张外部来源表。两张来源表都存在时跳过整个来源模块，保留原数据、权限、注释和触发器。仅存在一张时回滚并提示检查。应用模式已有表时拒绝执行。
 
 维护模块 SQL 后，在项目根目录运行 `python3 scripts/database/build_init_sql.py` 更新合集和 Navicat 向量表脚本。执行合集不需要 Python 或其他 SQL 文件。
 
@@ -40,7 +40,7 @@ gsql -h db.example.internal -p 15432 -U db_admin -d mem0 -v ON_ERROR_STOP=1 -f d
 
 1. 按[安装指南](../docs/deployment/install.md)准备 openGauss 数据库。默认库名为 `mem0`，应用账号与模式同名，均为 `mem0app`。需要 DataVec、BM25 和 PL/pgSQL。可先执行 [GaussDB 兼容性检查](checks/gaussdb_8_218_check.sql)。
 2. 本机启动脚本自动准备两张来源表。外部库启用 Spark 同步且没有来源表时，由 DBA 准备 `spark` 角色并单独执行 [spark.sql](external/spark.sql)。已有来源表请核对[字段及权限](../docs/api/spark-source.md)，该脚本会调整属主和触发器。
-3. 选择以下一种方式创建应用表。首次安装入口要求当前应用模式为空。已有库使用[升级流程](../docs/deployment/install.md#旧库升级到版本-4)。
+3. 选择以下一种方式创建应用表。首次安装入口要求当前应用模式为空。已有库使用[升级流程](../docs/deployment/install.md#旧库升级到版本-5)。
 
 ### Compose 和自定义模型
 
@@ -88,6 +88,6 @@ WHERE schemaname IN (current_schema(), 'spark')
 GROUP BY schemaname;
 ```
 
-当前版本为 4。空库首次安装包含 25 张核心表和 2 张控制台表，启用来源同步后另有 2 张来源表。新增嵌入模型或实体集合后表数可能增加。
+当前版本为 5。空库首次安装包含 26 张核心表和 2 张控制台表，启用来源同步后另有 2 张来源表。新增嵌入模型或实体集合后表数可能增加。
 
 [数据字典](gaussdb-dictionary.md)和[历史快照](snapshots/gaussdb-schema.sql)保留旧版归档表的说明，仅用于对照。请勿将快照用于首次安装。

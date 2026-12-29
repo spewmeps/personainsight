@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
@@ -170,13 +171,26 @@ def users(
     scope: Literal["all", "active", "added", "synced", "pending", "failed"] = "all",
     q: Annotated[str, Query(max_length=256)] = "",
 ):
-    result = overview_entries(os.getenv("MEM0_TENANT", "demo"), demo_row)
-    if result is None:
+    entries, now, missing, invalid = overview_entries(
+        os.getenv("MEM0_TENANT", "demo"), demo_row
+    )
+    summary = summarize(entries, now, scope=scope, q=q, page=page, page_size=page_size)
+    if invalid:
+        summary["invalid"] = invalid
+    if missing:
         return JSONResponse(
-            {"status": "loading"}, status_code=202, headers={"Retry-After": "1"}
+            jsonable_encoder(
+                {
+                    "status": "loading",
+                    "ready": len(entries),
+                    "total": len(entries) + missing + invalid,
+                    "preview": summary if entries else None,
+                }
+            ),
+            status_code=202,
+            headers={"Retry-After": "3"},
         )
-    entries, now = result
-    return summarize(entries, now, scope=scope, q=q, page=page, page_size=page_size)
+    return summary
 
 
 @router.get("/overview")
