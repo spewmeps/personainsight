@@ -151,6 +151,13 @@ class RemoteDemoTests(TestCase):
             prompt = data["messages"][0]["content"]
             self.assertIn("禁止调用工具", prompt)
             self.assertIn("能否兑现 recommend 的承诺", prompt)
+            self.assertIn("不要写成文章摘要", prompt)
+            self.assertIn("沿用 recommend 的核心问句", prompt)
+            self.assertIn("点击后才解答", prompt)
+            self.assertEqual(
+                "重新选题" in prompt,
+                bool(payload["profile"]) and payload["scene_type"] == "home",
+            )
             self.assertEqual("最近关注" in prompt, bool(payload["profile"]))
             self.assertEqual("[标题](URL)" in prompt, bool(payload["content"]))
             if not payload["content"]:
@@ -160,6 +167,7 @@ class RemoteDemoTests(TestCase):
                 self.assertNotIn("[1]", prompt)
                 self.assertNotIn("混排", prompt)
             elif payload["scene_type"] == "home":
+                self.assertIn("具体问句引导点击", prompt)
                 self.assertIn("文章结合画像 80%（约4条）", prompt)
                 self.assertIn("仅画像探索 20%（约1条）", prompt)
                 self.assertIn("在 recommend 里直接点出读者的具体任务或兴趣", prompt)
@@ -169,6 +177,7 @@ class RemoteDemoTests(TestCase):
                 self.assertIn("部门 20%（约1条）", prompt)
                 self.assertIn("栏目主题", prompt)
             else:
+                self.assertIn("严格按上述详情任务顺序执行", prompt)
                 self.assertIn("文章本身 40%（约2条）", prompt)
                 self.assertIn("作者、部门、技术要素 60%（约3条）", prompt)
                 self.assertNotIn("仅画像探索", prompt)
