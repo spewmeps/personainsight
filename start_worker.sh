@@ -15,4 +15,5 @@ else
   python_bin=$(command -v python3 || command -v python) || { echo "请激活 Python 环境" >&2; exit 1; }
 fi
 export PYTHONPATH="$PWD/personainsight-api/src${PYTHONPATH:+:$PYTHONPATH}"
+source scripts/database/gaussdb/env.sh "$python_bin"
 exec "$python_bin" -m personainsight.cli.worker "$@"

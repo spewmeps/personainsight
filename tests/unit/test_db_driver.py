@@ -1,8 +1,8 @@
 """Driver selection must fail closed and keep data out of generated SQL."""
 
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import sys
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
@@ -17,6 +17,15 @@ class DriverTests(TestCase):
             os.environ["MEM0_DB_DRIVER"] = "gauss"
             with self.assertRaisesRegex(ValueError, "MEM0_DB_DRIVER"):
                 database.connect()
+
+    def test_library_directory_only_applies_to_gaussdb(self):
+        with patch.dict(os.environ, {}, clear=True):
+            os.environ["MEM0_GAUSSDB_LIB_DIR"] = "client/lib"
+            self.assertIsNone(db_driver.gaussdb_lib_dir())
+            os.environ["MEM0_DB_DRIVER"] = "gaussdb"
+            self.assertEqual(db_driver.gaussdb_lib_dir(), db_driver.ROOT / "client/lib")
+            del os.environ["MEM0_GAUSSDB_LIB_DIR"]
+            self.assertIsNone(db_driver.gaussdb_lib_dir())
 
     def test_gaussdb_connect(self):
         with (
@@ -76,27 +85,33 @@ class DriverTests(TestCase):
             db_driver.execute_values(cur, query, [])
             self.assertEqual(cur.execute.call_count, 2)
 
-    def test_reject_bad_artifact_before_extraction(self):
+    def test_installed_gaussdb_is_reused_without_artifacts(self):
+        vendor = Mock()
+        modules = {
+            "gaussdb": vendor,
+            "gaussdb.types.composite": SimpleNamespace(TupleDumper=object),
+        }
+        db_driver._load_gaussdb.cache_clear()
+        self.addCleanup(db_driver._load_gaussdb.cache_clear)
         with (
-            TemporaryDirectory() as folder,
-            patch.dict(os.environ, MEM0_GAUSSDB_DRIVER_DIR=folder),
+            patch.dict(os.environ, {"MEM0_DB_DRIVER": "gaussdb"}, clear=True),
+            patch.dict(sys.modules, modules),
         ):
-            with self.assertRaisesRegex(RuntimeError, "缺少"):
-                db_driver._verified(db_driver.WHEEL)
-            Path(folder, db_driver.WHEEL).write_bytes(b"invalid")
-            with self.assertRaisesRegex(RuntimeError, "校验失败"):
-                db_driver._verified(db_driver.WHEEL)
+            self.assertIs(db_driver.driver(), vendor)
+            self.assertIs(db_driver.driver(), vendor)
+            vendor.adapters.register_dumper.assert_called_once()
+            kind, dumper = vendor.adapters.register_dumper.call_args.args
+            self.assertIs(kind, tuple)
+            adapter = dumper()
+            adapter._tx = Mock()
+            adapter._tx.as_literal.side_effect = [b"1", b"'a''b'"]
+            self.assertEqual(adapter.quote((1, "a'b")), b"(1,'a''b')")
 
-    def test_vendor_hashes_match_standalone_checker(self):
-        sums = (
-            Path(__file__).resolve().parents[2] / "scripts/database/gaussdb/SHA256SUMS"
-        )
-        self.assertEqual(
-            db_driver.HASHES,
-            {
-                name: digest
-                for digest, name in (
-                    line.split() for line in sums.read_text().splitlines()
-                )
-            },
-        )
+    def test_missing_optional_driver(self):
+        db_driver._load_gaussdb.cache_clear()
+        with (
+            patch.dict(os.environ, MEM0_DB_DRIVER="gaussdb"),
+            patch.dict(sys.modules, {"gaussdb": None}),
+            self.assertRaisesRegex(RuntimeError, "安装 gaussdb"),
+        ):
+            db_driver.driver()

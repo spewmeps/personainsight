@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import sysconfig
@@ -38,9 +37,8 @@ class ExampleTests(unittest.TestCase):
             # Exercise the Conda fallback in a checkout without a project venv.
             root = Path(__file__).resolve().parents[2]
             checkout = Path(prefix) / "checkout"
-            (checkout / "scripts").mkdir(parents=True)
-            shutil.copy2(root / "scripts/run_example.sh", checkout / "scripts")
-            for name in ("example", "personainsight-api"):
+            checkout.mkdir()
+            for name in ("scripts", "example", "personainsight-api"):
                 (checkout / name).symlink_to(root / name, target_is_directory=True)
             menu = subprocess.check_output(
                 ["bash", "example/run_demo.sh", "list"],

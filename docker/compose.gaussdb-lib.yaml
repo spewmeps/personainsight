@@ -1,0 +1,12 @@
+services:
+  backend:
+    environment:
+      LD_LIBRARY_PATH: /opt/gaussdb-lib
+      MEM0_GAUSSDB_LIB_DIR: /opt/gaussdb-lib
+    volumes:
+      - type: bind
+        source: ${MEM0_GAUSSDB_LIB_DIR:?Set the GaussDB library directory}
+        target: /opt/gaussdb-lib
+        read_only: true
+        bind:
+          create_host_path: false

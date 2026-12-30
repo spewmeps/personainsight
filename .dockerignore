@@ -3,6 +3,7 @@
 !personainsight-api/src/
 !personainsight-api/src/**
 !personainsight-api/requirements.lock
+!personainsight-api/requirements-gaussdb.txt
 !db/
 !db/core/
 !db/core/*.sql

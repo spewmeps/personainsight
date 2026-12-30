@@ -5,7 +5,7 @@ from unittest import TestCase, skipUnless
 from uuid import uuid4
 
 from personainsight.repositories.database import transaction
-from personainsight.repositories.db_driver import driver, execute_values, json_param
+from personainsight.repositories.db_driver import execute_values, json_param
 
 
 @skipUnless(
@@ -15,7 +15,6 @@ from personainsight.repositories.db_driver import driver, execute_values, json_p
 class GaussDBTests(TestCase):
     def test_parameters_and_reuse(self):
         token = uuid4()
-        self.assertEqual(driver().pq.version(), 90204)
         with self.assertRaisesRegex(ValueError, "rollback"), transaction() as cur:
             cur.execute(
                 "CREATE TEMPORARY TABLE test_driver_batch(id int, payload jsonb, token uuid)"
@@ -47,6 +46,9 @@ class GaussDBTests(TestCase):
 
         for _ in range(2):
             with engine.begin() as connection:
+                self.assertTrue(
+                    connection.exec_driver_sql("SELECT version()").scalar_one()
+                )
                 self.assertEqual(
                     connection.execute(
                         text("SELECT :value"), {"value": "a'b"}

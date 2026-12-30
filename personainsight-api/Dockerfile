@@ -1,13 +1,15 @@
 FROM python:3.12.10-slim-bookworm
 WORKDIR /app
 ARG WITH_GAUSSDB=0
-# The vendor GSSAPI libraries depend on these system runtimes.
+# Provide system libpq when no external client directory is mounted.
 RUN if [ "$WITH_GAUSSDB" = "1" ]; then apt-get update && \
-    apt-get install -y --no-install-recommends libkeyutils1 libstdc++6 && \
+    apt-get install -y --no-install-recommends libpq5 libkeyutils1 libstdc++6 && \
     rm -rf /var/lib/apt/lists/*; fi
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp MEM0_TELEMETRY=false
 COPY personainsight-api/requirements.lock ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock && pip check
+COPY personainsight-api/requirements-gaussdb.txt ./
+RUN if [ "$WITH_GAUSSDB" = "1" ]; then pip install --no-cache-dir --no-deps --require-hashes -r requirements-gaussdb.txt && pip check; fi
 COPY personainsight-api/src/ personainsight-api/src/
 COPY licenses/ licenses/
 ENV PYTHONPATH=/app/personainsight-api/src

@@ -9,6 +9,7 @@ elif [[ -n ${CONDA_PREFIX:-} && ${CONDA_DEFAULT_ENV:-} != base ]]; then py="$CON
 else py=$(command -v python || command -v python3) || { echo "请设置 PYTHON 为项目 Python 路径" >&2; exit 2; }
 fi
 export PYTHONPATH="$PWD/personainsight-api/src${PYTHONPATH:+:$PYTHONPATH}"
+source scripts/database/gaussdb/env.sh "$py"
 exec "$py" -B - "$@" <<'PY'
 import argparse
 import getpass

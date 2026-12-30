@@ -17,4 +17,5 @@ fi
 # Keep local demo credentials on loopback, even with a remote API in .env.
 export PERSONA_DEMO=1 MEM0_SERVER_URL='' MEM0_API_HOST=127.0.0.1
 export PYTHONPATH="$PWD/personainsight-api/src${PYTHONPATH:+:$PYTHONPATH}"
+source scripts/database/gaussdb/env.sh "$python_bin"
 exec "$python_bin" -m example.start_mcp "$@"

@@ -44,6 +44,7 @@ if [[ $mode == conda ]]; then
   [[ -n ${CONDA_PREFIX:-} && -x $CONDA_PREFIX/bin/python ]] || fail "请先 conda activate 项目环境"
   export PYTHON="$CONDA_PREFIX/bin/python"
   export PYTHONPATH="$PWD/personainsight-api/src${PYTHONPATH:+:$PYTHONPATH}"
+  source scripts/database/gaussdb/env.sh "$PYTHON"
   echo "本地 Conda 部署：$PYTHON"
   for tool in node curl flock; do command -v "$tool" >/dev/null || fail "缺少 $tool"; done
   command -v pnpm >/dev/null || command -v npm >/dev/null || fail "缺少 pnpm 或 npm"

@@ -14,6 +14,7 @@ else
   python_bin=$(command -v python3 || command -v python)
 fi
 export PYTHONPATH="$PWD/personainsight-api/src${PYTHONPATH:+:$PYTHONPATH}"
+source scripts/database/gaussdb/env.sh "$python_bin"
 exec "$python_bin" -u - "$@" <<'PY'
 import argparse
 from contextlib import closing

@@ -6,6 +6,7 @@ export PERSONA_ROOT="$PWD"
 export PYTHONPATH="$PWD/personainsight-api/src${PYTHONPATH:+:$PYTHONPATH}"
 python_bin="${PYTHON_BIN:-$PWD/.venv/bin/python}"
 if [[ ! -x "$python_bin" ]]; then python_bin="${PYTHON_BIN:-python3}"; fi
+source scripts/database/gaussdb/env.sh "$python_bin"
 exec "$python_bin" - "$@" <<'PY'
 import argparse
 import sys

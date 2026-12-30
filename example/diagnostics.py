@@ -19,7 +19,6 @@ from personainsight.core.resources import (
 from personainsight.repositories.database import connect
 from personainsight.repositories.db_driver import (
     driver,
-    driver_dir,
     sqlstate,
     use_gaussdb,
 )
@@ -99,11 +98,9 @@ class Diagnostics:
         self.log(f"HTTP API={SERVER_URL}，与数据库连接单独配置")
         if use_gaussdb():
             dbapi = driver()
+            self.log(f"gaussdb={dbapi.__version__} libpq={dbapi.pq.version()}")
             self.log(
-                f"gaussdb={dbapi.__version__} 华为 libpq={dbapi.pq.version()} 模式={os.getenv('MEM0_GAUSSDB_MODE')}"
-            )
-            self.log(
-                f"驱动目录={driver_dir()} MEM0_DB_TIMEOUT={os.getenv('MEM0_DB_TIMEOUT', '5')!r}s"
+                f"驱动路径={dbapi.__file__} MEM0_DB_TIMEOUT={os.getenv('MEM0_DB_TIMEOUT', '5')!r}s"
             )
             return
         self.log(

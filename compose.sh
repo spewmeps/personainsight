@@ -23,10 +23,15 @@ if [[ $external == 0 ]]; then
   fi
 fi
 if [[ $external == 1 ]]; then
-  gauss_dir=$(.venv/bin/python -c 'from personainsight.repositories.db_driver import driver_dir, use_gaussdb; print(driver_dir().resolve() if use_gaussdb() else "")')
-  if [[ -n $gauss_dir ]]; then
-    export PERSONA_GAUSSDB_HOST_DIR="$gauss_dir"
+  gauss=$(.venv/bin/python -c 'from personainsight.repositories.db_driver import gaussdb_lib_dir, use_gaussdb
+if use_gaussdb():
+    print(gaussdb_lib_dir() or "-")')
+  if [[ -n $gauss ]]; then
     files+=(-f docker/compose.gaussdb.yaml)
+    if [[ $gauss != - ]]; then
+      export MEM0_GAUSSDB_LIB_DIR="$gauss"
+      files+=(-f docker/compose.gaussdb-lib.yaml)
+    fi
   fi
 fi
 if [[ -n ${PERSONA_OVERRIDE:-} ]]; then files+=(-f "$PERSONA_OVERRIDE"); fi

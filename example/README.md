@@ -325,7 +325,7 @@ bash run_demo.sh 01 --tool-mode local
 
 ### 排查数据库连接
 
-华为 GaussDB 用户请先按[驱动指南第 5 步](../docs/deployment/gaussdb-driver.md)配置应用驱动。
+华为 GaussDB 用户请先按[驱动指南](../docs/deployment/gaussdb-driver.md)配置应用驱动。
 
 在 `example/` 下先执行 `bash run_demo.sh check-db --debug`。这条命令使用与场景相同的连接函数，仅执行 `SELECT 1`，不初始化用户数据，也不调用 HTTP API、MCP 或模型。通过后再执行 `bash run_demo.sh 01 --tool-mode local --debug`。
 

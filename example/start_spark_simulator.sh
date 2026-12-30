@@ -112,6 +112,8 @@ elif [[ -x .venv/bin/python ]]; then
 else
   python_bin=python3
 fi
+export PYTHONPATH="$PWD/personainsight-api/src${PYTHONPATH:+:$PYTHONPATH}"
+source scripts/database/gaussdb/env.sh "$python_bin"
 cmd=("$python_bin" -u "$script" --interval "$interval" --batch-size "$size")
 if [[ $action == once || $action == dry-run ]]; then
   exec "${cmd[@]}" "--$action"

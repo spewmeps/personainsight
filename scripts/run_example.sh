@@ -17,4 +17,5 @@ fi
 
 # Both the CLI and its stdio MCP child must import this checkout.
 export PYTHONPATH="$PWD/personainsight-api/src${PYTHONPATH:+:$PYTHONPATH}"
+source scripts/database/gaussdb/env.sh "$python_bin"
 exec "$python_bin" -m example "$@"
