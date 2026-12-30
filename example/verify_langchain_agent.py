@@ -7,6 +7,7 @@
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 from time import sleep
@@ -18,7 +19,6 @@ from langchain_openai import ChatOpenAI
 from langfuse import get_client, propagate_attributes
 from langfuse.api.core import ApiError
 from langfuse.langchain import CallbackHandler
-from personainsight.providers.llm import endpoint
 
 DEFAULT_BODY = {
     "messages": [{"role": "user", "content": "how are you?"}],
@@ -78,7 +78,13 @@ def main():
     ):
         parser.error("请求体必须包含非空 messages 数组")
     params = {k: v for k, v in body.items() if k not in ("messages", "model", "stream")}
-    llm = endpoint()
+    model_name = os.environ["LLM_MODEL"]
+    try:
+        timeout = float(os.getenv("LLM_TIMEOUT", "180"))
+    except ValueError:
+        parser.error("LLM_TIMEOUT 必须为正数")
+    if not math.isfinite(timeout) or timeout <= 0:
+        parser.error("LLM_TIMEOUT 必须为正数")
     stream = body.get("stream", False)
     if not isinstance(stream, bool):
         parser.error("stream 必须是布尔值")
@@ -86,7 +92,7 @@ def main():
     def verify_request(request):
         # 只读取序列化后的 JSON，不记录 Authorization 等请求头。
         actual = json.loads(request.content)
-        expected = dict(body, model=llm.model, stream=stream)
+        expected = dict(body, model=model_name, stream=stream)
         mismatches = [
             k for k, v in expected.items() if k not in actual or actual[k] != v
         ]
@@ -109,10 +115,10 @@ def main():
     try:
         with httpx.Client(event_hooks={"request": [verify_request]}) as client:
             model = ChatOpenAI(
-                model=llm.model,
-                api_key=llm.key,
-                base_url=llm.base_url,
-                timeout=llm.timeout,
+                model=model_name,
+                api_key=os.environ["LLM_API_KEY"],
+                base_url=os.environ["LLM_BASE_URL"],
+                timeout=timeout,
                 max_retries=0,
                 use_responses_api=False,
                 streaming=stream,
