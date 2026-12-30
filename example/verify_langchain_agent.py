@@ -14,27 +14,34 @@ from uuid import uuid4
 import httpx
 from dotenv import load_dotenv
 from langchain.agents import create_agent
+from langchain_core.messages import AIMessage
 from langchain_openai import ChatOpenAI
 from personainsight.providers.langfuse import timestamp
 from personainsight.providers.llm import endpoint
 
 DEFAULT_BODY = {
-    "messages": [{"role": "user", "content": "请只回复 OK。"}],
-    "temperature": 0,
-    "max_tokens": 128,
-    "enable_thinking": False,
-    "stream": False,
+    "messages": [{"role": "user", "content": "how are you?"}],
+    "temperature": 0.7,
+    "max_tokens": 30,
+    "stream": True,
+    "stream_options": {"include_usage": True},
 }
 
 
-def report(request, answer, start):
+def report(request, message: AIMessage, start):
     trace_id = uuid4().hex
     end = timestamp()
     params = {k: v for k, v in request.items() if k not in ("messages", "model")}
     common = {
         "input": request["messages"],
-        "output": answer,
-        "metadata": {"request_parameters": params},
+        "output": message.content,
+        "metadata": {
+            "request_parameters": params,
+            "message_id": message.id,
+            "response_metadata": message.response_metadata,
+            "usage_metadata": message.usage_metadata,
+            "additional_kwargs": message.additional_kwargs,
+        },
     }
     trace = dict(common, id=trace_id, name="verify-langchain-agent", timestamp=start)
     generation = dict(
@@ -49,6 +56,15 @@ def report(request, answer, start):
         startTime=start,
         endTime=end,
     )
+    usage = message.usage_metadata
+    if usage:
+        generation["usageDetails"] = {
+            "input": usage["input_tokens"],
+            "output": usage["output_tokens"],
+            "total": usage["total_tokens"],
+        }
+    else:
+        print("LangChain 消息中没有 Token 用量，本次不发送 usageDetails。")
     batch = [
         {"id": uuid4().hex, "type": kind, "timestamp": end, "body": body}
         for kind, body in (("trace-create", trace), ("generation-create", generation))
@@ -129,9 +145,11 @@ def main():
         result = agent.invoke({"messages": body["messages"]})
     if len(sent) != 1:
         raise SystemExit(f"预期一次模型请求，实际捕获 {len(sent)} 次")
-    answer = result["messages"][-1].content
-    print("Agent 回复", answer)
-    report(sent[0], answer, start)
+    message = result["messages"][-1]
+    print("Agent 回复", message.content)
+    print("response_metadata", message.response_metadata)
+    print("usage_metadata", message.usage_metadata)
+    report(sent[0], message, start)
 
 
 if __name__ == "__main__":
