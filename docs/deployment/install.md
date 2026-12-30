@@ -240,6 +240,11 @@ ADMIN_PASSWORD=
 
 `ADMIN_EMAIL` 是登录账号，`ADMIN_USERNAME` 是显示名。自定义密码至少 8 个字符，最多 72 个 UTF-8 字节。留空时使用后端的 `.runtime/dashboard.password`，文件不存在时随机生成。显式配置的密码不会复制到该文件。
 
+本机开发环境更新代码后运行 `bash start_frontend.sh --with-api`。脚本比较后端 Python 源码、YAML 配置和应用 SQL 的内容摘要。旧版托管 API 没有版本标识时会重启一次，内容相同则复用。外部 API 和容器由原部署方式管理。Worker 独立运行，更新配置后请按原方式重启 Worker。
+
+- `bash start_frontend.sh --check` 只读检查前端健康、API 版本和就绪状态，显示本地 Git、配置摘要、方向数量和 Worker 状态。服务异常、API 版本不同或无法核实时返回非零。
+- `bash start_frontend.sh --with-api --restart` 强制重启本项目托管的前端和本机 API，适用于修改环境变量或依赖后。单独使用 `--restart` 只重启前端。
+
 运行 `bash start_frontend.sh --with-api --debug` 或 `bash example/run_demo.sh start-api --debug`，本地 API 就绪后会检查管理员，即使复用进程也会检查。单独启动前端或运行 Demo 01 不触发注册。远程 API 需在后端配置，客户端不会向远程地址发送初始密码。设为 `MEM0_BOOTSTRAP_ADMIN=0` 后通过控制台 `/setup` 首次注册。生产编排默认关闭自动注册。
 
 若库中已有账号，修改这些配置不会重置密码或新增管理员。请用已有账号登录后改密。可用 `curl -fsS http://127.0.0.1:28888/auth/setup-status` 查看初始化状态，`needsSetup=false` 表示已有账号。

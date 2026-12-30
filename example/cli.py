@@ -36,7 +36,7 @@ from personainsight.tools.registry import READ, invoke
 
 from example.agent.planning import RetrievalLimits
 from example.agent.runtime import Run, ask, guide
-from example.api_start import ensure_api
+from example.api_start import check_api, ensure_api
 from example.backend import configure_backend
 from example.console import Console, terminal
 from example.diagnostics import Diagnostics, check_db, database_error
@@ -339,6 +339,7 @@ def main(debug):
             "list",
             "preview",
             "check-db",
+            "check-api",
             "start-api",
             "spark-sync",
             "seed-demo",
@@ -432,7 +433,16 @@ def main(debug):
     p.add_argument(
         "--yes", action="store_true", help="确认执行 delete-demo，默认仅预览"
     )
+    p.add_argument(
+        "--restart", action="store_true", help="强制重启本项目托管的本机 API"
+    )
     a = p.parse_args()
+    if a.restart and a.command != "start-api":
+        p.error("--restart 仅用于 start-api")
+    if a.command == "check-api":
+        if not check_api(print):
+            raise SystemExit(1)
+        return
     if a.w3ids is not None and (
         a.command != "spark-sync" or a.value or a.user is not None
     ):
@@ -620,7 +630,12 @@ def main(debug):
         "questions",
     ):
         if remote or a.command == "start-api":
-            ensure_api(progress, debug=debug.enabled)
+            ensure_api(
+                progress,
+                debug=debug.enabled,
+                restart=a.restart,
+                refresh=a.command == "start-api",
+            )
         else:
             debug.log("本地模式：直接使用记忆 SDK，无需启动 HTTP API")
         if a.command == "start-api":

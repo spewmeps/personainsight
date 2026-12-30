@@ -6,16 +6,19 @@ trap 'rc=$?; printf "错误：%s失败（第 %s 行，退出码 %s）\n" "$stage
 fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
 debug=0
 with_api=0
+restart=0
 action=start
 for arg in "$@"; do
   case "$arg" in
     --debug) debug=1 ;;
     --with-api) with_api=1 ;;
-    --status|--stop|--logs|--foreground)
+    --restart) restart=1 ;;
+    --check|--status|--stop|--logs|--foreground)
       [[ $action == start ]] || fail "一次只能指定一个操作"
       action=$arg ;;
     -h|--help)
-      echo "用法：bash start_frontend.sh [--debug] [--with-api] [--foreground|--status|--logs|--stop]"
+      echo "用法：bash start_frontend.sh [--debug] [--with-api] [--restart] [--foreground|--check|--status|--logs|--stop]"
+      echo "--check 只读检查版本和服务状态。--restart 强制重启前端，加 --with-api 同时重启本机 API。"
       echo "默认后台启动 Next.js，--foreground 前台运行。可设置 MEM0_DASHBOARD_PORT 和 MEM0_API_PORT。"
       exit 0 ;;
     *) fail "未知选项 $arg，请使用 --help" ;;
@@ -23,9 +26,13 @@ for arg in "$@"; do
 done
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
-if (( with_api )); then
+if (( restart )) && [[ $action != start && $action != --foreground ]]; then
+  fail "--restart 仅用于启动"
+fi
+if (( with_api )) && [[ $action != --check ]]; then
   [[ $action == start || $action == --foreground ]] || fail "--with-api 仅用于启动"
   args=(start-api)
+  if (( restart )); then args+=(--restart); fi
   if (( debug )); then args+=(--debug); fi
   stage=后端启动与管理员初始化
   bash example/run_demo.sh "${args[@]}"
@@ -57,6 +64,17 @@ if [[ $action == --logs ]]; then
   [[ -f $log ]] || fail "没有启动日志 $log"
   exec tail -n 80 -F "$log"
 fi
+if [[ $action == --check ]]; then
+  rc=0
+  bash example/run_demo.sh check-api || rc=1
+  if curl -fsS --noproxy '*' --max-time 5 "$url/api/health" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'; then
+    echo "前端 $url 已就绪"
+  else
+    echo "前端 $url 未就绪"
+    rc=1
+  fi
+  exit "$rc"
+fi
 mkdir -p "$runtime"
 exec 9>"$runtime/frontend-$port.lock"
 flock -w 120 9 || fail "等待前端启动锁超时"
@@ -72,21 +90,23 @@ cd personainsight-console
 pid=""
 if [[ -f $pidfile ]]; then pid=$(cat "$pidfile"); fi
 if managed; then
-  if [[ $action == --stop ]]; then
+  if [[ $action == --stop ]] || (( restart )); then
     kill -TERM "$pid"
     for ((i=0; i<100; i++)); do
       if ! managed; then
         rm -f "$pidfile"
         echo "前端已停止，PID=$pid"
-        exit 0
+        if [[ $action == --stop ]]; then exit 0; fi
+        break
       fi
       sleep 0.2
     done
-    fail "前端进程仍在退出，PID=$pid，请检查 $log"
+    if managed; then fail "前端进程仍在退出，PID=$pid，请检查 $log"; fi
+  else
+    ready || fail "前端进程存在但未就绪，PID=$pid，请检查 $log"
+    echo "前端已运行，复用 $url ，PID=$pid，日志 $log"
+    exit 0
   fi
-  ready || fail "前端进程存在但未就绪，PID=$pid，请检查 $log"
-  echo "前端已运行，复用 $url ，PID=$pid，日志 $log"
-  exit 0
 fi
 rm -f "$pidfile"
 case "$action" in
