@@ -9,14 +9,15 @@ import argparse
 import json
 import os
 from pathlib import Path
-from uuid import uuid4
+from time import sleep
 
 import httpx
 from dotenv import load_dotenv
 from langchain.agents import create_agent
-from langchain_core.messages import AIMessage
 from langchain_openai import ChatOpenAI
-from personainsight.providers.langfuse import timestamp
+from langfuse import get_client, propagate_attributes
+from langfuse.api.core import ApiError
+from langfuse.langchain import CallbackHandler
 from personainsight.providers.llm import endpoint
 
 DEFAULT_BODY = {
@@ -28,65 +29,31 @@ DEFAULT_BODY = {
 }
 
 
-def report(request, message: AIMessage, start):
-    trace_id = uuid4().hex
-    end = timestamp()
-    params = {k: v for k, v in request.items() if k not in ("messages", "model")}
-    common = {
-        "input": request["messages"],
-        "output": message.content,
-        "metadata": {
-            "request_parameters": params,
-            "message_id": message.id,
-            "response_metadata": message.response_metadata,
-            "usage_metadata": message.usage_metadata,
-            "additional_kwargs": message.additional_kwargs,
-        },
-    }
-    trace = dict(common, id=trace_id, name="verify-langchain-agent", timestamp=start)
-    generation = dict(
-        common,
-        id=uuid4().hex[:16],
-        traceId=trace_id,
-        name="ChatOpenAI",
-        model=request["model"],
-        modelParameters={
-            k: v for k, v in params.items() if isinstance(v, (str, int, float))
-        },
-        startTime=start,
-        endTime=end,
-    )
-    usage = message.usage_metadata
-    if usage:
-        generation["usageDetails"] = {
-            "input": usage["input_tokens"],
-            "output": usage["output_tokens"],
-            "total": usage["total_tokens"],
-        }
-    else:
-        print("LangChain 消息中没有 Token 用量，本次不发送 usageDetails。")
-    batch = [
-        {"id": uuid4().hex, "type": kind, "timestamp": end, "body": body}
-        for kind, body in (("trace-create", trace), ("generation-create", generation))
-    ]
-    response = httpx.post(
-        os.environ["LANGFUSE_BASE_URL"].rstrip("/") + "/api/public/ingestion",
-        auth=(os.environ["LANGFUSE_PUBLIC_KEY"], os.environ["LANGFUSE_SECRET_KEY"]),
-        json={"batch": batch},
-        timeout=15,
-    )
-    response.raise_for_status()
-    result = response.json()
-    if result.get("errors") or {s["id"] for s in result.get("successes", [])} != {
-        event["id"] for event in batch
-    }:
-        raise SystemExit(f"Langfuse 未确认全部事件，trace_id={trace_id}")
-    print(f"Langfuse 已接收 Trace 和 Generation，trace_id={trace_id}")
+def verify_trace(client, trace_id):
+    # Langfuse 异步处理 OTLP 数据，flush 后可能暂时查不到。
+    for delay in (0, 1, 2, 4, 8):
+        sleep(delay)
+        try:
+            trace = client.api.trace.get(trace_id)
+        except (ApiError, httpx.HTTPError, ValueError) as exc:
+            status = getattr(exc, "status_code", None)
+            if status == 404:
+                continue
+            raise SystemExit(
+                f"Langfuse 回查失败（{status or type(exc).__name__}）"
+            ) from None
+        if any(obs.type == "GENERATION" for obs in trace.observations):
+            print("已从 Langfuse 读回 Trace 和 Generation")
+            return
+    raise SystemExit("暂未读到 Generation，请检查 SDK 导出日志、项目和服务端处理延迟。")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--body", type=Path, help="curl -d 对应的 JSON 文件")
+    parser.add_argument(
+        "--verify", action="store_true", help="上报后从 Langfuse 回查 Generation"
+    )
     args = parser.parse_args()
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     required = (
@@ -127,29 +94,84 @@ def main():
             raise ValueError("请求参数不一致 " + ", ".join(mismatches))
         sent.append(actual)
 
+    if os.getenv("LANGFUSE_TRACING_ENABLED", "true").lower() == "false":
+        parser.error("LANGFUSE_TRACING_ENABLED=false 已关闭上报")
+    langfuse = get_client()
+    try:
+        authenticated = langfuse.auth_check()
+    except (ApiError, httpx.HTTPError, ValueError) as exc:
+        reason = getattr(exc, "status_code", None) or type(exc).__name__
+        parser.error(f"Langfuse 鉴权失败（{reason}），请检查服务地址、网络和项目密钥")
+    if not authenticated:
+        parser.error("Langfuse 未能初始化，请检查项目密钥")
+    handler = CallbackHandler()
     sent = []
-    with httpx.Client(event_hooks={"request": [verify_request]}) as client:
-        model = ChatOpenAI(
-            model=llm.model,
-            api_key=llm.key,
-            base_url=llm.base_url,
-            timeout=llm.timeout,
-            max_retries=0,
-            use_responses_api=False,
-            streaming=stream,
-            extra_body=params,
-            http_client=client,
+    try:
+        with httpx.Client(event_hooks={"request": [verify_request]}) as client:
+            model = ChatOpenAI(
+                model=llm.model,
+                api_key=llm.key,
+                base_url=llm.base_url,
+                timeout=llm.timeout,
+                max_retries=0,
+                use_responses_api=False,
+                streaming=stream,
+                extra_body=params,
+                http_client=client,
+            )
+            agent = create_agent(model=model, tools=[])
+            with langfuse.start_as_current_observation(
+                name="verify-langchain-agent", as_type="span", input=body["messages"]
+            ) as root:
+                result = agent.invoke(
+                    {"messages": body["messages"]},
+                    config={
+                        "callbacks": [handler],
+                        "run_name": "langchain-agent",
+                        "metadata": {
+                            "request_parameters": {**params, "stream": stream}
+                        },
+                    },
+                )
+                if len(sent) != 1:
+                    raise RuntimeError(f"预期一次模型请求，实际捕获 {len(sent)} 次")
+                message = result["messages"][-1]
+                # Trace 只传播简短的检索字段，完整嵌套数据保存在根 Span。
+                summary = {
+                    key: str(message.response_metadata[key])
+                    for key in ("finish_reason", "model_name")
+                    if message.response_metadata.get(key) is not None
+                }
+                if message.usage_metadata:
+                    for key in ("input_tokens", "output_tokens", "total_tokens"):
+                        summary[key] = str(message.usage_metadata[key])
+                with propagate_attributes(metadata=summary):
+                    root.update(
+                        output=message.content,
+                        metadata={
+                            "request_parameters": {
+                                k: v
+                                for k, v in sent[0].items()
+                                if k not in ("messages", "model")
+                            },
+                            "message_id": message.id,
+                            "response_metadata": message.response_metadata,
+                            "usage_metadata": message.usage_metadata,
+                            "additional_kwargs": message.additional_kwargs,
+                        },
+                    )
+                print("Agent 回复", message.content)
+                print("response_metadata", message.response_metadata)
+                print("usage_metadata", message.usage_metadata)
+                print("Langfuse trace_id =", root.trace_id)
+    finally:
+        langfuse.flush()
+    if not handler.last_trace_id or handler.last_trace_id != root.trace_id:
+        raise SystemExit(
+            "CallbackHandler 未生成预期的 Trace，请检查 SDK 日志和采样配置。"
         )
-        agent = create_agent(model=model, tools=[])
-        start = timestamp()
-        result = agent.invoke({"messages": body["messages"]})
-    if len(sent) != 1:
-        raise SystemExit(f"预期一次模型请求，实际捕获 {len(sent)} 次")
-    message = result["messages"][-1]
-    print("Agent 回复", message.content)
-    print("response_metadata", message.response_metadata)
-    print("usage_metadata", message.usage_metadata)
-    report(sent[0], message, start)
+    if args.verify:
+        verify_trace(langfuse, root.trace_id)
 
 
 if __name__ == "__main__":
