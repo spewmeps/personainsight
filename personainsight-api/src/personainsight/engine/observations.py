@@ -75,7 +75,7 @@ def observations(site, docs, topics, part, review_history, blocked, *, rule):
     result = []
     params = rule.parameters
 
-    def emit(text, refs, topic=None):
+    def emit(text, refs, topic=None, expertise=None):
         direction = rule.name
         refs = list(dict.fromkeys(refs))
         if not refs or blocked(text):
@@ -94,6 +94,8 @@ def observations(site, docs, topics, part, review_history, blocked, *, rule):
         }
         if topic:
             item["topic"] = topic
+        if expertise:
+            item["expertise"] = expertise
         result.append(item)
 
     def day(k):
@@ -111,8 +113,15 @@ def observations(site, docs, topics, part, review_history, blocked, *, rule):
 
     views = by["浏览内容"]
     calc = rule.calculator
-    if part:
-        emit(part["text"], part["refs"])
+    for item in part or []:
+        expert = item.get("expertise")
+        text = item["text"]
+        if expert and expert["assessment_type"] != "insufficient":
+            label = "推测" if expert["assessment_type"] == "inferred" else "已核实任职"
+            text = (
+                f"{expert['domain']}（{label}，{expert['expert_assessment']}）。{text}"
+            )
+        emit(text, item["refs"], item.get("topic"), expert)
     if calc == "technical_interest":
         for topic, refs, explicit in topics:
             if explicit:
@@ -174,7 +183,7 @@ def observations(site, docs, topics, part, review_history, blocked, *, rule):
         skills = [
             k
             for k in by["擅长领域"]
-            if docs[k].get("reviewer") and docs[k].get("evidence")
+            if all(docs[k].get(f) for f in ("reviewer", "evidence", "skill", "level"))
         ]
         if skills:
             refs = skills[:3]
@@ -185,16 +194,20 @@ def observations(site, docs, topics, part, review_history, blocked, *, rule):
                 refs,
             )
             r = docs[skills[0]]
-            emit(
-                f"在{r['project']}的{r['skill']}实践中，{r['evidence']}",
-                skills[:1],
-            )
+            if r.get("project"):
+                emit(
+                    f"在{r['project']}的{r['skill']}实践中，{r['evidence']}",
+                    skills[:1],
+                )
             for k in skills:
                 prior = next(
                     (
                         j
                         for j in sorted(review_history, key=day, reverse=True)
-                        if docs[j]["skill"] == docs[k]["skill"]
+                        if docs[j].get("skill") == docs[k]["skill"]
+                        and docs[j].get("level")
+                        and docs[j].get("occurred_at")
+                        and docs[k].get("occurred_at")
                         and day(j) < day(k)
                         and docs[j]["level"] != docs[k]["level"]
                     ),
@@ -293,7 +306,7 @@ def observations(site, docs, topics, part, review_history, blocked, *, rule):
             if by[kind]:
                 k = by[kind][0]
                 r = docs[k]
-                if r.get("participation") and r.get("outcome"):
+                if r.get("subject") and r.get("participation") and r.get("outcome"):
                     emit(
                         f"{kind}团队项目「{r['subject']}」记录为{r['outcome']}，本人参与{r['participation']}。",
                         [k],

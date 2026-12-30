@@ -267,7 +267,7 @@ BEGIN
          is_flash smallint DEFAULT 0 CHECK (is_flash IN (0,1)),
          del_flag smallint DEFAULT 0 CHECK (del_flag IN (0,1)),
          type smallint CHECK (type BETWEEN 1 AND 11),
-         uni_entity_id varchar(255), source_id varchar(255), entity_context varchar(255)
+         uni_entity_id varchar(255), source_id varchar(255), entity_context text
         );
         ALTER TABLE spark.spark_ai_assistant_user_portrait OWNER TO spark;
         ALTER TABLE spark.spark_ai_assistant_user_portrait_feed OWNER TO spark;

@@ -41,8 +41,14 @@ class ModelOutputError(ValueError):
     """Only include fixed schema names and types, never model or source content."""
 
 
+def output_limit(payload):
+    # Multi-topic batches can contain up to 31 separately cited observations.
+    tasks = payload.get("tasks")
+    return 8192 if isinstance(tasks, dict) and len(tasks) > 4 else 4096
+
+
 @lru_cache(maxsize=4)
-def _chat_model(llm: Endpoint):
+def _chat_model(llm: Endpoint, max_tokens: int):
     # Share the connection pool. The worker meters and retries each attempt.
     return ChatOpenAI(
         model=llm.model,
@@ -53,7 +59,7 @@ def _chat_model(llm: Endpoint):
         temperature=0,
         use_responses_api=False,
         # Keep max_tokens on the wire for our OpenAI-compatible endpoints.
-        extra_body={"enable_thinking": False, "max_tokens": 4096},
+        extra_body={"enable_thinking": False, "max_tokens": max_tokens},
     ).bind(response_format={"type": "json_object"})
 
 
@@ -70,7 +76,7 @@ def generate(instruction, payload, trace=None):
     if trace is not None:
         trace.model = llm.model
         trace.messages = messages
-    model = _chat_model(llm)
+    model = _chat_model(llm, output_limit(payload))
     try:
         reply = model.invoke(messages)
     except LengthFinishReasonError as exc:

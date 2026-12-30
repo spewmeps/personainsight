@@ -1,6 +1,6 @@
 """Source contract shared by the one-time importer and the worker."""
 
-from personainsight.core.config import digest
+from personainsight.core.config import digest, encode
 from personainsight.core.resources import SPARK_SCHEMA
 from personainsight.models.registry import SOURCES
 
@@ -69,4 +69,6 @@ FIELDS = {
 
 
 def context(kind, row):
-    return "｜".join(str(row[k]) for k in FIELDS[kind] if row.get(k))
+    # The importer controls this envelope. Keep the full safe snapshot, including
+    # author, column, topic tags and role fields lost in the legacy title｜excerpt.
+    return encode({"persona_snapshot_v1": snapshot(kind, row)})

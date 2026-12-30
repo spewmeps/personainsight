@@ -95,6 +95,15 @@ def annotate(site, claims, previous, docs):
         if claim.get("topic"):
             meta["topic"] = claim["topic"]
         if level == "observation":
+            if expert := claim.get("expertise"):
+                meta.update(
+                    domain=expert["domain"],
+                    expert_assessment=expert["expert_assessment"],
+                    assessment_type=expert["assessment_type"],
+                    verified_roles="、".join(expert["verified_roles"]),
+                    evidence_strength=expert["evidence_strength"],
+                    technical_elements="、".join(expert["technical_elements"]),
+                )
             meta.update(
                 observation_group=claim["group"],
                 observation_direction=claim["field"],

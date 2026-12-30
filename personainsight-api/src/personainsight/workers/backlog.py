@@ -135,7 +135,18 @@ def seed(cur, tenant, p, now):
     )
 
 
-def enqueue(cur, tenant, p, rows, now):
+def feed_window(counts):
+    """Return the shortest applicable merge window for outstanding Spark changes."""
+    if any(counts.get(i, 0) for i in (0, 7, 8, 9, 10, 11)):
+        return 15
+    if any(counts.get(i, 0) >= n for i, n in ((2, 3), (3, 3), (5, 1), (6, 3))):
+        return 120
+    if counts.get(1, 0) >= 10 or counts.get(4, 0) >= 5:
+        return 360
+    return 1440
+
+
+def enqueue(cur, tenant, p, rows, now, *, windows=None):
     values = []
     for key, data, rank, kind, first, last, token in rows:
         with schedule_step(
@@ -148,6 +159,13 @@ def enqueue(cur, tenant, p, rows, now):
                 if rank == 4
                 else now
             )
+            if windows and key in windows and rank >= 3:
+                # Anchor to the first change. A busy user cannot postpone a batch indefinitely.
+                window = windows[key]
+                if window == 120:
+                    window = min(120, p.merge // 60)
+                due = max(due, first + window * 60)
+                ready = first + window * 60
             values.append(
                 (
                     key,
@@ -182,7 +200,7 @@ def _write_queue(cur, p, values):
        ON DUPLICATE KEY UPDATE
        retry_at=CASE WHEN excluded.priority_level<spark_persona_core_schedule_queue.priority_level THEN 0 ELSE spark_persona_core_schedule_queue.retry_at END,
        source_kind=CASE WHEN excluded.priority_level<spark_persona_core_schedule_queue.priority_level THEN excluded.source_kind ELSE spark_persona_core_schedule_queue.source_kind END,
-       ready_at=CASE WHEN spark_persona_core_schedule_queue.priority_level=4 AND excluded.priority_level=4
+       ready_at=CASE WHEN excluded.source_kind<>'spark' AND spark_persona_core_schedule_queue.priority_level=4 AND excluded.priority_level=4
           THEN least(greatest(spark_persona_core_schedule_queue.ready_at,excluded.ready_at),spark_persona_core_schedule_queue.first_seen_at+"""
         + str(p.daily.max_merge_minutes * 60)
         + """,spark_persona_core_schedule_queue.due_at-60)
@@ -342,37 +360,35 @@ def scan(cur, tenant, p, now):
     launched = cur.fetchone()[0] or 0
     sources = source_query(
         cur,
-        f"""SELECT f.uid,min(f.rank_no),min(f.stamp),max(f.stamp),max(a.accessed_at)
+        f"""SELECT f.uid,min(f.rank_no),min(f.stamp),max(f.stamp),max(a.accessed_at),f.kind,count(distinct f.entity)
         FROM (
-          SELECT uid,CASE WHEN del_flag=1 THEN -1 ELSE 4 END rank_no,{SOURCE_EPOCH} stamp
+          SELECT uid,CASE WHEN del_flag=1 THEN -1 ELSE 3 END rank_no,{SOURCE_EPOCH} stamp,0 kind,uid::text entity
           FROM {PROFILE} WHERE is_flash=0 OR is_flash IS NULL
-          UNION ALL SELECT uid,CASE WHEN del_flag=1 THEN -1 WHEN type=1 THEN 4 ELSE 3 END,
-          {SOURCE_EPOCH} FROM {FEED} WHERE is_flash=0 OR is_flash IS NULL
+          UNION ALL SELECT uid,CASE WHEN del_flag=1 THEN -1 WHEN type IN (1,4) THEN 4 ELSE 3 END,
+          {SOURCE_EPOCH},type,coalesce(nullif(uni_entity_id,''),id::text) FROM {FEED} WHERE is_flash=0 OR is_flash IS NULL
         ) f LEFT JOIN spark_persona_core_profile_user_activity a ON a.owner_id=%s||f.uid::text
         LEFT JOIN spark_persona_core_sync_user_state s ON s.owner_id=%s||f.uid::text AND s.key='instance'
         LEFT JOIN spark_persona_core_schedule_queue q ON q.owner_id=s.owner_id
         WHERE f.rank_no=-1 OR f.stamp>=%s OR (s.owner_id IS NOT NULL AND (q.batch_id IS NULL OR q.priority_level<5))
-        GROUP BY f.uid""",
+        GROUP BY f.uid,f.kind""",
         (pre, pre, launched),
     )
-    enqueue(
-        cur,
-        tenant,
-        p,
-        [
-            (
-                pre + str(uid),
-                "extended",
-                min(rank, 2) if (a or 0) >= recent else rank,
-                "spark",
-                first,
-                last,
-                str(last),
-            )
-            for uid, rank, first, last, a in sources
-        ],
-        now,
-    )
+    pending = {}
+    for uid, rank, first, last, accessed, kind, count in sources:
+        current = pending.setdefault(uid, [rank, first, last, accessed, {}])
+        current[0] = min(current[0], rank)
+        current[1] = min(current[1], first)
+        current[2] = max(current[2], last)
+        current[4][kind] = count
+    work = []
+    windows = {}
+    for uid, (rank, first, last, accessed, counts) in pending.items():
+        if (accessed or 0) >= recent:
+            rank = min(rank, 2)
+        key = pre + str(uid)
+        windows[key] = feed_window(counts)
+        work.append((key, "extended", rank, "spark", first, last, str(last)))
+    enqueue(cur, tenant, p, work, now, windows=windows)
 
 
 def queue_summary(cur, tenant, now):

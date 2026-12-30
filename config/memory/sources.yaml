@@ -94,6 +94,8 @@ sources:
   ttl_days: null
   feed_type: 7
 - code: expert
+  sample_limit: null
+  sample_chars: 3200
   id: 11
   name: 接口专家领域
   enabled: true
@@ -103,6 +105,8 @@ sources:
   ttl_days: null
   state_key: domain
 - code: skill
+  sample_limit: null
+  sample_chars: 3200
   id: 12
   name: 擅长领域
   enabled: true
@@ -137,6 +141,8 @@ sources:
   ttl_days: null
   state_key: team
 - code: owner
+  sample_limit: null
+  sample_chars: 3200
   id: 16
   name: 技术要素Owner
   enabled: true
@@ -165,6 +171,8 @@ sources:
   - work
   ttl_days: 30
 - code: root
+  sample_limit: null
+  sample_chars: 3200
   id: 19
   name: 根技术领军/成员
   enabled: true
@@ -175,6 +183,8 @@ sources:
   feed_type: 9
   state_key: root
 - code: shelf
+  sample_limit: null
+  sample_chars: 3200
   id: 20
   name: 技术货架负责人
   enabled: true
@@ -185,6 +195,8 @@ sources:
   feed_type: 10
   state_key: shelf
 - code: innovation
+  sample_limit: null
+  sample_chars: 3200
   id: 21
   name: 创新先锋
   enabled: true

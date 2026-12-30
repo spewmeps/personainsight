@@ -21,7 +21,8 @@ class Definition(BaseModel):
 class Source(Definition):
     id: PositiveInt
     groups: list[Code]
-    sample_limit: PositiveInt = 4
+    sample_limit: PositiveInt | None = 4
+    sample_chars: PositiveInt | None = None
     ttl_days: PositiveInt | None
     half_life: PositiveInt | None = None
     state_key: str | None = None
@@ -39,6 +40,7 @@ class Observation(Definition):
 
 class Profile(Definition):
     profile_type: Code
+    prompt: str | None = Field(default=None, min_length=1)
     rule: str
     observations: list[Code]
     sources: list[Code] = Field(default_factory=list)
@@ -47,11 +49,21 @@ class Profile(Definition):
     version: PositiveInt
 
 
-INTEREST_INPUTS = {"browse", "favorite", "follow_academic", "follow_tech", "relation", "subscribe", "question"}
+INTEREST_INPUTS = {
+    "browse",
+    "favorite",
+    "follow_academic",
+    "follow_tech",
+    "relation",
+    "subscribe",
+    "question",
+}
 PROMPT = {"prompt", "max_chars"}
 PARAMS = {
-    "technical_interest": PROMPT | {"window_days", "min_browse_days", "top_k", "min_events"},
-    "content_preference": PROMPT | {"min_articles", "min_active_days", "min_reading_articles"},
+    "technical_interest": PROMPT
+    | {"window_days", "min_browse_days", "top_k", "min_events"},
+    "content_preference": PROMPT
+    | {"min_articles", "min_active_days", "min_reading_articles"},
     "experience": PROMPT,
     "cooperation": PROMPT,
     "achievement": PROMPT,

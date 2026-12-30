@@ -356,6 +356,18 @@ function Editor({ c, set }: { c: Config; set: (c: Config) => void }) {
               value={m.uid_limit_10m}
               set={(v) => set({ ...c, model: { ...m, uid_limit_10m: v } })}
             />
+            <Num
+              name="每分钟调用上限"
+              value={m.minute_limit}
+              set={(v) => set({ ...c, model: { ...m, minute_limit: v } })}
+            />
+            <Num
+              name="每分钟 Token 预算（估算）"
+              value={m.token_budget_per_minute}
+              set={(v) =>
+                set({ ...c, model: { ...m, token_budget_per_minute: v } })
+              }
+            />
             {m.hourly_limit !== null && (
               <Num
                 name="每小时调用上限"
@@ -384,7 +396,7 @@ function Editor({ c, set }: { c: Config; set: (c: Config) => void }) {
                     ...c,
                     model: {
                       ...m,
-                      hourly_limit: e.target.checked ? null : 720,
+                      hourly_limit: e.target.checked ? null : 240,
                     },
                   })
                 }

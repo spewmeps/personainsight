@@ -30,6 +30,8 @@ export type Config = {
     max_concurrency: number;
     uid_limit_10m: number;
     hourly_limit: number | null;
+    minute_limit: number;
+    token_budget_per_minute: number;
     peak_emergency_cap: number;
     p0_wait_trigger_minutes: number;
   };
@@ -165,6 +167,8 @@ export function validate(c: Config) {
       c.daily.max_merge_minutes,
       c.model.p0_wait_trigger_minutes,
       c.model.hourly_limit ?? 1,
+      c.model.minute_limit,
+      c.model.token_budget_per_minute,
       c.model.uid_limit_10m,
     ].some((v) => !int(v))
   )
@@ -205,6 +209,8 @@ const labels: Record<string, string> = {
   max_concurrency: "全局并发",
   uid_limit_10m: "每 10 分钟 UID 上限",
   hourly_limit: "每小时调用",
+  minute_limit: "每分钟调用",
+  token_budget_per_minute: "每分钟 Token 预算",
   peak_emergency_cap: "紧急并发",
   p0_wait_trigger_minutes: "P0 触发时间（分钟）",
 };

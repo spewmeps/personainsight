@@ -291,9 +291,27 @@ class GenerationTests(TestCase):
         message = diagnostic(error.exception, "来源读取或发布")
         self.assertIn("画像模型输出", message)
         self.assertIn("current_focus", message)
-        self.assertIn("list", message)
+        self.assertIn("str", message)
         self.assertNotIn("敏感原文", message)
         self.assertEqual(self.generate.call_count, 2)
+
+    def test_rebind_identical_conclusions_without_second_synthesis(self):
+        cache, _ = self.sync()
+        self.docs["chat:replacement"] = self.docs.pop("chat:task")
+        self.generate.side_effect = [self.analysis]
+        _, claims = self.sync(cache)
+        self.assertEqual(self.generate.call_count, 3)
+        focus = next(
+            c
+            for c in claims
+            if c["kind"] == "profile" and c["field"] == "current_focus"
+        )
+        self.assertEqual(focus["refs"], ["chat:replacement"])
+
+    def test_large_extraction_output_budget(self):
+        calls = self.model_responses(["{}"])
+        generate("test", {"tasks": {str(i): {} for i in range(8)}})
+        self.assertEqual(calls[0]["max_tokens"], 8192)
 
     def test_transport_failure_is_not_a_format_retry(self):
         self.generate.side_effect = TimeoutError()
@@ -388,3 +406,120 @@ class GenerationTests(TestCase):
         self.analysis["preferences"]["refs"] = [5]
         _, claims = self.sync()
         self.assertTrue(any(item["kind"] == "memory" for item in claims))
+
+    def test_four_profiles_use_only_changed_evidence_in_one_call(self):
+        self.docs = {
+            self.site.identity_id: {
+                "name": "测试姓名",
+                "uid": self.site.uid,
+                "w3id": "private@example.com",
+                "department": "平台部",
+                "role": "工程师",
+            }
+        }
+        expert = {
+            "domain": "分布式推理",
+            "assessment_type": "inferred",
+            "expert_assessment": "高级领域专家候选",
+            "verified_roles": ["技术货架负责人", "技术要素Owner"],
+            "evidence_strength": "high",
+            "technical_elements": ["推理"],
+        }
+        observations = {
+            "experience": [
+                {
+                    "text": "负责分布式推理优化",
+                    "refs": ["s", "o", "i"],
+                    "expertise": expert,
+                }
+            ],
+            "technical_interest": [{"text": "近期可能关注编译器", "refs": ["b"]}],
+            "responsibility": [{"text": "负责推理平台", "refs": ["o"]}],
+            "content_preference": [
+                {"text": "常读工程实践", "refs": ["b"], "article_count": 5}
+            ],
+        }
+        work = SimpleNamespace(
+            targets=set(),
+            needed=set(observations),
+            models={"identity_expertise", "interests", "current_focus", "preferences"},
+            carry={},
+            topic_work=False,
+            preference_work=False,
+            reused={
+                ("memory", "interests"): [{"text": "用户明确关注推理", "refs": ["f"]}]
+            },
+            cached=lambda kind, rule, token: (
+                observations.get(rule.code) if kind == "observation" else None
+            ),
+            record=Mock(),
+            index={
+                k: [code, self.site.now.isoformat(), None, None]
+                for k, code in {
+                    "s": "shelf",
+                    "o": "owner",
+                    "i": "innovation",
+                    "b": "browse",
+                    "f": "follow_tech",
+                }.items()
+            },
+        )
+
+        def run(previous=None):
+            return build(
+                self.site,
+                self.docs,
+                {"summary_inputs": previous or {}},
+                work=work,
+                states={self.site.identity_id: "active"},
+                resources=self.resources,
+                priority=1,
+                generate=self.generate,
+            )
+
+        self.profiles.update(
+            identity_expertise={"text": "负责分布式推理优化", "refs": [2]},
+            interests={"text": "明确关注推理，近期可能关注编译器", "refs": [1, 2]},
+            preferences={"text": "常读工程实践", "refs": [1]},
+            current_focus={"text": "负责推理平台", "refs": [1]},
+        )
+        self.generate.side_effect = [self.profiles]
+        cache, claims = run()
+        prompt, payload, _ = self.generate.call_args.args
+        self.assertEqual(set(payload), work.models)
+        self.assertIn("7职责与角色", prompt)
+        self.assertIn("技术货架负责人", prompt)
+        self.assertIn("M1明确关注", prompt)
+        for private in (
+            "测试姓名",
+            self.site.uid,
+            "private@example.com",
+            self.site.identity_id,
+        ):
+            self.assertNotIn(private, str(payload))
+        proof = payload["identity_expertise"]["evidence"]["2"]
+        self.assertEqual(proof["expertise"], expert)
+        self.assertIn("创新先锋", proof["sources"])
+        self.assertEqual(proof["latest_at"], self.site.now.isoformat())
+        self.assertEqual(payload["preferences"]["evidence"]["1"]["article_count"], 5)
+        identity = next(c for c in claims if c.get("field") == "identity_expertise")
+        self.assertIn("测试姓名", identity["text"])
+        self.assertIn("高级领域专家候选", identity["text"])
+        self.assertEqual(set(identity["refs"]), {"s", "o", "i", self.site.identity_id})
+        self.assertEqual(run(cache), (cache, claims))
+        self.assertEqual(self.generate.call_count, 1)
+
+        observations["responsibility"][0]["text"] = "负责推理服务"
+        self.generate.side_effect = [
+            {**self.profiles, "identity_expertise": {"text": "高级专家", "refs": [3]}}
+        ]
+        updated, claims = run(cache)
+        prompt, payload, _ = self.generate.call_args.args
+        self.assertEqual(set(payload), {"identity_expertise", "current_focus"})
+        self.assertNotIn("品牌订阅", prompt)
+        self.assertNotIn("previous", payload["identity_expertise"])
+        self.assertIsNone(updated["profiles"]["identity_expertise"]["part"])
+        identity = next(c for c in claims if c.get("field") == "identity_expertise")
+        self.assertEqual(identity["refs"], [self.site.identity_id])
+        self.assertNotIn("高级专家", identity["text"])
+        self.assertEqual(self.generate.call_count, 2)

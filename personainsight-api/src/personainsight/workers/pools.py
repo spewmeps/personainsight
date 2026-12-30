@@ -43,7 +43,7 @@ class PriorityPool:
         self.queue = PriorityQueue()
         self.sequence = count()
 
-    def submit(self, priority, fn, *args):
+    def submit(self, priority, fn, *args, estimated_tokens=0):
         future = Future()
         self.queue.put((monotonic() + priority, next(self.sequence), future, fn, args))
         self.pool.submit(self._run)

@@ -49,7 +49,7 @@
   version: 1
 ```
 
-在 `profiles.yaml` 的 `profiles` 列表中追加一项。若只想把结果加到现有个人偏好中，将 `reading_days` 加入该画像的 `observations` 即可。
+在 `profiles.yaml` 的 `profiles` 列表中追加一项。省略 `prompt` 时在本地拼接结论。配置 `prompt` 后，有观察证据的字段参与同一批模型合成，`rule` 仍用于界面说明。若只想把结果加到现有个人偏好中，将 `reading_days` 加入该画像的 `observations` 即可。
 
 ```yaml
 - code: reading_summary

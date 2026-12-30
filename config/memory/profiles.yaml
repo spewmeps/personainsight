@@ -12,8 +12,11 @@ profiles:
   sources:
   - identity
   generator: identity
-  max_chars: 165
-  version: 3
+  max_chars: 400
+  version: 4
+  prompt: >-
+    证据充分时写300至400字。基本资料由系统展示，正文不重复。先写专业领域、关键技术与本人分工，再写代表性成果和可核实指标。协作仅辅助说明本人贡献。
+    区分根技术领军与普通成员、技术要素Owner、技术货架负责人和接口专家。创新先锋须区分申报、获奖和个人贡献。优先引用同领域有任职和成果支撑的 expertise，专家评估由程序附加，正文不授予等级或输出候选称号。不得把阅读、作者能力、部门或团队成果当作个人专长。
 - code: interests
   name: 兴趣与关注
   rule: 明确关注、品牌订阅与近期推断兴趣
@@ -30,8 +33,10 @@ profiles:
   - subscribe
   - question
   generator: interests
-  max_chars: 165
-  version: 3
+  max_chars: 300
+  version: 4
+  prompt: >-
+    证据充分时写200至300字。先列明确关注的技术领域和技术要素，品牌订阅单列。再归纳持续关注和近期可能感兴趣的主题，保留具体框架和应用场景。仅在有可比时间段时描述变化。单次提问、分享或浏览不足以判定稳定兴趣，不推断职责或能力。
 - code: current_focus
   name: 当前工作与目标
   rule: 正在承担的任务、目标和未决事项
@@ -42,8 +47,10 @@ profiles:
   - responsibility
   sources: []
   generator: compose
-  max_chars: 165
-  version: 3
+  max_chars: 300
+  version: 4
+  prompt: >-
+    证据充分时写200至300字。先写在办任务、阶段与本人分工，再写明确目标、技术难点和待决事项。区分长期职责与当前项目，只有职责时只陈述职责。不得把检索或咨询写成已承接任务，不把候选方案写成决策，剔除已完成、取消或移交事项。
 - code: preferences
   name: 个人偏好
   rule: 希望获得的内容和交互方式
@@ -54,5 +61,7 @@ profiles:
   - content_preference
   sources: []
   generator: compose
-  max_chars: 165
-  version: 3
+  max_chars: 250
+  version: 4
+  prompt: >-
+    证据充分时写150至250字。优先保留本人明确的长期要求、否定和适用条件，再用反复行为说明可能的偏好。区分内容类型、技术深度和交互方式，按证据说明格式、案例、代码及出处要求。临时请求不升级为长期偏好，主题兴趣不等于内容形式偏好。

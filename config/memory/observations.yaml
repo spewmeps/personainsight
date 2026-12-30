@@ -31,7 +31,7 @@ observations:
   auxiliary:
   - share
   - question
-  version: 4
+  version: 5
   parameters:
     window_days: 30
     min_browse_days: 2
@@ -54,7 +54,7 @@ observations:
   - like
   - share
   - subscribe
-  version: 4
+  version: 5
   parameters:
     min_articles: 3
     min_active_days: 2
@@ -74,7 +74,7 @@ observations:
   - subscribe
   - question
   auxiliary: []
-  version: 4
+  version: 5
   parameters:
     prompt: 根据 action、occurred_at 和品牌识别跨内容重复的收藏、点赞、分享或订阅习惯。根据本人提问 content 提炼回答方式、推荐顺序、否定和例外。只有明确长期要求可单条成立。临时请求、文章指令和转述不算偏好。
     max_chars: 150
@@ -91,11 +91,16 @@ observations:
   - root
   - shelf
   - department
+  - innovation
+  - award
+  - challenge
   auxiliary:
   - department
-  version: 4
+  - award
+  - challenge
+  version: 5
   parameters:
-    prompt: 结合 skill、level、evidence、发布摘要、技术答复和维护实践，说明本人做过的方法、项目与验证结果。等级需评审证据，成长需前后评审。发布内容仅有概述，只能描述发布主题，岗位和部门不能证明技能。
+    prompt: 按专业方向分别提取。优先看19根技术领军或成员（区分领军、成员）、20技术货架负责人及资产、16技术要素Owner及范围、21创新先锋的具体个人突破，再结合11正式任职、12技能评审。用05本人发布摘要、10获奖和17攻关交叉验证。部门、头衔、普通成员、团队荣誉不能证明水平。只描述有据的实践，正文不评职级。domain 填证据中原文出现的具体技术方向，同一方向才合并引用。
     max_chars: 160
 - code: achievement
   name: 技术成果与贡献
@@ -108,8 +113,12 @@ observations:
   - challenge
   - shelf
   - innovation
-  auxiliary: []
-  version: 4
+  - owner
+  - root
+  auxiliary:
+  - owner
+  - root
+  version: 5
   parameters:
     prompt: 按发布标题、资产、participation、contribution、outcome 和验收状态说明本人交付物及结果。区分计划、提报、入围、获奖与验收，不把团队成果、目标指标或负责人头衔写成个人成果。
     max_chars: 160
@@ -129,7 +138,7 @@ observations:
   auxiliary:
   - share
   - department
-  version: 4
+  version: 5
   parameters:
     prompt: 区分收到的评论与本人发布的评论，结合 requester、response、team、role 和具体行动说明协作事项与分工。仅同部门、普通评论、转发、共同署名或同时参会不能证明协作。
     max_chars: 160
@@ -147,7 +156,7 @@ observations:
   - department
   auxiliary:
   - department
-  version: 4
+  version: 5
   parameters:
     prompt: 核对 domain、team、role、element、scope、root、shelf、maintainer 和任职状态，说明负责对象与职责边界。接口专家、技术货架负责人须有明确任职记录，咨询不等于任职，成员不等于负责人，部门只作背景，排除离任角色。
     max_chars: 160
@@ -169,7 +178,7 @@ observations:
   - search
   - expert
   - department
-  version: 4
+  version: 5
   parameters:
     prompt: 按 project、task_id、status 和时间核对本人分工、用户原话及 challenge。提炼在做的任务、未决事项和有证据的阻塞点，保留尚未决定状态。搜索、技术咨询、部门仅辅助。排除已完成、取消、纯偏好要求和单次问答，不以任职推断在做的项目。
     max_chars: 160

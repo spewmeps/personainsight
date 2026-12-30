@@ -7,7 +7,16 @@ from datetime import timedelta
 from functools import cache as memoize
 
 from personainsight.core.config import digest, encode, timestamp
+from personainsight.engine import profile_prompt
+from personainsight.engine.articles import (
+    ALIASES,
+    ARTICLE_CODES,
+    FIELDS,
+    article_fields,
+    shared_records,
+)
 from personainsight.engine.compute import source
+from personainsight.engine.expertise import GRADE, assessment
 from personainsight.engine.facts import document_claim
 from personainsight.engine.lifecycle.policy import category, deadline, evaluate, weight
 from personainsight.engine.observation_prompt import (
@@ -19,68 +28,70 @@ from personainsight.engine.observation_prompt import (
 from personainsight.engine.observations import observations
 from personainsight.models.registry import BY_NAME, OBSERVATIONS, PROFILES, SOURCES
 from personainsight.providers.langfuse import Generation, configured
-from personainsight.providers.llm import ModelOutputError
+from personainsight.providers.llm import ModelOutputError, output_limit
 
 LIMITS = {field: rule.parameters["max_chars"] for field, rule in SCOPES.items()}
 
 
-# Older snapshots store a complete multi-line feed in the title column.
-LABELS = {
-    "文章标题": "title",
-    "标题": "title",
-    "文章摘要": "summary",
-    "摘要": "summary",
-    "技术要素": "technical_elements",
-    "文章技术要素": "technical_elements",
-    "作者": "author",
-    "文章作者": "author",
-    "文章类型": "format",
+MAX_ITEMS = {
+    "focus": 5,
+    "content_preference": 3,
+    "preferences": 3,
+    "experience": 4,
+    "achievement": 4,
+    "cooperation": 3,
+    "responsibility": 4,
+    "current_focus": 5,
+}
+IGNORED_FIELDS = {
+    "view_count",
+    "updated_at",
+    "update_time",
+    "is_flash",
+    "body",
+    "article_body",
+    "article_content",
+    "full_text",
+    "readers",
 }
 
 
 def model_record(row, articles, blocked):
-    item = dict(row, source_id=f"{BY_NAME[category(row)].id:02}")
-    context = row.get("entity_context")
-    if context and category(row) in (
-        "浏览内容",
-        "收藏内容",
-        "点赞内容",
-        "分享内容",
-        "发布内容",
-    ):
-        lines = context.splitlines()
-        parsed = defaultdict(list)
-        field = None
-        for line in lines:
-            label, sep, value = (
-                line.partition("：") if "：" in line else line.partition(":")
-            )
-            if sep and label.strip() in LABELS:
-                field = LABELS[label.strip()]
-                parsed[field].append(value.strip())
-            elif field:
-                parsed[field].append(line)
-        for name in ("title", "title_at_event"):
-            if item.get(name) == context:
-                item[name] = lines[0]
-        for name, values in parsed.items():
-            value = "\n".join(values).strip()
-            if value:
-                item.setdefault(name, value)
-    article = articles.get(row.get("article_id"), {})
-    for key in (
-        "title",
-        "summary",
-        "excerpt",
-        "topics",
-        "technical_elements",
-        "author",
-        "authors",
-    ):
-        value = article.get(key)
-        if value and value != context and not blocked(encode(value)):
-            item.setdefault(key, value)
+    definition = BY_NAME[category(row)]
+    item = {k: v for k, v in row.items() if k not in IGNORED_FIELDS}
+    item["source_id"] = f"{definition.id:02}"
+    item["activity_type"] = definition.name
+    if definition.code in ARTICLE_CODES:
+        item.pop("content", None)
+        aid = row.get("article_id") or row.get("uni_entity_id")
+        article = article_fields(row, articles.get(aid, {}), blocked)
+        if aid:
+            item["article_id"] = aid
+        if article or (row.get("entity_context") or "").lstrip().startswith("{"):
+            for name in (*FIELDS, *ALIASES, "entity_context"):
+                item.pop(name, None)
+            item["article"] = article
     return item
+
+
+def input_signature(field, inputs):
+    # Changes to routing URLs, telemetry and unrelated presentation fields do not
+    # invalidate technical topics. Citations remain tied to the original key.
+    signature = {}
+    for key, row in inputs.items():
+        data = dict(row)
+        if "article" in data:
+            article = dict(data.pop("article"))
+            if row.get("article_id"):
+                article.pop("url", None)
+            if field == "focus":
+                for k in ("author", "authors", "column", "format"):
+                    article.pop(k, None)
+            if field == "preferences":
+                article = {} if row.get("article_id") else {"url": article.get("url")}
+            data["article"] = article
+        signature[key] = data
+    return signature
 
 
 PREFERENCE = re.compile("以后|今后|长期|总是|每次|优先|习惯|偏好")
@@ -93,21 +104,23 @@ def explicit_preference(row):
     )
 
 
-def check_output(result, fields, require_memories):
+def check_output(result, fields, require_memories, *, extraction=False):
     if not isinstance(result, dict):
         raise ModelOutputError("模型未返回 JSON 对象")
     for field in sorted(fields):
         if field not in result:
             raise ModelOutputError(f"模型缺少字段 {field}")
-        part = result[field]
-        if not isinstance(part, dict):
-            raise ModelOutputError(
-                f"模型字段 {field} 应为对象，收到 {type(part).__name__}"
-            )
-        if not isinstance(part.get("text"), str) or not isinstance(
-            part.get("refs"), list
-        ):
-            raise ModelOutputError(f"模型字段 {field} 缺少有效的 text 或 refs")
+        value = result[field]
+        items = value if extraction and isinstance(value, list) else [value]
+        for part in items:
+            if not isinstance(part, dict):
+                raise ModelOutputError(
+                    f"模型字段 {field} 应为对象，收到 {type(part).__name__}"
+                )
+            if not isinstance(part.get("text"), str) or not isinstance(
+                part.get("refs"), list
+            ):
+                raise ModelOutputError(f"模型字段 {field} 缺少有效的 text 或 refs")
     if require_memories and not isinstance(result.get("memories"), list):
         raise ModelOutputError("模型未返回 memories 数组")
 
@@ -194,9 +207,16 @@ def supported_observation(field, inputs, refs):
     if not primary:
         return False
     if field == "content_preference":
-        articles = {r["article_id"] for r in primary.values() if r.get("article_id")}
+        articles = {
+            r.get("article", {}).get("url") or r.get("article_id")
+            for r in primary.values()
+        }
+        articles.discard(None)
         return len(articles) >= rule.parameters["min_reading_articles"]
-    distinct = {r.get("article_id") or k for k, r in primary.items()}
+    distinct = {
+        r.get("article", {}).get("url") or r.get("article_id") or k
+        for k, r in primary.items()
+    }
     if field == "focus":
         return len(distinct) >= rule.parameters["min_events"] or any(
             category(r) in ("关注的学术领域", "关注的技术要素")
@@ -207,7 +227,7 @@ def supported_observation(field, inputs, refs):
     return True
 
 
-def extract(jobs, cache, blocked, request, follow_rows=None):
+def extract(jobs, cache, blocked, request, follow_rows=None, *, counts=None):
     rows = {key: row for inputs in jobs.values() for key, row in inputs.items()}
     rows.update(follow_rows or {})
     numbered = {str(index): key for index, key in enumerate(rows, 1)}
@@ -223,6 +243,7 @@ def extract(jobs, cache, blocked, request, follow_rows=None):
         rule = SCOPES[field]
         tasks[field] = {
             "direction": NUMBERS[rule.code],
+            "max_items": MAX_ITEMS[field],
             "primary_refs": [
                 index
                 for index, key in allowed[field].items()
@@ -238,24 +259,43 @@ def extract(jobs, cache, blocked, request, follow_rows=None):
         for index, key in allowed.get("preferences", {}).items()
         if memory_candidate(rows[key])
     }
+    records, articles = shared_records(rows, numbered)
+    samples = defaultdict(int)
+    for row in rows.values():
+        samples[row["source_id"]] += 1
+    instructions = [
+        EVIDENCE_MAP,
+        '每个任务返回数组，每项为 {"topic":"主题","text":"独立结论","refs":[1]}。仅引用本任务 allowed_refs，按 max_items 和 max_chars 限制条数与单条字数。证据不足返回 []。忽略测试、占位、纯链接及重复操作。按时间核对有效状态。勿输出姓名工号。样本不代表全量次数或占比。',
+    ]
+    if articles:
+        instructions.append(
+            "按 article_ref 查 articles。重点读完整摘要，识别技术问题、解决方法、框架、应用场景、内容深度和体裁，用标题、技术要素、栏目与作者互证。标题模糊时优先看摘要。URL 仅供溯源去重，不访问链接。区分本人发布与阅读，不能把作者的观点、技能、职责或成果归给读者。"
+        )
+    if "experience" in jobs:
+        instructions.append(
+            "专业能力每项增填 domain，使用引文中明确出现的具体领域。重点检查16、19、20、21及正式专家、评审记录。不要给出专家等级，由程序核验任职和独立成果；阅读量不影响专业判断。"
+        )
+    if follow_refs:
+        instructions.append(
+            '另返回 follows 数组，每项 {"ref":1,"topic":"原文连续主题词","action":"follow"}。逐条判断 follow_candidates 中本人明确关注或持续跟进的主题，取消用 unfollow，保留多主题。排除单次查询、代查、假设、否定和转述。'
+        )
+    if "preferences" in jobs:
+        instructions.append(
+            "另返回 memories 数组，逐条检查 memory_candidates，保留所有仍有效、不冲突的长期交互要求编号，排除临时请求及转述。关注主题与偏好独立，同一编号可同时进入 follows 和 memories。"
+        )
     result = request(
         jobs,
-        EVIDENCE_MAP + "\n"
-        '按 tasks 分别归纳观察。每个任务以字段名为键，值为 {"text":"结论","refs":[1]}，'
-        "仅依据各任务 allowed_refs 中的记录，按 activity_type 区分行为主体，以 occurred_at 判断先后。引用支持结论的最少必要编号。忽略测试占位、纯链接与无意义数字，同一文章的重复动作不算独立证据。无依据返回空文本和空数组。不输出姓名工号。"
-        '若 follow_candidates 非空，另返回 follows 数组，每项为 {"ref":1,"topic":"原文中的连续主题词","action":"follow"}。'
-        "仅识别指定消息中本人明确关注或要求持续跟进的主题，取消时 action 为 unfollow。逐条判断，保留多主题。"
-        "排除一次查询、代查、引用、假设、否定和转述。关注提取独立于观察的 primary_refs。"
-        '若有 preferences 任务，必须在顶层另返回 "memories":[]，'
-        "逐条检查所有 memory_candidates，返回全部符合长期偏好的原始编号，包括表达相同要求的不同消息。仅持续关注某主题不算交互偏好。"
-        "只选仍有效且不冲突的原话，排除临时请求、推测和转述。"
-        "特别注意：两类记忆独立且可同时成立。若某条消息同时声明关注和长期回答要求，例如“我关注甲，以后回答先给表格”，"
-        "必须把该编号同时放入 follows 的 ref 和 memories 数组。不得因已选入 follows 而遗漏偏好。",
+        "\n".join(instructions),
         {
             "tasks": tasks,
             "memory_candidates": list(candidates),
             "follow_candidates": list(follow_refs),
-            "records": {index: rows[key] for index, key in numbered.items()},
+            "records": records,
+            "articles": articles,
+            "source_counts": {
+                i: {"active": (counts or {}).get(i, n), "sample": n}
+                for i, n in samples.items()
+            },
         },
     )
     follows = []
@@ -275,11 +315,37 @@ def extract(jobs, cache, blocked, request, follow_rows=None):
         if topic and topic in rows[key]["content"] and not blocked(topic):
             follows.append((key, topic, action))
     for field, inputs in jobs.items():
-        part = validated(
-            field, result.get(field), allowed[field], LIMITS[field], blocked
-        )
-        if part and not supported_observation(field, inputs, part["refs"]):
-            part = None
+        value = result[field]
+        items = value if isinstance(value, list) else [value]
+        parts = []
+        for item in items:
+            part = validated(field, item, allowed[field], LIMITS[field], blocked)
+            if not part or not supported_observation(field, inputs, part["refs"]):
+                continue
+            topic = item.get("topic")
+            if isinstance(topic, str) and topic.strip() and not blocked(topic):
+                part["topic"] = topic.strip()[:80]
+            if field == "experience":
+                if GRADE.search(part["text"]):
+                    continue
+                expert = assessment(
+                    item.get("domain"), [inputs[k] for k in part["refs"]]
+                )
+                if expert and not blocked(expert["domain"]):
+                    part["expertise"] = expert
+                    part["topic"] = expert["domain"]
+            if not any(
+                p["text"] == part["text"] and p["refs"] == part["refs"] for p in parts
+            ):
+                parts.append(part)
+        if field == "experience":
+            strength = {"high": 0, "medium": 1, "low": 2}
+            parts.sort(
+                key=lambda p: strength.get(
+                    p.get("expertise", {}).get("evidence_strength"), 3
+                )
+            )
+        parts = parts[: MAX_ITEMS[field]]
         if field == "preferences":
             ids = result.get("memories") if candidates else []
             memories = {}
@@ -295,7 +361,7 @@ def extract(jobs, cache, blocked, request, follow_rows=None):
                 {"text": text, "refs": sorted(memories[text])}
                 for text in sorted(memories)
             ]
-        cache[field]["part"] = part
+        cache[field]["part"] = parts or None
     return follows
 
 
@@ -305,8 +371,8 @@ def synthesize(jobs, cache, previous, blocked, request):
         model = PROFILES[field]
         tasks[field] = {
             "rule": model.rule,
-            "max_chars": model.max_chars,
-            "evidence": {str(index): text for index, (text, _) in enumerate(pieces, 1)},
+            "max_chars": cache[field]["limit"],
+            "evidence": {str(index): item for index, (item, _) in enumerate(pieces, 1)},
         }
         old = previous.get(field, {})
         entry = cache[field]
@@ -319,11 +385,9 @@ def synthesize(jobs, cache, previous, blocked, request):
             tasks[field]["previous"] = old["part"]["text"]
     result = request(
         jobs,
-        "综合有效记忆和观察，按各字段的规则和字数生成画像。区分明确表达与行为推测，"
-        "保留否定、例外和未决状态，不新增事实或输出姓名工号。"
-        "previous 仅供措辞参考，不作证据。冲突时以最新明确表达为准。"
-        '以字段名为键，值为 {"text":"画像","refs":[1]}，仅引用本字段 evidence 编号。'
-        "无依据返回空文本和空数组。",
+        "\n".join(
+            [profile_prompt.SYSTEM, *(profile_prompt.instruction(f) for f in jobs)]
+        ),
         tasks,
     )
     for field, pieces in jobs.items():
@@ -331,10 +395,13 @@ def synthesize(jobs, cache, previous, blocked, request):
             field,
             result.get(field),
             {str(index): index - 1 for index in range(1, len(pieces) + 1)},
-            PROFILES[field].max_chars,
+            cache[field]["limit"],
             blocked,
         )
+        if part and field == "identity_expertise" and GRADE.search(part["text"]):
+            part = None
         if part:
+            cache[field]["indexes"] = part["refs"]
             part["refs"] = sorted(
                 {key for index in part["refs"] for key in pieces[index][1]}
             )
@@ -471,10 +538,36 @@ def build(
         keys.sort(
             key=lambda key: (valid[key].get("occurred_at", ""), key), reverse=True
         )
-        for key in keys[: SOURCES[code].sample_limit]:
-            selected[key] = model_record(
-                valid[key], getattr(site, "articles", {}), blocked
-            )
+        limit = SOURCES[code].sample_limit
+        # Deduplicate active appointments, keeping full records within each source budget.
+        seen = set()
+        budget = SOURCES[code].sample_chars
+        for key in keys[:limit]:
+            row = model_record(valid[key], getattr(site, "articles", {}), blocked)
+            if budget is not None:
+                value = encode(
+                    {
+                        k: v
+                        for k, v in row.items()
+                        if k not in {"record_id", "occurred_at", "event_id"}
+                    }
+                )
+                # Preserve the latest stage of each innovation project, not every
+                # repeated nomination. Prefer a stable dossier identifier if present.
+                identity = value
+                if code == "innovation" and row.get("subject"):
+                    identity = encode(
+                        [row.get("dossier_id"), row.get("project"), row["subject"]]
+                    )
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                cost = len(encode(row))
+                if cost > budget:
+                    continue
+                budget -= cost
+            selected[key] = row
+    counts = {f"{SOURCES[code].id:02}": len(keys) for code, keys in groups.items()}
     preferences = [
         key for key in groups["question"] if explicit_preference(valid[key])
     ][: SOURCES["question"].sample_limit]
@@ -509,7 +602,10 @@ def build(
         rank = min(
             (ranks.get(field, limits.focus) for field in fields), default=limits.focus
         )
-        template = {field: {"text": "", "refs": []} for field in fields}
+        template = {
+            field: [] if "tasks" in payload else {"text": "", "refs": []}
+            for field in fields
+        }
         if "tasks" in payload and "preferences" in fields:
             template["memories"] = []
         if payload.get("follow_candidates"):
@@ -530,7 +626,12 @@ def build(
             trace = Generation(site.uid, w3id, task, sorted(fields), attempt)
             try:
                 result = generate(prompt, payload, trace)
-                check_output(result, fields, bool(payload.get("memory_candidates")))
+                check_output(
+                    result,
+                    fields,
+                    bool(payload.get("memory_candidates")),
+                    extraction="tasks" in payload,
+                )
                 if payload.get("follow_candidates") and not isinstance(
                     result.get("follows"), list
                 ):
@@ -542,8 +643,12 @@ def build(
             return result
 
         def submit(prompt, attempt=1):
+            # Conservative UTF-8 byte estimate plus the maximum generated tokens.
+            estimate = len((prompt + encode(payload)).encode("utf-8")) + output_limit(
+                payload
+            )
             return resources.llm.submit(
-                priority * 100 + rank, run, prompt, attempt
+                priority * 100 + rank, run, prompt, attempt, estimated_tokens=estimate
             ).result()
 
         try:
@@ -574,8 +679,8 @@ def build(
                 field == "content_preference"
                 and source(key, row) == "share"
                 and not any(
-                    row.get(k)
-                    for k in ("format", "summary", "excerpt", "title", "title_at_event")
+                    row.get("article", {}).get(k)
+                    for k in ("format", "summary", "title")
                 )
             )
         }
@@ -585,19 +690,24 @@ def build(
             )
         token = digest(
             [
-                "extract-v4",
-                EVIDENCE_MAP,
+                "extract-v5",
                 rule.model_dump(),
-                inputs,
+                input_signature(field, inputs),
                 os.getenv("LLM_MODEL"),
                 terms,
                 LIMITS[field],
+                MAX_ITEMS[field],
             ]
         )
         if token == old.get(field, {}).get("token"):
             cache[field] = old[field]
         else:
             cache[field] = {"token": token, "part": None}
+            if field == "focus" and all(
+                source(k, r) in {"follow_academic", "follow_tech", "subscribe"}
+                for k, r in inputs.items()
+            ):
+                continue
             if any(source(k, r) not in rule.auxiliary for k, r in inputs.items()):
                 jobs[field] = inputs
     if report:
@@ -623,17 +733,21 @@ def build(
         keys = list(pending_rows)
         for start in range(0, len(keys), 20):
             batch = {k: pending_rows[k] for k in keys[start : start + 20]}
-            for key, topic, action in extract(jobs, cache, blocked, request, batch):
+            for key, topic, action in extract(
+                jobs, cache, blocked, request, batch, counts=counts
+            ):
                 declarations[key]["values"].append([topic, action])
             jobs = {}
     else:
         declarations = old.get("declarations", {})
     cache["declarations"] = declarations
     if jobs:
-        extract(jobs, cache, blocked, request)
+        extract(jobs, cache, blocked, request, counts=counts)
     for field in SCOPES:
         part = cache[field]["part"]
-        if part and not blocked(part["text"]):
+        if isinstance(part, dict):
+            part = [part]
+        if part and all(not blocked(p["text"]) for p in part):
             parts[field] = part
         else:
             cache[field]["part"] = None
@@ -696,67 +810,109 @@ def build(
     profile_cache = cache["profiles"] = {
         field: entry
         for field, entry in old.get("profiles", {}).items()
-        if field in SCOPES and field in PROFILES and PROFILES[field].enabled
+        if field in PROFILES and PROFILES[field].enabled
     }
     pending = {}
+    prefixes = {}
+    identity_pieces = {}
+    index = getattr(work, "index", None)
+    if index is None:
+        index = {k: (source(k, r), r.get("occurred_at")) for k, r in valid.items()}
     for model in PROFILES.values():
         if not model.enabled or model.code not in work.models:
             continue
         field = model.code
         pieces = []
+        limit = model.max_chars
         if field == "preferences":
-            pieces.extend((memory["text"], memory["refs"]) for memory in memories)
+            pieces.extend(
+                profile_prompt.evidence(profile_prompt.DIRECT[field], m, index)
+                for m in memories
+            )
         if model.generator == "identity" and (identity := valid.get(site.identity_id)):
-            title = "、".join(
+            basic = "、".join(
                 str(identity[k])
-                for k in ("name", "department", "role", "verified_role")
+                for k in ("department", "role", "verified_role")
                 if identity.get(k)
             )
-            pieces.append((f"{title}（工号 {site.uid}）。", [site.identity_id]))
+            title = "、".join(filter(None, [str(identity.get("name") or ""), basic]))
+            prefix = f"{title}（工号 {site.uid}）。"[:limit]
+            if not blocked(prefix):
+                prefixes[field] = prefix
+                limit -= len(prefix)
+            if basic:
+                pieces.append(({"type": "基本资料", "text": basic}, [site.identity_id]))
         if model.generator == "interests":
-            # Pack whole topics individually so omitted topics contribute no refs.
             pieces.extend(
-                (m["text"].removeprefix("用户") + "。", m["refs"])
+                profile_prompt.evidence(profile_prompt.DIRECT["interests"], m, index)
                 for m in interest_claims
             )
-            pieces.extend(
-                ("近期阅读和收藏显示，可能关注" + topic + "。", refs)
-                for topic, refs, explicit in topics
-                if not explicit
-            )
+        semantic = field == "preferences" and bool(memories)
         for code in model.observations:
-            pieces.extend(
-                (c["text"], sorted(set(c["refs"])))
-                for c in results.get(code, [])
-                if not (
-                    model.generator == "interests"
-                    and c.get("topic")
-                    and c["text"].startswith("近期在")
+            observations_for_field = results.get(code, [])
+            if observations_for_field:
+                # Collaboration can clarify a contribution, never establish a role alone.
+                if code != "cooperation" or model.generator != "identity":
+                    semantic = True
+                pieces.extend(
+                    profile_prompt.evidence(profile_prompt.direction(code), c, index)
+                    for c in observations_for_field
                 )
-            )
-        semantic = field in SCOPES and (
-            parts.get(field) or (field == "preferences" and memories)
-        )
+        if model.generator == "identity" and not semantic:
+            pieces = []
         policy = digest(
-            [model.model_dump(), terms, os.getenv("LLM_MODEL"), bool(semantic)]
+            [
+                model.model_dump(),
+                profile_prompt.SYSTEM,
+                profile_prompt.instruction(field),
+                terms,
+                os.getenv("LLM_MODEL"),
+                semantic,
+                limit,
+            ]
         )
-        token = digest([policy, pieces])
-        if semantic and pieces:
+        token = digest([policy, pieces, prefixes.get(field)])
+        if model.prompt and semantic and pieces and limit:
+            if model.generator == "identity":
+                identity_pieces[field] = pieces
             if profile_cache.get(field, {}).get("token") != token:
-                profile_cache[field] = {
+                prior = profile_cache.get(field, {})
+                entry = profile_cache[field] = {
                     "token": token,
                     "part": None,
                     "policy": policy,
+                    "limit": limit,
                     "evidence": [digest(piece) for piece in pieces],
+                    "texts": digest([text for text, _ in pieces]),
                 }
-                pending[field] = pieces
+                if (
+                    prior.get("policy") == policy
+                    and prior.get("texts") == entry["texts"]
+                    and prior.get("indexes")
+                    and prior.get("part")
+                ):
+                    # Changed source IDs with identical conclusions only need new citations.
+                    entry["indexes"] = prior["indexes"]
+                    entry["part"] = {
+                        "text": prior["part"]["text"],
+                        "refs": sorted(
+                            {k for i in entry["indexes"] for k in pieces[i][1]}
+                        ),
+                    }
+                else:
+                    pending[field] = pieces
             continue
         profile_cache.pop(field, None)
         values = work.cached("profile", model, token)
         if values is None:
-            text = ""
-            refs = []
-            for piece, keys in pieces:
+            text = prefixes.get(field, "")
+            refs = [site.identity_id] if text else []
+            for item, keys in pieces:
+                if model.generator == "identity" and item["type"] == "基本资料":
+                    continue
+                piece = item["text"]
+                if model.generator == "interests" and item["type"] == "M1明确关注":
+                    piece = piece.removeprefix("用户") + "。"
                 if not piece or blocked(piece):
                     continue
                 combined = (text + " " + piece).strip()
@@ -784,6 +940,25 @@ def build(
             continue
         model = PROFILES[field]
         part = entry["part"]
+        if model.generator == "identity" and part:
+            # Never send locally added grades back as previous model prose.
+            labels = []
+            for i in entry["indexes"]:
+                expert = identity_pieces[field][i][0].get("expertise")
+                if not expert or expert["assessment_type"] == "insufficient":
+                    continue
+                label = expert["domain"] + "（" + expert["expert_assessment"] + "）"
+                if label not in labels and not blocked(label):
+                    labels.append(label)
+            if labels:
+                prefix = "、".join(labels) + "。"
+                if len(prefix) < entry["limit"]:
+                    part = {**part, "text": (prefix + part["text"])[: entry["limit"]]}
+        if field in prefixes:
+            part = {
+                "text": prefixes[field] + (part["text"] if part else ""),
+                "refs": sorted({site.identity_id, *(part["refs"] if part else [])}),
+            }
         values = [{"kind": "profile", "field": field, **part}] if part else []
         if work.cached("profile", model, entry["token"]) is None:
             work.record("profile", model, entry["token"], values)

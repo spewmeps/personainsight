@@ -9,15 +9,18 @@ from uuid import uuid4
 
 from personainsight.core.config import TZ, digest, encode, number
 from personainsight.core.daily import SUBJECTS
+from personainsight.engine.articles import parse_context
 from personainsight.engine.ingestion import ACTIONS, activity_records
 from personainsight.engine.lifecycle.policy import DAYS
 from personainsight.repositories import changes
 from personainsight.repositories.local import LocalStore
 from personainsight.repositories.spark import (
     FEED,
+    FIELDS,
     KINDS,
     PROFILE,
     TYPES,
+    snapshot,
 )
 from personainsight.workers.diagnostics import Issues
 
@@ -88,14 +91,72 @@ def feed_row(fid, kind, entity, source, text, updated):
         "occurred_at": local_time(updated),
         "entity_context": text,
     }
+    if fid < 0 and text.startswith('{"persona_snapshot_v1":'):
+        payload = snapshot(kind, json.loads(text)["persona_snapshot_v1"])
+        for key in (
+            "activity_type",
+            "action",
+            "record_id",
+            "event_id",
+            "article_id",
+            "uni_entity_id",
+            "occurred_at",
+        ):
+            payload.pop(key, None)
+        row.pop("entity_context")
+        row.update(payload)
+    elif kind in (7, 8, 9, 10, 11) and text.lstrip().startswith("{"):
+        try:
+            details = json.loads(text)
+        except ValueError:
+            details = None
+        if isinstance(details, dict):
+            allowed = {
+                *FIELDS[kind],
+                "domain",
+                "topic",
+                "project",
+                "direction",
+                "role",
+                "contribution",
+                "participation",
+                "outcome",
+                "description",
+                "status",
+                "task_id",
+                "stage",
+                "technical_elements",
+            }
+            row.update(
+                {
+                    k: v
+                    for k, v in details.items()
+                    if k in allowed and isinstance(v, str)
+                }
+            )
+            if len(row) > 3:
+                row.pop("entity_context")
+    elif kind == 9 and text.count("｜") == 2:
+        row["root"], row["activity"], row["role"] = text.split("｜")
+    elif kind in (9, 10, 11) and text.count("｜") == len(FIELDS[kind]) - 1:
+        row.update(zip(FIELDS[kind], text.split("｜"), strict=True))
     title, sep, detail = text.partition("｜")
-    if kind in (1, 2, 3, 4, 5, 6):
+    if "entity_context" in row and kind in (1, 2, 3, 4, 5, 6):
         if kind != 2 or sep:
             row["title" if kind == 5 else "title_at_event"] = title
         if kind == 2:
             row["content"] = detail if sep else text
         elif sep and kind in (1, 5):
             row["excerpt" if kind == 1 else "summary"] = detail
+    if "entity_context" in row and kind in (1, 3, 4, 5, 6):
+        article = parse_context(text)
+        title = article.pop("title", None)
+        if title:
+            row["title" if kind == 5 else "title_at_event"] = title
+        elif text.lstrip().startswith("{"):
+            row.pop("title_at_event", None)
+            row.pop("title", None)
+        row.update(article)
     if category in ACTIONS:
         row["article_id"] = entity or f"feed-{fid}"
     elif entity:
@@ -235,6 +296,18 @@ def catalog(docs, uid):
                 "article_id": aid,
                 "title": row.get("title_at_event", ""),
                 "body": row.get("excerpt", ""),
+                **{
+                    k: row[k]
+                    for k in (
+                        "summary",
+                        "author",
+                        "authors",
+                        "url",
+                        "column",
+                        "technical_elements",
+                    )
+                    if row.get(k)
+                },
                 "topics": [row[k] for k in ("field", "topic") if row.get(k)],
                 "format": "overview"
                 if row.get("format") in ("原理解析", "技术综述")

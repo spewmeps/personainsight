@@ -110,7 +110,7 @@ class InterestTests(TestCase):
         self.docs = {
             str(i): {
                 "activity_type": "关注的技术要素",
-                "topic": f"工程化推理平台关键技术方向{i:02}",
+                "topic": f"面向异构计算集群的分布式大模型工程化推理平台关键技术方向{i:02}",
             }
             for i in range(10)
         }

@@ -19,9 +19,22 @@
 画像表的 `last_login_time` 为可空的 `varchar(255)`，初始化调度将空值及无法解析的登录时间视为无登录记录。该字段与两张表的 `update_time` 均支持 ISO 8601 日期时间、10 位 Unix 秒级时间戳字符串和 13 位 Unix 毫秒级时间戳字符串。例如 `1798441707`、`1798441707000` 与 `2026-12-28T15:08:27+08:00` 表示同一时刻。建议优先写带时区的日期时间，或使用统一单位的时间戳。
 
 - `spark_ai_assistant_user_portrait` 每人一行，`portrait_data` 是完整快照。支持字符串数组、所在部门字符串，以及带 record_id、occurred_at 的结构化记录数组。替换时移除的条目会撤回。缺少发生时间时按 update_time 处理，无时区按北京时间解释。建议保留每条真实事件的时间和稳定编号。
-- `spark_ai_assistant_user_portrait_feed` 每个行为一行，id 和 uid 不变。按业务 DDL 写入 type、uni_entity_id、entity_context 即可。本机额外保留可空的 source_id 用于迁移原编号，Worker 也支持无此列的表。行为时间取 update_time。文章只提供标题和已有摘要，禁止传正文。entity_context 最多 255 字符，超长应由上游精简，导入不会自动截断。
+- `spark_ai_assistant_user_portrait_feed` 每个行为一行，id 和 uid 不变。按业务 DDL 写入 type、uni_entity_id、entity_context 即可。本机额外保留可空的 source_id 用于迁移原编号，Worker 也支持无此列的表。行为时间取 update_time。文章传标题、原文 URL、已有摘要、作者、文章所属栏目和技术要素，不传正文。新表的 `entity_context` 为 text。存量限长表可在维护窗口执行[扩容脚本](../../db/external/migrate_entity_context.sql)，已丢失的内容需从上游重新同步。
 - 默认 is_flash=0。本机业务列更新触发器自动置 0，未指定新时间时更新 update_time。外部表如未安装触发器，写入方须同时置 0 并维护 update_time。请使用 del_flag=1 软删除，物理 DELETE 无法触发轮询。用户软删除撤回该用户的扩展数据，不删除源表行。恢复用户会重新读取未删除的行为。
 - 画像分类中原有的两种评论均映射为类型 2。AI 提问只同步授权的用户消息。没有方案、摘要、获奖结果或职位时不推断。
+
+文章上下文支持多行文本和 JSON 对象。原文 URL 仅用于溯源和去重。以下为多行格式示例。
+
+```text
+文章标题：推理服务优化实践
+原文 URL：https://example.com/article/42
+摘要：结合实测数据分析推测解码的适用条件。
+作者：示例作者
+文章所属栏目：工程实践
+技术要素：推测解码、推理优化
+```
+
+任职及成果类行为也可传结构化 JSON。例如根技术使用 `root`、`role`，技术货架使用 `shelf`、`asset`、`maintainer`，创新先锋使用 `subject`、`contribution`、`outcome`。仅有自由文本时保留原文，缺少任职或成果字段时不能据此认定专家。
 
 | type | entity_context 建议格式，字段用全角竖线分隔 |
 | --- | --- |

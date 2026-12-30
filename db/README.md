@@ -12,6 +12,8 @@ python scripts/database/build_init_sql.py --source > .runtime/spark.sql
 
 ## 升级已有画像来源表
 
+若行为表 `entity_context` 仍限制为 255 字符，完整摘要和结构化导入需要先执行 [migrate_entity_context.sql](external/migrate_entity_context.sql)。该脚本在事务内独占锁表并恢复 `feed_changed`，请安排维护窗口。自定义来源模式需替换脚本中的 `spark.`。
+
 若 `last_login_time` 仍为 `bigint`，由 DBA 在维护窗口单独执行 [migrate_last_login_time.sql](external/migrate_last_login_time.sql)。自定义来源模式需先将脚本中的 `spark.` 替换为实际模式名。脚本会独占锁表，将原时间戳按十进制文本保存为 `varchar(255)`，保留 NULL，并恢复原有的 `portrait_changed` 触发器。已改为 `varchar(255)` 的库无需执行。首次建表脚本不会升级已有表。
 
 ## 一份 SQL 创建全部 30 张表

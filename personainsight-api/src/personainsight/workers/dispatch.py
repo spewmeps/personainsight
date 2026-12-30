@@ -3,7 +3,7 @@
 import logging
 import os
 import signal
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass
@@ -55,10 +55,10 @@ class Meter:
         self.d = dispatcher
         self.w = work
 
-    def submit(self, priority, fn, *args):
+    def submit(self, priority, fn, *args, estimated_tokens=0):
         result = Future()
         try:
-            self.d.reserve(self.w)
+            self.d.reserve(self.w, estimated_tokens)
             result.set_result(fn(*args))
         except Exception as exc:  # noqa: BLE001 - transfer the callable failure to its Future
             result.set_exception(exc)
@@ -111,6 +111,7 @@ class Dispatcher:
         self.tenant, self.p, self.resources = tenant, p, resources
         self.credit = Counter()
         self.guard = Lock()
+        self.token_reservations = deque()
         self.ttl = max(30, number("MEM0_LEASE_SECONDS", 120))
         self.active = {}
         self.on_scan = None
@@ -120,7 +121,7 @@ class Dispatcher:
         self.stop = Event()
         self.burst_until = 0
 
-    def reserve(self, w):
+    def reserve(self, w, tokens=0):
         with self.guard, transaction() as c:
             now = time()
             p = self.p
@@ -134,13 +135,25 @@ class Dispatcher:
             )
             if not c.fetchone():
                 raise DeferredCall()
-            if p.model.hourly_limit:
-                c.execute(
-                    "SELECT count(*) FROM spark_persona_core_schedule_model_call WHERE tenant_id=%s AND started_at>%s",
-                    (self.tenant, now - 3600),
-                )
-                if c.fetchone()[0] >= p.model.hourly_limit:
-                    raise DeferredCall()
+            c.execute(
+                """SELECT count(*),count(CASE WHEN started_at>%s THEN 1 END)
+                FROM spark_persona_core_schedule_model_call WHERE tenant_id=%s AND started_at>%s""",
+                (now - 60, self.tenant, now - 3600),
+            )
+            hourly, minute = c.fetchone()
+            if minute >= p.model.minute_limit or (
+                p.model.hourly_limit and hourly >= p.model.hourly_limit
+            ):
+                raise DeferredCall()
+            while self.token_reservations and self.token_reservations[0][0] <= now - 60:
+                self.token_reservations.popleft()
+            # A single large request gets its own window to avoid permanent starvation.
+            if (
+                self.token_reservations
+                and tokens + sum(n for _, n in self.token_reservations)
+                > p.model.token_budget_per_minute
+            ):
+                raise DeferredCall()
             c.execute(
                 "INSERT INTO spark_persona_core_schedule_model_call VALUES(%s,%s,%s)",
                 (self.tenant, w.run, now),
@@ -151,6 +164,7 @@ class Dispatcher:
             )
             if not c.rowcount:
                 raise DeferredCall()
+            self.token_reservations.append((now, tokens))
         w.calls += 1
 
     def execute(self, w):
