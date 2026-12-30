@@ -2,6 +2,7 @@
 
 import errno
 import fcntl
+import hashlib
 import os
 import signal
 import socket
@@ -79,6 +80,95 @@ def _startup_lock(deadline):
         yield
 
 
+def _signature():
+    """Hash the actual checkout, including uncommitted edits and removed files."""
+    digest = hashlib.sha256()
+    for directory, pattern in (
+        ("personainsight-api/src/personainsight", "*.py"),
+        ("example", "*.py"),
+        ("config", "*.yaml"),
+        ("db/core", "*.sql"),
+        ("db/console", "*.sql"),
+    ):
+        for path in sorted((ROOT / directory).rglob(pattern)):
+            digest.update(str(path.relative_to(ROOT)).encode() + b"\0")
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _managed_signature():
+    """None means unmanaged. Empty means a managed API predating version stamps."""
+    try:
+        pid = int((RUNTIME / "mem0.pid").read_text().strip())
+        proc = Path("/proc") / str(pid)
+        if pid <= 1 or (proc / "cwd").resolve() != ROOT:
+            return None
+        args = (proc / "cmdline").read_bytes().split(b"\0")
+        if args[1:] != [b"-m", b"example.api", b""]:
+            return None
+        env = dict(
+            pair.split(b"=", 1)
+            for pair in (proc / "environ").read_bytes().split(b"\0")
+            if b"=" in pair
+        )
+        if env.get(b"MEM0_API_PORT", b"28888") != str(API_PORT).encode():
+            return None
+        return env.get(b"PERSONA_API_SIGNATURE", b"").decode("ascii")
+    except (OSError, ValueError):
+        return None
+
+
+def _report_version(progress):
+    from personainsight.cli.worker import running
+    from personainsight.engine.observations import catalog
+    from personainsight.models.registry import CONFIG_VERSION
+
+    try:
+        rev = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=ROOT,
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        rev = "未知"
+    groups = catalog()["groups"]
+    count = sum(len(g["directions"]) for g in groups)
+    expected = _signature()
+    actual = _managed_signature() if _local_api() else None
+    status = (
+        "非本项目托管或未运行"
+        if actual is None
+        else (actual[:12] or "旧进程无版本标识")
+    )
+    progress(
+        f"本地 Git={rev} 配置={CONFIG_VERSION[:12]} {len(groups)} 组 {count} 个观察方向"
+    )
+    progress(f"本地版本={expected[:12]} 运行中 API={status}")
+    try:
+        pid = int((RUNTIME / "worker.pid").read_text())
+        managed = pid > 1 and running(pid)
+    except (OSError, ValueError):
+        managed = False
+    progress(
+        f"Worker PID={pid}，配置变化后请单独重启"
+        if managed
+        else "未检测到本项目托管的 Worker"
+    )
+    return expected, actual
+
+
+def check_api(progress):
+    expected, actual = _report_version(progress)
+    with httpx.Client(base_url=SERVER_URL, timeout=3, trust_env=False) as client:
+        state = _probe(client)
+    progress(f"API {SERVER_URL} {state}")
+    if actual is not None and actual != expected:
+        progress("API 版本不匹配，请执行 bash start_frontend.sh --with-api")
+    return state == "就绪" and actual == expected
+
+
 def _start():
     pid_file = RUNTIME / "mem0.pid"
     if pid_file.exists():
@@ -96,6 +186,7 @@ def _start():
         child = subprocess.Popen(
             [sys.executable, "-m", "example.api"],
             cwd=ROOT,
+            env={**os.environ, "PERSONA_API_SIGNATURE": _signature()},
             stdin=subprocess.DEVNULL,
             stdout=stream,
             stderr=subprocess.STDOUT,
@@ -147,7 +238,9 @@ def _stop_local_api(progress, deadline):
                 raise RuntimeError(f"PID={pid} 使用其他端口，请核对 MEM0_API_PORT")
             progress(f"正在停止本地 API，PID={pid}")
             os.kill(pid, signal.SIGTERM)
-            while (proc / "cmdline").read_bytes():
+            # cmdline can empty before the kernel releases listening sockets.
+            # A zombie has closed its descriptors and only awaits its parent.
+            while (proc / "stat").read_bytes().rsplit(b")", 1)[1].split()[0] != b"Z":
                 if time.monotonic() >= deadline:
                     raise RuntimeError(f"等待本地 API 停止超时，PID={pid}")
                 time.sleep(0.1)
@@ -177,8 +270,10 @@ def stop_api(progress):
                 raise RuntimeError("API 端口仍被占用，请通过原启动方式停止服务")
 
 
-def ensure_api(progress, *, debug=False, restart=False):
+def ensure_api(progress, *, debug=False, restart=False, refresh=False):
     local = _local_api()
+    expected, actual = _report_version(progress) if refresh else (None, None)
+    stale = actual is not None and actual != expected
     started = time.monotonic()
     timeout = number("MEM0_START_TIMEOUT", 300)
     deadline = started + timeout
@@ -187,7 +282,7 @@ def ensure_api(progress, *, debug=False, restart=False):
     with httpx.Client(base_url=SERVER_URL, timeout=3, trust_env=False) as client:
         if restart and not local:
             raise RuntimeError("仅支持重启本机 Demo API")
-        state = None if restart else _probe(client)
+        state = None if restart or stale else _probe(client)
         if state == "就绪":
             progress("PersonaInsight API 已启动并就绪，复用现有服务")
             return
@@ -196,6 +291,12 @@ def ensure_api(progress, *, debug=False, restart=False):
                 f"PersonaInsight API {SERVER_URL} {state}，请检查配置的后端服务，仅自动启动本机 Demo API"
             )
         with _startup_lock(deadline):
+            if refresh and not restart:
+                # Another starter may have replaced the old process while we waited.
+                current = _managed_signature()
+                if current is not None and current != expected:
+                    progress("托管 API 版本已过期，重新加载代码和配置")
+                    restart = True
             if restart:
                 _stop_local_api(progress, deadline)
             state = _probe(client)

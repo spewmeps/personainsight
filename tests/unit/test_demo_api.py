@@ -43,6 +43,75 @@ class DemoApiTests(TestCase):
         self.assertIn("复用", self.messages[-1])
         self.start.assert_not_called()
 
+    def test_refresh_replaces_legacy_and_outdated_processes(self):
+        for old in ("", "outdated"):
+            with (
+                self.subTest(old=old),
+                patch.object(api, "_report_version", return_value=("new", old)),
+                patch.object(api, "_managed_signature", return_value=old),
+                patch.object(api, "_stop_local_api") as stop,
+                patch.object(api, "_probe", side_effect=["未监听", "就绪"]),
+            ):
+                self.start.reset_mock()
+                api.ensure_api(self.messages.append, refresh=True)
+                stop.assert_called_once()
+                self.start.assert_called_once()
+
+    def test_refresh_reuses_current_or_unmanaged_api(self):
+        for actual in ("new", None):
+            with (
+                self.subTest(actual=actual),
+                patch.object(api, "_report_version", return_value=("new", actual)),
+                patch.object(api, "_stop_local_api") as stop,
+                patch.object(api, "_probe", return_value="就绪"),
+            ):
+                api.ensure_api(self.messages.append, refresh=True)
+                stop.assert_not_called()
+                self.start.assert_not_called()
+
+    def test_refresh_rechecks_version_under_lock(self):
+        with (
+            patch.object(api, "_report_version", return_value=("new", "old")),
+            patch.object(api, "_managed_signature", return_value="new"),
+            patch.object(api, "_stop_local_api") as stop,
+            patch.object(api, "_probe", return_value="就绪"),
+        ):
+            api.ensure_api(self.messages.append, refresh=True)
+            stop.assert_not_called()
+            self.start.assert_not_called()
+
+    def test_signature_uses_file_content(self):
+        with patch.object(api, "ROOT", api.RUNTIME):
+            config = api.RUNTIME / "config/memory/observations.yaml"
+            config.parent.mkdir(parents=True)
+            config.write_text("old")
+            before = api._signature()
+            config.touch()
+            self.assertEqual(before, api._signature())
+            config.write_text("new")
+            self.assertNotEqual(before, api._signature())
+            config.write_text("old")
+            code = api.RUNTIME / "example/api.py"
+            code.parent.mkdir()
+            code.write_text("pass")
+            self.assertNotEqual(before, api._signature())
+            code.unlink()
+            self.assertEqual(before, api._signature())
+
+    def test_check_does_not_initialize_database_or_restart(self):
+        with (
+            patch.object(sys, "argv", ["example", "check-api"]),
+            patch.object(cli, "ensure_demo_tables") as tables,
+            patch.object(api, "_report_version", return_value=("new", "old")),
+            patch.object(api, "_probe", return_value="就绪"),
+            patch("builtins.print"),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            cli.main(cli.Diagnostics(()))
+        self.assertEqual(caught.exception.code, 1)
+        tables.assert_not_called()
+        self.start.assert_not_called()
+
     def test_start_and_wait(self):
         with patch.object(
             api, "_probe", side_effect=["未监听", "未监听", "等待就绪", "就绪"]
@@ -145,7 +214,7 @@ class DemoApiTests(TestCase):
 
     def test_api_only_never_seeds(self):
         with (
-            patch.object(sys, "argv", ["example", "start-api", "--debug"]),
+            patch.object(sys, "argv", ["example", "start-api", "--debug", "--restart"]),
             patch.object(cli, "configure"),
             patch.object(cli, "configure_backend"),
             patch.object(cli, "ensure_demo_tables") as tables,
@@ -159,6 +228,8 @@ class DemoApiTests(TestCase):
         ensure.assert_called_once()
         bootstrap.assert_called_once()
         self.assertTrue(ensure.call_args.kwargs["debug"])
+        self.assertTrue(ensure.call_args.kwargs["refresh"])
+        self.assertTrue(ensure.call_args.kwargs["restart"])
         site.assert_not_called()
 
     def test_relay_only_current_stages(self):
