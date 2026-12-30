@@ -6,9 +6,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessageChunk
-from langchain_openai import ChatOpenAI
 from langfuse import get_client
 from langfuse.langchain import CallbackHandler
+
+if __package__:
+    from .langfuse_metrics import ChatOpenAI, MetricsCallback
+else:
+    from langfuse_metrics import ChatOpenAI, MetricsCallback
 
 
 def add_numbers(a: int, b: int) -> int:
@@ -20,6 +24,7 @@ if __name__ == "__main__":
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
     langfuse = get_client()
     langfuse_handler = CallbackHandler()
+    diagnostics = MetricsCallback()
 
     params = {
         "max_tokens": 30,
@@ -28,6 +33,7 @@ if __name__ == "__main__":
         "stream_options": {"include_usage": True},
     }
     llm = ChatOpenAI(
+        diagnostics=diagnostics,
         model=os.environ["LLM_MODEL"],
         base_url=os.environ["LLM_BASE_URL"],
         api_key=os.environ["LLM_API_KEY"],
@@ -47,7 +53,7 @@ if __name__ == "__main__":
             {"messages": [{"role": "user", "content": "What is 42 + 58?"}]},
             stream_mode="messages",
             config={
-                "callbacks": [langfuse_handler],
+                "callbacks": [langfuse_handler, diagnostics],
                 "metadata": {"request_parameters": params},
             },
         ):
