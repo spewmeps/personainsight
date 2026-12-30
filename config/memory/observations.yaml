@@ -28,16 +28,17 @@ observations:
   - follow_tech
   - subscribe
   - question
+  - registration
   auxiliary:
   - share
   - question
-  version: 5
+  version: 6
   parameters:
     window_days: 30
     min_browse_days: 2
     top_k: 6
     min_events: 2
-    prompt: 按标题、摘要、技术要素、本人评论和搜索词归并同义主题。07/13 可直接说明明确关注。订阅仅表示关注品牌，分享无附言时不能推测动机。推测兴趣须有不同文章或独立检索等重复证据，标明“可能关注”。分享、反复提问只辅助，单次提问不算兴趣。对比两个时段才可描述变化，不推断能力。
+    prompt: 按标题、摘要、技术要素、本人评论和搜索词归并同义主题。07/13 可直接说明明确关注。14 订阅品牌/技术方向表示持续关注相应方向，23 报名只表示对该活动感兴趣，分享无附言时不能推测动机。推测兴趣须有不同文章或独立检索等重复证据，标明“可能关注”。分享、反复提问只辅助，单次提问不算兴趣。对比两个时段才可描述变化，不推断能力。
     max_chars: 160
 - code: content_preference
   name: 内容偏好

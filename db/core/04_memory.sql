@@ -19,3 +19,7 @@ CREATE TABLE IF NOT EXISTS spark_persona_core_memory_delete_task (
     created_at timestamptz DEFAULT current_timestamp, completed_at timestamptz,
     PRIMARY KEY(owner_id,memory_id)
 );
+CREATE TABLE IF NOT EXISTS spark_persona_core_memory_retrieval_daily (
+    tenant text NOT NULL, retrieval_day date NOT NULL, calls bigint NOT NULL,
+    PRIMARY KEY(tenant,retrieval_day)
+);

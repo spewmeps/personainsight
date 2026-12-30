@@ -58,18 +58,22 @@ def local_time(raw):
 
 
 def profile_rows(data, updated, groups):
+    counts = defaultdict(int)
     for kind, values in data.items():
+        if kind == "订阅品牌":
+            kind = "订阅品牌/技术方向"
         if kind in ("identity", "messages", "follows", "events"):
             continue
         # 类型 2 同时对应评论内容和发布评论，画像可显式区分后者。
         if kind not in DAYS or (kind in TYPES and kind != "发布评论"):
             raise ValueError("未知画像分类")
-        counts = defaultdict(int)
         for value in values if isinstance(values, list) else [values]:
             if isinstance(value, str):
                 row = {SUBJECTS.get(kind, "topic"): value}
             else:
                 row = dict(value)
+            if kind == "订阅品牌/技术方向" and not row.get("brand"):
+                row["brand"] = row.get("direction") or row.get("topic")
             if not row.get("record_id"):
                 token = digest([kind, row])
                 counts[token] += 1
@@ -140,6 +144,30 @@ def feed_row(fid, kind, entity, source, text, updated):
         row["root"], row["activity"], row["role"] = text.split("｜")
     elif kind in (9, 10, 11) and text.count("｜") == len(FIELDS[kind]) - 1:
         row.update(zip(FIELDS[kind], text.split("｜"), strict=True))
+    if category == "报名":
+        if "entity_context" not in row:
+            details = row
+        elif text.lstrip().startswith("{"):
+            details = json.loads(text)
+            row.pop("entity_context")
+        else:
+            details = {"activity": text.partition("｜")[0]}
+        for key in (
+            "activity",
+            "activity_name",
+            "event_name",
+            "title",
+            "subject",
+            "name",
+        ):
+            value = details.get(key)
+            if isinstance(value, str) and value.strip():
+                row["activity"] = value.strip()
+                break
+        else:
+            raise ValueError("缺少报名活动名称")
+        if isinstance(details.get("status"), str):
+            row["status"] = details["status"]
     title, sep, detail = text.partition("｜")
     if "entity_context" in row and kind in (1, 2, 3, 4, 5, 6):
         if kind != 2 or sep:

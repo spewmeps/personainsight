@@ -133,7 +133,7 @@ MEM0_AUTO_DB=1
 
 - **自动建表**　按下文启动后端，空库会自动初始化。
 - **提前建表**　已执行 `make install`、`make build` 时，执行 `make init-db`，按根目录 `.env` 的模型和维度创建应用表。完成后正常启动即可。
-- **DBA 单文件建表**　使用 [db/init_all.sql](../../db/init_all.sql) 一次创建 28 张应用表和 2 张来源表。预先准备数据库及 `mem0app`、`spark` 角色，按[执行说明](../../db/README.md)整体运行，已有的两张来源表会完整跳过。
+- **DBA 单文件建表**　使用 [db/init_all.sql](../../db/init_all.sql) 一次创建 29 张应用表和 2 张来源表。预先准备数据库及 `mem0app`、`spark` 角色，按[执行说明](../../db/README.md)整体运行，已有的两张来源表会完整跳过。
 - **DBA 手动建表**　默认嵌入模型和维度可用 gsql 执行 [db/init.sql](../../db/init.sql)。保留同级 `core/` 和 `console/` 目录，按[执行说明](../../db/README.md)使用应用账号运行。手工执行不会创建登录账号或导入样本。
 
 ### 建表文件
@@ -149,6 +149,8 @@ MEM0_AUTO_DB=1
 后端启动时由 [initialize()](../../personainsight-api/src/personainsight/repositories/database.py) 加锁，检查 `spark_persona_core_schema_version`，按版本执行缺失的迁移、字段补丁和回填。通常无需逐个执行 SQL。已有库可用 `make migrate` 提前执行应用升级。外部库仍须提前建库、授权和准备所需来源表。[旧 SQLite 和 OpenSearch 迁移](../development/development.md)仅供旧系统升级。
 
 ### 旧库升级到版本 5
+
+开发环境执行 `bash start_frontend.sh --with-api` 或 `bash example/run_demo.sh start-api` 时，版本 4 会在初始化锁和同一事务内补建用户总览统计表、检查所需字段并记录版本 5。失败时事务回滚，可修复后重试。需要应用模式建表权限和来源版本表的外键引用权限。此步骤不修改外部 Spark 表。更早版本仍需先按下文迁移。正式部署请按以下流程备份和升级。
 
 **本机 Conda 服务 + 远端数据库**：使用原服务的系统账号，在项目根目录激活原 Conda 环境，保留原 `.env` 及 `MEM0_DB_DSN`。不需要 Docker、项目根目录的 `.venv` 或 `make install`。先检查版本，再由 DBA 确认备份并停止其他写入进程：
 

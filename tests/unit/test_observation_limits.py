@@ -3,7 +3,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from personainsight.engine.expertise import assessment
-from personainsight.repositories.spark import context
+from personainsight.repositories.spark import context, split
 from personainsight.workers import backlog, dispatch, policy
 from personainsight.workers.spark import feed_row
 
@@ -27,6 +27,18 @@ class ObservationLimits(TestCase):
             self.assertEqual(row[k], raw[k])
         _, row = feed_row(10, 9, "a", None, "计算｜高性能计算｜成员", "2026-12-01")
         self.assertEqual(row["role"], "成员")
+
+    def test_registration_import_round_trip(self):
+        raw = {"record_id": "signup", "uni_entity_id": "event-1", "title": "推理研讨会"}
+        _, feeds = split({"user_id": "42", "categories": {"报名": [raw]}})
+        ((fid, _, kind, entity, key, payload),) = feeds
+        self.assertEqual(kind, 12)
+        category, row = feed_row(
+            fid, kind, entity, key, context(kind, payload), "2026-12-01"
+        )
+        self.assertEqual(category, "报名")
+        self.assertEqual(row["activity"], raw["title"])
+        self.assertEqual(row["uni_entity_id"], "event-1")
 
     def test_nomination_or_material_preparation_is_not_expert_evidence(self):
         rows = [

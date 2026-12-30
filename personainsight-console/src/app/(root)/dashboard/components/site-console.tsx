@@ -187,6 +187,7 @@ type Turn = {
   created_at?: string;
 };
 type Row = {
+  uid?: string;
   turns?: Turn[];
   topic?: string;
   questions?: number;
@@ -219,14 +220,15 @@ type Results = {
   results: Row[];
   count: number;
 };
-type Target = { view: string; id: string };
+type Target = { uid?: string; view: string; id: string };
 const size = 20;
 const format = (n: number) => n.toLocaleString("zh-CN");
 function summary(row: Row) {
   const b = row.body;
   if (b)
     return String(
-      b.title_at_event ||
+      (b.activity_type === "报名" && b.activity) ||
+        b.title_at_event ||
         b.content ||
         b.query ||
         b.title ||
@@ -278,6 +280,7 @@ function params(view: string, f: Filters, offset: number, limit: number) {
     keyword: f.keyword,
     state: f.state,
   });
+  if (view === "memories" && !f.uid) p.set("all_users", "true");
   if (indexed && f.semantic && f.keyword.trim()) {
     p.set("semantic", "true");
     p.set("threshold", f.threshold || "0");
@@ -327,13 +330,15 @@ function Workspace({ view }: { view: string }) {
   const sessions = current === "messages";
   const dataView = !op && !sessions;
   const scope = { uid: f.uid };
-  const currentUser = userLabel(options.accounts.find((a) => a.uid === f.uid));
+  const detailUid = target?.uid ?? f.uid;
+  const accountLabel = (uid: string) =>
+    userLabel(options.accounts.find((a) => a.uid === uid));
   const href = (path: string, extra: Record<string, string> = {}) =>
     "/dashboard/" + path + "?" + new URLSearchParams({ ...scope, ...extra });
-  const open = (view: string, id: string) => {
+  const open = (view: string, id: string, uid = detailUid) => {
     setDetail(undefined);
     setProblem("");
-    setStack((old) => [...old, { view, id }]);
+    setStack((old) => [...old, { view, id, uid }]);
   };
   useEffect(() => {
     if (appliedUrl.current === search.toString()) {
@@ -376,6 +381,20 @@ function Workspace({ view }: { view: string }) {
           !next.end
         )
           next.clock = "event_at";
+        if (view === "memories" && search.get("scope") === "all") {
+          const date = search.get("date") || "";
+          Object.assign(next, initial, {
+            uid: "",
+            start: search.get("start") || date,
+            end: search.get("end") || date,
+            clock: search.get("clock") || initial.clock,
+            source: search.getAll("source"),
+          });
+        }
+        setPage(0);
+        setStack([]);
+        if (view === "jobs" && search.get("from") === "users")
+          Object.assign(next, initial, { uid });
         if (search.get("task"))
           Object.assign(next, {
             keyword: search.get("task"),
@@ -432,7 +451,7 @@ function Workspace({ view }: { view: string }) {
     api
       .get(endpoint + "records", {
         params: {
-          uid: f.uid,
+          uid: detailUid,
           view: target.view,
           item: target.id,
           limit: 1,
@@ -447,7 +466,7 @@ function Workspace({ view }: { view: string }) {
         if (!ctrl.signal.aborted) setProblem(message(e));
       });
     return () => ctrl.abort();
-  }, [target, f, ready]);
+  }, [target, detailUid, ready]);
   function apply(next: Filters) {
     if (next.start && next.end && next.start > next.end) {
       setError("开始日期不能晚于结束日期");
@@ -457,7 +476,7 @@ function Workspace({ view }: { view: string }) {
       setError("当前租户没有该用户，未切换查询范围。");
       return;
     }
-    if (!next.uid) {
+    if (!next.uid && view !== "memories") {
       setError("请选择用户");
       return;
     }
@@ -467,13 +486,21 @@ function Workspace({ view }: { view: string }) {
     setStack([]);
     setTick((t) => t + 1);
     const { uid, start, end, source, clock } = next;
-    sessionStorage.setItem(
-      "site-filters",
-      JSON.stringify({ uid: uid || f.uid, start, end, source, clock }),
-    );
     const url = new URL(location.href);
     url.search = "";
-    url.searchParams.set("uid", uid);
+    if (uid) {
+      sessionStorage.setItem(
+        "site-filters",
+        JSON.stringify({ uid, start, end, source, clock }),
+      );
+      url.searchParams.set("uid", uid);
+    } else {
+      url.searchParams.set("scope", "all");
+      if (start) url.searchParams.set("start", start);
+      if (end) url.searchParams.set("end", end);
+      url.searchParams.set("clock", clock);
+      source.forEach((value) => url.searchParams.append("source", value));
+    }
     appliedUrl.current = url.searchParams.toString();
     window.history.replaceState(null, "", url);
   }
@@ -525,7 +552,7 @@ function Workspace({ view }: { view: string }) {
           lines.push(
             sessions
               ? [
-                  f.uid,
+                  r.uid ?? f.uid,
                   r.id,
                   r.topic || "",
                   r.content || "",
@@ -534,7 +561,7 @@ function Workspace({ view }: { view: string }) {
                   time(r.event_at),
                 ]
               : [
-                  f.uid,
+                  r.uid ?? f.uid,
                   r.id,
                   label(r.kind),
                   label(r.state),
@@ -586,6 +613,7 @@ function Workspace({ view }: { view: string }) {
       <UserPicker
         accounts={ready ? options.accounts : undefined}
         uid={draft.uid}
+        allowAll={view === "memories"}
         align="start"
         className={styles.userPicker}
         onSelect={(uid) => setDraft({ ...draft, uid })}
@@ -598,10 +626,7 @@ function Workspace({ view }: { view: string }) {
         <Search />
         查询
       </button>
-      <button
-        type="button"
-        onClick={() => apply({ ...initial, uid: f.uid || initial.uid })}
-      >
+      <button type="button" onClick={() => apply({ ...initial, uid: f.uid })}>
         重置条件
       </button>
     </>
@@ -656,9 +681,20 @@ function Workspace({ view }: { view: string }) {
               其他 Mem0 记忆 <ArrowUpRight />
             </Link>
           )}
+          {ready && (home || analysis[view] || view === "facts") && (
+            <Link className={styles.analysisLink} href={href("insights")}>
+              个人全景 <ArrowUpRight />
+            </Link>
+          )}
           {ready && analysis[view] && (
-            <Link href={href(view, { analysis: "1" })}>
-              分类与证据分析 <ArrowUpRight />
+            <Link
+              href={href(view, {
+                analysis: "1",
+                ...(view === "notes" ? { section: "memory" } : {}),
+              })}
+            >
+              {view === "notes" ? "记忆与证据分析" : "分类与证据分析"}{" "}
+              <ArrowUpRight />
             </Link>
           )}
           <button onClick={() => setTick((t) => t + 1)}>
@@ -1044,8 +1080,11 @@ function Workspace({ view }: { view: string }) {
                 </thead>
                 <tbody>
                   {data.results.map((r) => (
-                    <tr key={r.id} onClick={() => open(current, r.id)}>
-                      <td>{currentUser}</td>
+                    <tr
+                      key={r.id}
+                      onClick={() => open(current, r.id, r.uid ?? f.uid)}
+                    >
+                      <td>{accountLabel(r.uid ?? f.uid)}</td>
                       <td>
                         {current === "notes" && r.direction === "interests"
                           ? "明确关注"
@@ -1058,7 +1097,7 @@ function Workspace({ view }: { view: string }) {
                               )}
                       </td>
                       <td>
-                        <p>{profileText(summary(r), f.uid)}</p>
+                        <p>{profileText(summary(r), r.uid ?? f.uid)}</p>
                         {r.memory_sources && (
                           <small>
                             {r.memory_sources} · {r.extraction}
@@ -1129,7 +1168,9 @@ function Workspace({ view }: { view: string }) {
       >
         <SheetContent className="w-full sm:max-w-2xl overflow-y-auto">
           <SheetTitle>{target ? titles[target.view] : "记录"}详情</SheetTitle>
-          <SheetDescription>{currentUser} · 北京时间</SheetDescription>
+          <SheetDescription>
+            {accountLabel(detailUid)} · 北京时间
+          </SheetDescription>
           <section className={styles.drawer}>
             {stack.length > 1 && (
               <button
@@ -1180,7 +1221,7 @@ function Workspace({ view }: { view: string }) {
                 <p>
                   {detail.attempt !== undefined
                     ? summary(detail)
-                    : detail.content && profileText(detail.content, f.uid)}
+                    : detail.content && profileText(detail.content, detailUid)}
                 </p>
                 {detail.body && (
                   <pre>{JSON.stringify(detail.body, null, 2)}</pre>
@@ -1198,7 +1239,7 @@ function Workspace({ view }: { view: string }) {
                           )
                         }
                       >
-                        {e.kind} · {profileText(summary(e), f.uid)}{" "}
+                        {e.kind} · {profileText(summary(e), detailUid)}{" "}
                         <ChevronRight />
                       </button>
                     ))}
@@ -1209,7 +1250,7 @@ function Workspace({ view }: { view: string }) {
                     <h3>共享来源的记忆 · {detail.related.length}</h3>
                     {detail.related.map((e) => (
                       <button key={e.id} onClick={() => open("memories", e.id)}>
-                        {label(e.kind)} · {profileText(summary(e), f.uid)}{" "}
+                        {label(e.kind)} · {profileText(summary(e), detailUid)}{" "}
                         <ChevronRight />
                       </button>
                     ))}

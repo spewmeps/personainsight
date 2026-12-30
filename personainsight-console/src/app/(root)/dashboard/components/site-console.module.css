@@ -561,3 +561,12 @@
 .drawer .turns button:hover {
   background: var(--soft);
 }
+.console a.analysisLink {
+  background: var(--accent);
+  color: var(--paper);
+  border-radius: 7px;
+  padding: 8px 14px;
+}
+.console a.analysisLink:hover {
+  filter: brightness(0.92);
+}

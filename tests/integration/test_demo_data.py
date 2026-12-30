@@ -59,10 +59,31 @@ class DemoDataTests(TestCase):
         )
         return self.cur.fetchone()[0]
 
+    def test_retrieval_counts_by_tenant_and_day(self):
+        from datetime import datetime, timedelta
+        from types import SimpleNamespace
+
+        from personainsight.engine.retrieval.memories import record_retrieval
+
+        database.ensure_demo_tables(self.report)
+        self.cur.execute("DROP TABLE spark_persona_core_memory_retrieval_daily")
+        database.initialize()
+        site = SimpleNamespace(tenant=self.scope, execute=self.cur.execute)
+        record_retrieval(site)
+        record_retrieval(site)
+        yesterday = datetime.now(overview.TZ).date() - timedelta(days=1)
+        self.cur.execute(
+            """INSERT INTO spark_persona_core_memory_retrieval_daily VALUES
+               (%s,%s,3),('other',%s,10)""",
+            (self.scope, yesterday, yesterday),
+        )
+        totals = overview.user_totals(self.scope)
+        self.assertEqual(totals["retrievals"], {"total": 5, "today": 2})
+
     def test_setup_rollback_and_scoped_cleanup(self):
         self.assertEqual(self.remove(), 0)
         database.ensure_demo_tables(self.report)
-        self.assertIn("补建 28 张", self.messages[-1])
+        self.assertIn("补建 29 张", self.messages[-1])
         self.assertNotIn("audit_request", " ".join(self.messages))
         self.cur.execute("DROP TABLE spark_persona_core_auth_api_key")
         database.ensure_demo_tables(self.report)
@@ -103,6 +124,54 @@ class DemoDataTests(TestCase):
         self.seed(restore=True)
         self.assertEqual(self.count(), count + 1)
         self.assertEqual(self.remove(), count - 1)
+
+    def test_api_start_upgrades_only_v4_and_preserves_data(self):
+        database.ensure_demo_tables(self.report)
+        self.cur.execute("DROP TABLE spark_persona_core_source_overview")
+        self.cur.execute(
+            "DELETE FROM spark_persona_core_schema_version WHERE version=5"
+        )
+        self.cur.execute(
+            "INSERT INTO spark_persona_core_source_revision(owner_id,revision) VALUES('existing',42)"
+        )
+        with self.assertRaisesRegex(RuntimeError, "应用表版本 4"):
+            database.ensure_demo_tables(self.report)
+        database.ensure_demo_tables(self.report, upgrade_v4=True)
+        database.ensure_demo_tables(self.report, upgrade_v4=True)
+        self.assertEqual(self.messages.count("应用表已升级到版本 5"), 1)
+        self.cur.execute("SELECT count(*) FROM spark_persona_core_source_overview")
+        self.assertEqual(self.cur.fetchone()[0], 0)
+        self.cur.execute(
+            "SELECT revision FROM spark_persona_core_source_revision WHERE owner_id='existing'"
+        )
+        self.assertEqual(self.cur.fetchone()[0], 42)
+        self.cur.execute(
+            "SELECT version FROM spark_persona_core_schema_version ORDER BY version"
+        )
+        self.assertEqual([r[0] for r in self.cur], [1, 2, 3, 4, 5])
+        self.cur.execute(
+            "INSERT INTO spark_persona_core_schema_version(version) VALUES(6)"
+        )
+        with self.assertRaisesRegex(RuntimeError, "应用表版本 6"):
+            database.ensure_demo_tables(self.report, upgrade_v4=True)
+
+    def test_api_start_rolls_back_failed_upgrade(self):
+        database.ensure_demo_tables(self.report)
+        self.cur.execute("DROP TABLE spark_persona_core_source_overview")
+        self.cur.execute(
+            "DELETE FROM spark_persona_core_schema_version WHERE version=5"
+        )
+        self.cur.execute(
+            "ALTER TABLE spark_persona_core_schema_version ADD CONSTRAINT reject_v5 CHECK (version < 5)"
+        )
+        with self.assertRaises(database.driver().DatabaseError):
+            database.ensure_demo_tables(self.report, upgrade_v4=True)
+        self.cur.execute("SELECT max(version) FROM spark_persona_core_schema_version")
+        self.assertEqual(self.cur.fetchone()[0], 4)
+        self.cur.execute(
+            "SELECT 1 FROM pg_tables WHERE schemaname=current_schema() AND tablename='spark_persona_core_source_overview'"
+        )
+        self.assertIsNone(self.cur.fetchone())
 
     def test_legacy_and_spark_guard(self):
         database.ensure_demo_tables(self.report)

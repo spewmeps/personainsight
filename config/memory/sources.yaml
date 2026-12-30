@@ -124,7 +124,7 @@ sources:
   state_key: topic
 - code: subscribe
   id: 14
-  name: 订阅品牌
+  name: 订阅品牌/技术方向
   enabled: true
   groups:
   - reading
@@ -212,3 +212,11 @@ sources:
   - expertise
   - work
   ttl_days: null
+- code: registration
+  id: 23
+  name: 报名
+  enabled: true
+  groups:
+  - reading
+  ttl_days: 30
+  feed_type: 12

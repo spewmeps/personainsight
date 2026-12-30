@@ -37,6 +37,8 @@ ENDED = {
 
 
 def category(item):
+    if item.get("activity_type") == "订阅品牌":
+        return "订阅品牌/技术方向"
     return (
         item.get("activity_type")
         or ACTIONS.get(item.get("action"))

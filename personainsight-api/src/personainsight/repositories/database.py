@@ -126,7 +126,14 @@ def initialize(*, fresh_only=False):
         version = cur.fetchone()[0]
         if version > SCHEMA_VERSION:
             raise RuntimeError("数据库版本较新，拒绝降级")
-        if version < SCHEMA_VERSION:
+        if version == SCHEMA_VERSION:
+            cur.execute(
+                """SELECT 1 FROM pg_tables WHERE schemaname=current_schema()
+                   AND tablename='spark_persona_core_memory_retrieval_daily'"""
+            )
+            if not cur.fetchone():
+                cur.execute(ddl("04_memory.sql"))
+        else:
             # Earlier site tables can lack columns referenced by the new indexes.
             if version < 1:
                 _patch_legacy_tables(cur)
@@ -188,8 +195,8 @@ def legacy_files():
     ]
 
 
-def ensure_demo_tables(progress):
-    """Bootstrap missing tables, never rename or migrate a remote business schema."""
+def ensure_demo_tables(progress, *, upgrade_v4=False):
+    """Bootstrap application tables. Only API startup opts into the additive v5 upgrade."""
     dimensions = number("VECTOR_DIMENSION", 1024)
     vector = collection_name(
         os.getenv("EMBEDDING_MODEL") or "text-embedding-v4", dimensions
@@ -223,7 +230,12 @@ def ensure_demo_tables(progress):
                 "SELECT coalesce(max(version),0) FROM spark_persona_core_schema_version"
             )
             version = cur.fetchone()[0]
-        if version not in (0, SCHEMA_VERSION):
+        # v5 only adds source_overview in 02_source.sql. Never extend this
+        # exception to future migrations or to legacy table renames.
+        upgrading = upgrade_v4 and version == 4 and SCHEMA_VERSION == 5
+        if upgrading:
+            progress("应用表版本 4 → 5，检查并补建用户总览统计表")
+        elif version not in (0, SCHEMA_VERSION):
             raise RuntimeError(
                 f"应用表版本 {version} 与当前版本 {SCHEMA_VERSION} 不匹配，请先核对版本"
             )
@@ -234,10 +246,20 @@ def ensure_demo_tables(progress):
         if vector in missing:
             progress(f"补建向量表 {vector} 及索引")
             create_vector_table(cur, vector, dimensions, progress=progress)
-        if not version:
-            for revision in range(1, SCHEMA_VERSION + 1):
+        if upgrading:
+            # A manually pre-created table may have the right name but lack fields.
+            cur.execute(
+                """SELECT owner_id, instance, revision, config_id, version_day,
+                          version, expires_at, watermark, joined_on, last_active,
+                          display_name, w3id, department, active_days
+                   FROM spark_persona_core_source_overview LIMIT 0"""
+            )
+        if not version or upgrading:
+            for revision in range(version + 1, SCHEMA_VERSION + 1):
                 cur.execute(
                     "INSERT INTO spark_persona_core_schema_version(version) VALUES(%s)",
                     (revision,),
                 )
+    if upgrading:
+        progress("应用表已升级到版本 5")
     progress(f"应用表检查完成，共 {len(expected)} 张，本次补建 {len(missing)} 张")

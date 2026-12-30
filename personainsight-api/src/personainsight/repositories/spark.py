@@ -37,6 +37,7 @@ def split(source):
                 or row.get("post_id")
                 or row.get("dossier_id")
                 or row.get("task_id")
+                or row.get("uni_entity_id")
             )
             # Reserve negative IDs for demo imports. Upstream IDs are independent.
             fid = -1 - int(digest([uid, category, key])[:15], 16)

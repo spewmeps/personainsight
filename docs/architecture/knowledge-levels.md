@@ -1,6 +1,6 @@
 # Mem0 四层记忆与画像治理
 
-[22 类来源、2 类记忆、4 组 8 个方向与画像映射](../design/memory-profile-design.md)
+[23 类来源、2 类记忆、4 组 8 个方向与画像映射](../design/memory-profile-design.md)
 
 ## 设计取舍
 
@@ -66,7 +66,7 @@ flowchart LR
 | 字段 | 作用 |
 |---|---|
 | record_type、document_id | 标识 document 与原始记录 |
-| source_code、source_name、source_type | 22 类来源编号、名称和动作。基本资料单列 |
+| source_code、source_name、source_type | 23 类来源编号、名称和动作。基本资料单列 |
 | event_date、occurred_at | 北京时间日期和时间。内部使用 event_day 过滤和 event_ms 排序 |
 | article_id、title_at_event、topic | 来源中确实存在时保留，用于去重、出处和主题过滤 |
 | status | active、expired、ended、superseded 或 review。未来记录到达发生时间后才索引 |

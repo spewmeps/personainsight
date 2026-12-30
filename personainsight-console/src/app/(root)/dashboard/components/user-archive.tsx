@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import {
   Award,
   BriefcaseBusiness,
+  CalendarCheck,
   ChevronDown,
   ChevronRight,
   Compass,
@@ -24,8 +25,9 @@ const groups = [
   {
     title: "技术关注",
     icon: Compass,
-    sources: ["关注的技术要素", "关注的学术领域"],
+    sources: ["关注的技术要素", "关注的学术领域", "订阅品牌/技术方向"],
   },
+  { title: "活动报名", icon: CalendarCheck, sources: ["报名"] },
   {
     title: "参与项目",
     icon: BriefcaseBusiness,
@@ -83,6 +85,8 @@ function Records({
     <>
       {data.results.map(({ id, kind, body: b }) => {
         const title =
+          (kind === "报名" && b.activity) ||
+          b.brand ||
           b.skill ||
           b.domain ||
           b.subfield ||
@@ -109,7 +113,7 @@ function Records({
             b.contribution ||
             b.request ||
             b.deliverable ||
-            b.activity ||
+            (kind !== "报名" && b.activity) ||
             b.asset,
         ]
           .filter(Boolean)

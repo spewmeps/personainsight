@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS spark.spark_ai_assistant_user_portrait_feed (
  update_time varchar(255) DEFAULT CURRENT_TIMESTAMP::varchar,
  is_flash smallint DEFAULT 0 CHECK (is_flash IN (0,1)),
  del_flag smallint DEFAULT 0 CHECK (del_flag IN (0,1)),
- type smallint CHECK (type BETWEEN 1 AND 11),
+ type smallint CHECK (type BETWEEN 1 AND 12),
  uni_entity_id varchar(255), source_id varchar(255), entity_context text
 );
 ALTER TABLE spark.spark_ai_assistant_user_portrait OWNER TO spark;
@@ -32,7 +32,7 @@ COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.uid IS '用户uid'
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.update_time IS '修改时间';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.is_flash IS '0待同步，1已同步';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.del_flag IS '0未删除，1删除';
-COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.type IS '1浏览，2评论，3收藏，4点赞，5发布，6分享，7火花奖，8难题揭榜，9根技术领军成员，10技术货架负责人，11创新先锋';
+COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.type IS '1浏览，2评论，3收藏，4点赞，5发布，6分享，7火花奖，8难题揭榜，9根技术领军成员，10技术货架负责人，11创新先锋，12报名';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.uni_entity_id IS 'entity表的id';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.source_id IS '源id';
 COMMENT ON COLUMN spark.spark_ai_assistant_user_portrait_feed.entity_context IS '行为上下文（标题、摘要、评论或职责等，不含文章正文）';

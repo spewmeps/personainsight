@@ -40,7 +40,7 @@
 | 接口专家领域 | domain、requester、request、response 为字符串；关联任务时带 task_id | `{"domain":"推理","requester":"平台组","request":"延迟优化咨询","response":"提供批处理方案"}` | 区分咨询方、问题与答复 |
 | 技术要素Owner | element、scope 为非空字符串 | `{"element":"推理引擎","scope":"架构设计"}` | 技术要素及职责范围 |
 | 加入的会战/突击队 | team、role、action 为非空字符串 | `{"team":"性能突击队","role":"成员","action":"性能验证"}` | 团队、角色及实际参与行为 |
-| 订阅品牌 | brand 非空字符串 | `{"brand":"技术社区"}` | 订阅事实 |
+| 订阅品牌/技术方向 | brand 或 direction 非空字符串 | `{"brand":"模型推理"}` | 持续关注，直到退订。兼容旧键 `订阅品牌` |
 | messages | 会话和消息 ID 为字符串；role 固定 user，consent 必须为布尔值 true，content 非空 | `{"session_id":"S1","message_id":"M1","role":"user","consent":true,"content":"以后优先给代码","occurred_at":"2026-12-24T10:00:00+08:00"}` | 仅传已授权的用户原话；long_term_preference 为可选布尔值，仅明确长期偏好才标 true |
 
 ### 1.2 完整快照示例
@@ -72,7 +72,7 @@
 | update_time | varchar(255) | 可空，默认当前时间转文本 | 必须有值 | `2026-12-24T11:05:00+08:00` | 行为行最后修改时间 |
 | is_flash | smallint | 可空，默认 0，限 0/1 | 写入方置 0 | `0` | 处理成功后由同步服务置 1 |
 | del_flag | smallint | 可空，默认 0，限 0/1 | 必填或用默认值 | `0` | 1 仅撤回本条行为 |
-| type | smallint | 可空，非空时范围 1～11 | 正常记录必填 | `1` | 决定 JSON 字段，见 2.1 |
+| type | smallint | 可空，非空时范围 1～12 | 正常记录必填 | `1` | 决定 JSON 字段，见 2.1 |
 | uni_entity_id | varchar(255) | 可空，最多 255 字符 | 正常记录必填，稳定非空字符串 | `ARTICLE_001` | 文章、任务、项目等业务实体 ID，不是行为 ID |
 | source_id | varchar(255) | 可空，最多 255 字符 | 选填 | `SRC_001` | 本机迁移扩展列，外部表没有此列时直接省略 |
 | entity_context | varchar(255) | 可空，最多 255 字符 | 正常记录必填，单个 JSON 对象文本 | `{"title":"推理优化","topic":"vLLM","occurred_at":"2026-12-23T10:00:00+08:00"}` | 示例仅说明编码方式，各类型完整字段见下表 |
@@ -94,6 +94,7 @@
 | 9 根技术领军/成员 | 必填 root、role、activity、contribution | `{"root":"推理引擎","role":"成员","activity":"性能优化","contribution":"完成调度验证","occurred_at":"2026-12-20T09:00:00+08:00"}` | 区分职务与实际贡献 |
 | 10 技术货架负责人 | 必填 shelf、asset、maintainer | `{"shelf":"推理组件货架","asset":"调度组件","maintainer":"组件负责人","occurred_at":"2026-12-20T09:00:00+08:00"}` | 分别为货架、资产和维护职责 |
 | 11 创新先锋 | 必填 subject、participation；按实提供 detail、outcome | `{"subject":"推理优化项目","detail":"完成引擎改造","participation":"项目成员","outcome":"候选","occurred_at":"2026-12-20T09:00:00+08:00"}` | 未公布结果时省略 outcome |
+| 12 报名 | activity 活动名称 | `{"activity":"推理研讨会"}` | 仅说明对该活动感兴趣 |
 
 ### 2.2 编码与长度
 

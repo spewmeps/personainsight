@@ -23,11 +23,13 @@ export default function UserPicker({
   onSelect,
   className,
   align = "end",
+  allowAll = false,
 }: {
   accounts?: (UserIdentity & { uid: string })[];
   uid?: string | null;
   onSelect: (uid: string) => void;
   className?: string;
+  allowAll?: boolean;
   align?: "start" | "end";
 }) {
   const [open, setOpen] = useState(false);
@@ -53,14 +55,16 @@ export default function UserPicker({
           type="button"
           className={className}
           aria-label="选择用户"
-          disabled={!accounts?.length}
+          disabled={!accounts || (!allowAll && !accounts.length)}
         >
           <span className="truncate">
-            {accounts?.length === 0
-              ? "暂无可选用户"
-              : uid
-                ? users.get(uid) || (accounts ? "未命名用户" : "加载中…")
-                : "选择用户"}
+            {allowAll && uid === ""
+              ? "全部用户"
+              : accounts?.length === 0
+                ? "暂无可选用户"
+                : uid
+                  ? users.get(uid) || (accounts ? "未命名用户" : "加载中…")
+                  : "选择用户"}
           </span>
           <ChevronDown size={16} />
         </Button>
@@ -83,6 +87,21 @@ export default function UserPicker({
           </div>
           <CommandList>
             <CommandEmpty>没有匹配的用户，请尝试其他姓名或 W3ID</CommandEmpty>
+            {allowAll && !term && (
+              <CommandItem
+                value="all"
+                onSelect={() => {
+                  setOpen(false);
+                  setQuery("");
+                  onSelect("");
+                }}
+              >
+                全部用户
+                {uid === "" && (
+                  <Check size={16} className="ml-auto" aria-label="已选" />
+                )}
+              </CommandItem>
+            )}
             {matches.map(([id, name]) => (
               <CommandItem
                 key={id}

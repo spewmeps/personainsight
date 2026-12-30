@@ -141,7 +141,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <div class="layer"><div><b>观察 · 22</b><em>observation</em></div><div>规则或受限摘要形成的判断，例如“近 14 天曾 2 次检索负载均衡”。同一方向可以产生多条观察。</div></div>
 <div class="layer"><div><b>画像 · 4</b><em>profile</em></div><div>按用途汇总为身份与能力、兴趣与关注、当前工作与目标、个人偏好。证据不足的字段可以缺席。</div></div>
 </div><p>写入时附带来源、证据数、证据引用摘要、更新时间和版本。完整来源 ID 保存在发布清单中。<code>updated_time</code> 指加工时间，不能用来回答“这件事发生在哪天”。</p>
-<h3 id="sample-data" class="topic"><i>3.2</i>22 类来源、2 类记忆、8 个观察方向与 4 份画像</h3>
+<h3 id="sample-data" class="topic"><i>3.2</i>23 类来源、2 类记忆、8 个观察方向与 4 份画像</h3>
 <p>以下是模拟用户张三（100001）的扩展集快照，固定在 2026 年 12 月 22 日中午。页面离线可读，后续同步不会自动更新这些数字。来源表中的 1,391 条活动加上 1 条基本资料，合计 1,392 条事实。</p>
 <div class="stats"><div><b>22</b>活动类别</div><div><b>4</b>证据分组</div><div><b>8</b>观察方向</div><div><b>4</b>已发布画像</div></div>
 <div class="filters"><label>按证据分组筛选　<select id="scope"><option value="">全部来源</option>
@@ -159,7 +159,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <tr data-groups="expertise work"><td>11</td><td>接口专家领域</td><td>60</td><td>12</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
 <tr data-groups="expertise"><td>12</td><td>擅长领域</td><td>60</td><td>60</td><td>365 天</td><td>能力与身份认知</td></tr>
 <tr data-groups="reading"><td>13</td><td>关注的技术要素</td><td>73</td><td>73</td><td>按状态</td><td>兴趣认知</td></tr>
-<tr data-groups="reading dialogue"><td>14</td><td>订阅品牌</td><td>54</td><td>54</td><td>按状态</td><td>兴趣认知、偏好认知</td></tr>
+<tr data-groups="reading dialogue"><td>14</td><td>订阅品牌/技术方向</td><td>54</td><td>54</td><td>按状态</td><td>兴趣认知、偏好认知</td></tr>
 <tr data-groups="expertise work"><td>15</td><td>加入的会战/突击队</td><td>72</td><td>4</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
 <tr data-groups="expertise work"><td>16</td><td>技术要素Owner</td><td>60</td><td>60</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
 <tr data-groups="expertise work"><td>17</td><td>难题揭榜</td><td>60</td><td>48</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
@@ -168,6 +168,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <tr data-groups="expertise work"><td>20</td><td>技术货架负责人</td><td>60</td><td>4</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
 <tr data-groups="expertise"><td>21</td><td>创新先锋</td><td>52</td><td>52</td><td>长期保留</td><td>能力与身份认知</td></tr>
 <tr data-groups="expertise work"><td>22</td><td>所在部门</td><td>60</td><td>1</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
+<tr data-groups="reading"><td>23</td><td>报名</td><td>0</td><td>0</td><td>30 天</td><td>兴趣认知</td></tr>
 </tbody></table></div><p class="factline">“有效”统计 active 状态，尚未应用摘要抽样。分组表示允许引用的范围，同一来源可支持多个分组。来源获准也不保证当前生成规则会采用它。</p>
 <p>有效事实分别支持明确关注、长期偏好和行为观察。明确关注与技术兴趣汇入兴趣画像，长期偏好与内容、交互偏好汇入个人偏好。基本资料、实践、成果、分工和相关协作说明身份与能力，职责和在办任务说明当前工作。</p>
 <h3 id="directions">四组证据与八个方向</h3><div class="scopes">
@@ -212,7 +213,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <h3 class="topic" id="s3"><i>3.4</i>记忆归纳与画像更新</h3>
 <p>主流程由站点构造结论和来源引用。Fact 通过批量接口写入，每批最多 10 条，最多 3 个并发批次。其他新结论调用 Mem0 时使用 <code>infer=False</code>，避免对既有结论再次提炼。独立的 <code>infer</code> 命令才用于评估 Mem0 原生推理。</p>
 <div class="scroll"><table><thead><tr><th>处理对象</th><th>使用什么证据</th><th>控制条件</th></tr></thead><tbody>
-<tr><td>明确关注</td><td>07、13、14、18 和有效主题关系</td><td>完整保留有效关注。订阅只代表品牌，授权消息须有本人明确意愿。05 发布概述、06 分享和 08 评论不提取记忆。</td></tr>
+<tr><td>明确关注</td><td>07、13、14、18 和有效主题关系</td><td>完整保留有效关注。订阅表示持续关注相应方向，授权消息须有本人明确意愿。05 发布概述、06 分享和 08 评论不提取记忆。</td></tr>
 <tr><td>推断兴趣</td><td>近 30 天持续浏览且有有效收藏</td><td>排除明确关注项，按浏览与收藏的衰减权重求和取前 6 项。收藏有效 180 天，兴趣计算只取近 30 天。</td></tr>
 <tr><td>当前工作摘要</td><td>揭榜、提问、搜索、咨询、团队、Owner、货架与部门</td><td>排除纯偏好消息，混合表达须有实际任务证据。要求引用输入编号，过滤部分已完成措辞，最多保留 160 字。</td></tr>
 <tr><td>交互偏好摘要</td><td>提问、浏览、收藏、点赞、分享与订阅</td><td>单条证据须为明确长期偏好候选，同篇重复动作不算独立证据。最多保留 150 字。</td></tr>

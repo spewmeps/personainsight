@@ -2,8 +2,10 @@
 
 import json
 import os
+from collections import defaultdict
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -11,7 +13,8 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from personainsight.core.config import ACCOUNTS, TZ, digest, encode
+from personainsight.core.config import ACCOUNTS, TZ, digest, encode, timestamp
+from personainsight.engine.compute import snapshot_version
 from personainsight.engine.knowledge import LEVELS, restore
 from personainsight.engine.lifecycle.policy import category, deadline
 from personainsight.engine.observations import CATEGORIES, catalog
@@ -28,8 +31,10 @@ from personainsight.repositories.console import (
 from personainsight.repositories.database import owner_id, transaction
 from personainsight.security.identity import require_admin
 from personainsight.services.overview import (
+    REGISTERED_USERS,
     detail_requested,
     overview_entries,
+    registered_args,
     user_totals,
 )
 from personainsight.services.site import Site
@@ -90,6 +95,84 @@ def registry():
             yield uid, user, data, f"{uid}-{data}-{scope[:16]}"
 
 
+def visible_identity(raw, blocked, revoked, *, department=False):
+    identity = json.loads(raw or "{}")
+    if identity.get("article_id") in json.loads(revoked or "[]"):
+        return {}
+    if block_filter(json.loads(blocked or "[]"))(encode(identity)):
+        return {}
+    result = display_identity(identity)
+    if department and isinstance(identity.get("department"), str):
+        result["department"] = identity["department"].strip()
+    return result
+
+
+@router.get("/account-search")
+def account_search(
+    uid: Annotated[str, Query(max_length=64)] = "",
+    q: Annotated[str, Query(max_length=128)] = "",
+):
+    """Resolve one selected account or search a bounded set of extended identities."""
+    uid, q = uid.strip(), q.strip()
+    if not uid and not q:
+        return {"accounts": []}
+    tenant = os.getenv("MEM0_TENANT", "demo")
+    scope = digest([tenant, "extended", None])
+    aliases = {value: name for name, value in ACCOUNTS.items()}
+    prefix = scope + ":"
+    if uid:
+        where = "i.owner_id = %s"
+        args = [owner_id(scope, ACCOUNTS.get(uid, uid))]
+    else:
+        where = """i.owner_id LIKE %s AND (
+            i.owner_id = %s OR strpos(lower(r.body::json->>'name'),lower(%s))>0
+            OR strpos(lower(r.body::json->>'w3id'),lower(%s))>0)"""
+        args = [prefix + "%", owner_id(scope, q), q, q]
+    registered = "k.owner_id IS NOT NULL"
+    if aliases:
+        registered += " OR i.owner_id IN %s"
+        args.append(tuple(owner_id(scope, a) for a in aliases))
+    args.append(owner_id(scope, q))
+    with transaction() as cur:
+        cur.execute(
+            f"""SELECT i.owner_id,i.value,r.body,b.value,v.value
+                FROM spark_persona_core_sync_user_state i
+                LEFT JOIN spark_persona_core_sync_user_state k
+                  ON k.owner_id=i.owner_id AND k.key='spark_keys'
+                LEFT JOIN spark_persona_core_source_record r
+                  ON r.owner_id=i.owner_id AND r.id='profile:P01:v1'
+                LEFT JOIN spark_persona_core_sync_user_state b
+                  ON b.owner_id=i.owner_id AND b.key='blocked'
+                LEFT JOIN spark_persona_core_sync_user_state v
+                  ON v.owner_id=i.owner_id AND v.key='revoked'
+                WHERE i.key='instance' AND {where} AND ({registered})
+                ORDER BY CASE WHEN i.owner_id=%s THEN 0 ELSE 1 END, i.owner_id
+                LIMIT 10""",
+            tuple(args),
+        )
+        accounts = []
+        for owner, instance, raw, blocked, revoked in cur:
+            key = owner[len(prefix) :]
+            identity = visible_identity(raw, blocked, revoked)
+            if (
+                not uid
+                and key != q
+                and not any(q.casefold() in v.casefold() for v in identity.values())
+            ):
+                continue
+            token = digest([tenant, "extended", key, json.loads(instance)])
+            accounts.append(
+                {
+                    "uid": key,
+                    "user": aliases.get(key, key),
+                    "dataset": "extended",
+                    "subject": f"{key}-extended-{token[:16]}",
+                    **identity,
+                }
+            )
+    return {"accounts": accounts}
+
+
 @router.get("/options")
 def options():
     accounts = [
@@ -114,12 +197,7 @@ def options():
                 (tuple(by_owner),),
             )
             for owner, raw, blocked, revoked in cur:
-                identity = json.loads(raw)
-                if identity.get("article_id") in json.loads(revoked or "[]"):
-                    continue
-                if block_filter(json.loads(blocked or "[]"))(encode(identity)):
-                    continue
-                by_owner[owner].update(display_identity(identity))
+                by_owner[owner].update(visible_identity(raw, blocked, revoked))
     return {"accounts": accounts, "sources": list(CATEGORIES) + ["基本信息"]}
 
 
@@ -168,17 +246,172 @@ def demo_row(match, now):
         return user_row(site, now)
 
 
+def current_indexes(cur, now):
+    """Check publication versions in bulk, without loading every user's evidence."""
+    tenant = os.getenv("MEM0_TENANT", "demo")
+    scope = digest([tenant, "extended", None])
+    prefix = scope + ":"
+    demos = {owner_id(scope, uid): name for name, uid in ACCOUNTS.items()}
+    cur.execute(
+        """SELECT i.owner_id,i.value,p.value::json->>'version',
+                  (p.value::json->'summary_inputs'->'profiles') IS NULL,
+                  coalesce((SELECT max(event_no) FROM spark_persona_core_source_change_log l
+                            WHERE l.owner_id=i.owner_id),0)
+           FROM spark_persona_core_sync_user_state i
+           JOIN spark_persona_core_sync_user_state p ON p.owner_id=i.owner_id AND p.key='published'
+           WHERE i.key='instance' AND i.owner_id LIKE %s AND p.value<>'null'
+             AND (i.owner_id IN %s OR EXISTS (SELECT 1 FROM spark_persona_core_sync_user_state k
+                  WHERE k.owner_id=i.owner_id AND k.key='spark_keys'))""",
+        (prefix + "%", tuple(demos) or ("",)),
+    )
+    candidates = cur.fetchall()
+    if not candidates:
+        return {}
+    cur.execute(
+        """SELECT owner_id,key,value FROM spark_persona_core_sync_user_state
+           WHERE owner_id IN %s AND key IN ('blocked','revoked','withdrawn','clock','spark_articles','sync_clock')""",
+        (tuple(row[0] for row in candidates),),
+    )
+    settings = defaultdict(dict)
+    for owner, key, value in cur:
+        settings[owner][key] = json.loads(value)
+    matches = {}
+    for owner, raw, version, legacy, mark in candidates:
+        uid = owner[len(prefix) :]
+        token = digest([tenant, "extended", uid, json.loads(raw)])
+        subject = f"{uid}-extended-{token[:16]}"
+        match = (uid, demos.get(owner, uid), "extended", subject)
+        state = settings[owner]
+        clock = state.get("sync_clock", {})
+        if state.get("spark_articles") is None or "mark" not in clock:
+            # Fixture accounts and older publications reconstruct their own clock.
+            with registered_site(match) as site:
+                if site.publication_current(site.get("published")):
+                    matches[subject] = match
+            continue
+        if clock["mark"] != mark:
+            continue
+        fixed = os.getenv("DEMO_AS_OF") or state.get("clock")
+        snapshot = SimpleNamespace(
+            subject=subject, articles=state["spark_articles"], get=state.get
+        )
+        if version == snapshot_version(
+            snapshot,
+            mark,
+            timestamp(fixed) if fixed else now,
+            clock.get("edges", {}),
+            legacy=legacy,
+        ):
+            matches[subject] = match
+    return matches
+
+
+def index_totals(now):
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    with transaction() as cur:
+        cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        matches = current_indexes(cur, now)
+        if not matches:
+            return {"total": 0, "today": 0}
+        sql, args = index_sql(matches, "", "")
+        cur.execute(
+            "SELECT count(*),count(CASE WHEN created_at >= %s AND created_at < %s THEN 1 END) FROM ("
+            + sql
+            + ") indexes",
+            [midnight, midnight + timedelta(days=1), *args],
+        )
+        total, today = cur.fetchone()
+    return {"total": total, "today": today}
+
+
 @router.get("/user-totals")
 def totals():
     taxonomy = catalog()
+    summary = user_totals(os.getenv("MEM0_TENANT", "demo"))
     return {
-        **user_totals(os.getenv("MEM0_TENANT", "demo")),
+        **summary,
+        "indexes": index_totals(summary["as_of"]),
         "taxonomy": {
             "sources": len(taxonomy["sources"]),
             "groups": len(taxonomy["groups"]),
             "directions": sum(len(g["directions"]) for g in taxonomy["groups"]),
             "profiles": len(taxonomy["models"]),
         },
+    }
+
+
+@router.get("/user-list")
+def user_list(
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    scope: Literal["all", "synced", "pending", "failed"] = "all",
+    q: Annotated[str, Query(max_length=256)] = "",
+    start: date | None = None,
+    end: date | None = None,
+):
+    """List registered users independently of the activity snapshot refresh."""
+    if start and end and start > end:
+        raise HTTPException(400, "开始日期不能晚于结束日期")
+    tenant = os.getenv("MEM0_TENANT", "demo")
+    now = datetime.now(TZ)
+    term = q.strip().casefold()
+    counts = dict.fromkeys(("synced", "pending", "failed"), 0)
+    result = []
+    filtered = 0
+    offset = (page - 1) * page_size
+    with transaction() as cur:
+        cur.execute(
+            """SELECT u.owner_id,u.joined,u.status,u.error_message,u.task_version,
+                      r.body,b.value,v.value FROM ("""
+            + REGISTERED_USERS
+            + """) u
+               LEFT JOIN spark_persona_core_source_record r ON r.owner_id=u.owner_id AND r.id='profile:P01:v1'
+               LEFT JOIN spark_persona_core_sync_user_state b ON b.owner_id=u.owner_id AND b.key='blocked'
+               LEFT JOIN spark_persona_core_sync_user_state v ON v.owner_id=u.owner_id AND v.key='revoked'
+               ORDER BY u.joined DESC NULLS LAST,u.owner_id""",
+            registered_args(tenant),
+        )
+        for owner, first, status, error, version, raw, blocked, revoked in cur:
+            joined = first.astimezone(TZ) if first and first <= now else None
+            if (start and (not joined or joined.date() < start)) or (
+                end and (not joined or joined.date() > end)
+            ):
+                continue
+            uid = owner.split(":", 1)[1]
+            identity = (
+                visible_identity(raw, blocked, revoked, department=True)
+                if term
+                else None
+            )
+            if term and term not in " ".join([uid, *identity.values()]).casefold():
+                continue
+            counts[status] += 1
+            if scope != "all" and status != scope:
+                continue
+            filtered += 1
+            if offset < filtered <= offset + page_size:
+                result.append(
+                    {
+                        "uid": uid,
+                        "joined": joined,
+                        "sync": status,
+                        "error": error if status == "failed" else None,
+                        "task": version,
+                        **(
+                            identity
+                            if identity is not None
+                            else visible_identity(
+                                raw, blocked, revoked, department=True
+                            )
+                        ),
+                    }
+                )
+    return {
+        "as_of": now,
+        "counts": counts,
+        "total": sum(counts.values()),
+        "filtered_total": filtered,
+        "users": result,
     }
 
 
@@ -253,6 +486,32 @@ def overview(request: Request, uid: str, dataset: Dataset = "extended"):
         }
 
 
+def index_sql(subjects, level, semantic):
+    score = ""
+    args = []
+    if semantic:
+        memory = get_memory_instance()
+        vector = memory.embedding_model.embed(semantic, "search")
+        score = f",{memory.vector_store.similarity_sql} AS similarity"
+        args.append(memory.vector_store.vector(vector))
+    sql = f"""SELECT subject,id,payload->>'knowledge_level' AS kind,payload->>'status' AS state,
+        payload->>'data' AS content,(payload->>'created_at')::timestamptz AS created_at,
+        (payload->>'updated_at')::timestamptz AS updated_at,
+        coalesce(payload->>'occurred_at',payload->>'evidence_end_at')::timestamptz AS event_at,
+        payload->>'direction' AS direction,payload{score} FROM {table()} WHERE subject IN %s AND (payload->>'write_key') IS NOT NULL"""
+    args.append(tuple(subjects))
+    if level:
+        sql += " AND payload->>'knowledge_level'=%s"
+        args.append(level)
+    return sql, args
+
+
+def source_matches(site, claims, sources):
+    docs = site.visible()
+    keys = {k for k, r in docs.items() if (category(r) or "基本信息") in sources}
+    return tuple(mid for mid, c in claims.items() if keys.intersection(c["refs"]))
+
+
 def query_data(site, view, level, sources, semantic=""):
     claims = None
     if view == "messages":
@@ -263,33 +522,10 @@ def query_data(site, view, level, sources, semantic=""):
         sql, args = source_sql(site, view)
     else:
         claims = published(site)
-        score = ""
-        args = []
-        if semantic:
-            memory = get_memory_instance()
-            vector = memory.embedding_model.embed(semantic, "search")
-            score = f",{memory.vector_store.similarity_sql} AS similarity"
-            args.append(memory.vector_store.vector(vector))
-        sql = f"""SELECT id,payload->>'knowledge_level' AS kind,payload->>'status' AS state,
-            payload->>'data' AS content,(payload->>'created_at')::timestamptz AS created_at,
-            (payload->>'updated_at')::timestamptz AS updated_at,
-            coalesce(payload->>'occurred_at',payload->>'evidence_end_at')::timestamptz AS event_at,
-            payload->>'direction' AS direction,payload{score} FROM {table()} WHERE subject=%s AND (payload->>'write_key') IS NOT NULL"""
-        args.append(site.subject)
-        level = LEVEL.get(view, level)
-        if level:
-            sql += " AND payload->>'knowledge_level'=%s"
-            args.append(level)
+        sql, args = index_sql([site.subject], LEVEL.get(view, level), semantic)
         if sources:
-            docs = site.visible()
-            keys = {
-                k for k, r in docs.items() if (category(r) or "基本信息") in sources
-            }
-            matches = tuple(
-                mid for mid, c in claims.items() if keys.intersection(c["refs"])
-            )
             sql += " AND id IN %s"
-            args.append(matches or ("",))
+            args.append(source_matches(site, claims, sources) or ("",))
     return sql, args, claims
 
 
@@ -357,6 +593,7 @@ def records(
     limit: int = Query(20, ge=1, le=250),
     item: str = "",
     sync_state: str = "",
+    all_users: bool = False,
     semantic: bool = False,
     threshold: float = Query(0, ge=0, le=1),
 ):
@@ -364,21 +601,37 @@ def records(
     if end == date.max:
         end = None
     if (
-        view not in VIEWS
+        (all_users and (view != "memories" or uid or item or dataset != "extended"))
+        or view not in VIEWS
         or (start and end and start > end)
         or (level and level not in LEVELS)
     ):
         raise HTTPException(400, "查询条件不正确")
-    with account(request, uid, dataset) as site:
+    with transaction() if all_users else account(request, uid, dataset) as context:
         by_score = semantic and keyword.strip() and view in (*LEVEL, "memories")
-        sql, args, claims = query_data(
-            site, view, level, source, keyword if by_score else ""
-        )
+        query = keyword if by_score else ""
+        site = None if all_users else context
+        if all_users:
+            context.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            matches = current_indexes(context, datetime.now(TZ))
+            if not matches:
+                return {"count": 0, "results": []}
+            sql, args = index_sql(matches, level, query)
+            claims = None
+            if source:
+                ids = []
+                for match in matches.values():
+                    with registered_site(match) as owner:
+                        ids.extend(source_matches(owner, published(owner), source))
+                sql += " AND id IN %s"
+                args.append(tuple(ids) or ("",))
+        else:
+            sql, args, claims = query_data(site, view, level, source, query)
         filters = ["1=1"]
         raw = view in ("sources", "timeline", "archive")
         if (
             clock == "event_at"
-            and not (raw or claims is not None or view == "messages")
+            and not (raw or all_users or claims is not None or view == "messages")
             or clock == "updated_at"
             and view in ("pending", "audits", "messages")
         ):
@@ -432,8 +685,19 @@ def records(
                 [*args, limit, offset],
             )
             result = rows(cur)
+        if all_users:
+            grouped = defaultdict(list)
+            for row in result:
+                grouped[row.pop("subject")].append(row)
+            for subject, items in grouped.items():
+                with registered_site(matches[subject]) as owner:
+                    manifest = published(owner)
+                    for row in items:
+                        verified(row["id"], row.pop("payload"), manifest)
+                        row["uid"] = owner.uid
         for row in result:
             if claims is not None:
+                row.pop("subject", None)
                 p = row.pop("payload")
                 verified(row["id"], p, claims)
                 if view == "notes" and p.get("memory_sources"):

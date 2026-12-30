@@ -123,6 +123,13 @@ def observations(site, docs, topics, part, review_history, blocked, *, rule):
             )
         emit(text, item["refs"], item.get("topic"), expert)
     if calc == "technical_interest":
+        registrations = defaultdict(list)
+        for key in by["报名"]:
+            activity = docs[key].get("activity")
+            if isinstance(activity, str) and activity.strip():
+                registrations[activity.strip()].append(key)
+        for activity, refs in registrations.items():
+            emit(f"用户报名了「{activity}」，对该活动感兴趣。", refs, activity)
         for topic, refs, explicit in topics:
             if explicit:
                 continue

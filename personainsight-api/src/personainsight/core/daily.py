@@ -14,6 +14,8 @@ SUBJECTS = {
     "接口专家领域": "domain",
     "擅长领域": "skill",
     "订阅品牌": "brand",
+    "订阅品牌/技术方向": "brand",
+    "报名": "activity",
     "加入的会战/突击队": "team",
     "技术要素Owner": "element",
     "难题揭榜": "challenge",

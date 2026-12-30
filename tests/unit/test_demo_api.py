@@ -225,6 +225,7 @@ class DemoApiTests(TestCase):
         ):
             cli.main(cli.Diagnostics(()))
         tables.assert_called_once()
+        self.assertTrue(tables.call_args.kwargs["upgrade_v4"])
         ensure.assert_called_once()
         bootstrap.assert_called_once()
         self.assertTrue(ensure.call_args.kwargs["debug"])

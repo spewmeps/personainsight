@@ -10,6 +10,9 @@ import {
   ChevronRight,
   Compass,
   Fingerprint,
+  RefreshCw,
+  Clock3,
+  MessageSquareText,
   Search,
   SlidersHorizontal,
 } from "lucide-react";
@@ -18,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { tabs } from "./knowledge-tabs";
 import { profileText } from "./user-label";
-import UserPicker from "./user-picker";
+import AccountSearch, { findAccounts, type Account } from "./account-search";
 import {
   Sheet,
   SheetContent,
@@ -56,6 +59,7 @@ const syncStates: Record<string, string> = {
   superseded: "版本已过期",
 };
 type Catalog = {
+  focus_samples?: Record<string, string[]>;
   sync?: {
     state: string;
     priority: number | null;
@@ -151,7 +155,8 @@ const number = (n: number) => n.toLocaleString("zh-CN");
 function recordsTitle(r: RecordItem) {
   const b = r.body;
   return String(
-    b.title_at_event ||
+    (b.activity_type === "报名" && b.activity) ||
+      b.title_at_event ||
       b.content ||
       b.query ||
       b.title ||
@@ -192,35 +197,44 @@ function Records({ items }: { items: RecordItem[] }) {
   );
 }
 
-type Account = { uid: string; user: string; dataset: string; subject: string };
-
-export default function KnowledgeView({ level }: { level: Level }) {
+export default function KnowledgeView({
+  level: initialLevel,
+  overview = false,
+}: {
+  level: Level;
+  overview?: boolean;
+}) {
   const params = useSearchParams();
+  const dimension =
+    tabs.find(
+      (t) => t.level === (overview ? params.get("level") : initialLevel),
+    ) ?? tabs[0];
+  const level = dimension.level;
   const pathname = usePathname();
   const router = useRouter();
-  const [accounts, setAccounts] = useState<Account[]>();
-  const [failed, setFailed] = useState(false);
+  const [selected, setSelected] = useState<Account>();
+  const [lookup, setLookup] = useState<{
+    key: string;
+    account?: Account;
+    failed?: boolean;
+  }>();
+  const key = (params.get("uid") ?? params.get("user") ?? "").trim();
+  const [retry, setRetry] = useState(0);
+  const chosen = selected?.uid === key ? selected : undefined;
+  const current = lookup?.key === key ? lookup : undefined;
+  const account = chosen ?? current?.account;
   useEffect(() => {
+    if (!key || chosen) return;
     const controller = new AbortController();
-    api
-      .get<{ accounts: Account[] }>("/site/console/options", {
-        signal: controller.signal,
+    findAccounts({ uid: key }, controller.signal)
+      .then(([account]) => {
+        if (!controller.signal.aborted) setLookup({ key, account });
       })
-      .then(({ data }) =>
-        setAccounts(
-          data.accounts.filter((account) => account.dataset === "extended"),
-        ),
-      )
       .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) setLookup({ key, failed: true });
       });
     return () => controller.abort();
-  }, []);
-  const account = accounts?.find((item) =>
-    params.has("uid")
-      ? item.uid === params.get("uid")
-      : item.user === params.get("user"),
-  );
+  }, [key, chosen, retry]);
   const analysisUrl = (uid: string) => {
     const next = new URLSearchParams(params.toString());
     next.delete("user");
@@ -232,59 +246,212 @@ export default function KnowledgeView({ level }: { level: Level }) {
   useEffect(() => {
     if (canonical) router.replace(canonical, { scroll: false });
   }, [canonical, router]);
-  const uid = account?.uid ?? params.get("uid");
+  useEffect(() => {
+    if (!account) return;
+    try {
+      const previous = JSON.parse(
+        sessionStorage.getItem("site-filters") || "{}",
+      );
+      if (previous.uid !== account.uid)
+        sessionStorage.setItem(
+          "site-filters",
+          JSON.stringify({ ...previous, uid: account.uid }),
+        );
+    } catch {
+      /* The URL still identifies the current user. */
+    }
+  }, [account, overview]);
+  function select(person: Account) {
+    setSelected(person);
+    router.push(analysisUrl(person.uid), { scroll: false });
+  }
+  const loading = !!key && !current && !account;
   return (
     <>
-      <div className="mb-4 flex gap-4 text-sm">
+      <div className="mb-4 flex flex-wrap gap-4 text-sm">
+        {!overview && account && (
+          <Link
+            href={
+              "/dashboard/insights?" + new URLSearchParams({ uid: account.uid })
+            }
+          >
+            ← 个人全景
+          </Link>
+        )}
         <Link href="/dashboard/overview">← 用户总览</Link>
-        <Link
-          href={uid ? pathname + "?" + new URLSearchParams({ uid }) : pathname}
-        >
-          查看当前维度明细
-        </Link>
+        {account ? (
+          <Link
+            href={
+              "/dashboard/" +
+              dimension.path +
+              "?" +
+              new URLSearchParams({ uid: account.uid })
+            }
+          >
+            {!overview && level === "memory"
+              ? "查看记忆明细"
+              : "查看当前维度明细"}
+          </Link>
+        ) : (
+          <span className={styles.meta} aria-disabled="true">
+            查看当前维度明细
+          </span>
+        )}
       </div>
-      <section className={styles.workspace}>
-        <header className={styles.row}>
+      <section
+        className={styles.workspace}
+        data-level={level}
+        data-overview={overview || undefined}
+      >
+        <header className={styles.row + " " + styles.personHeader}>
           <div>
             <div className={styles.eyebrow}>
-              2012 网站 · {level === "source" ? "数据来源" : "记忆管理"}
+              {overview ? "个人全景" : dimension.label}
             </div>
-            <h1>从网站记录到用户画像</h1>
+            <AccountSearch
+              account={account}
+              loading={loading}
+              onSelect={select}
+            />
           </div>
-          <UserPicker
-            accounts={accounts}
-            uid={uid}
-            onSelect={(id) => router.push(analysisUrl(id), { scroll: false })}
-          />
         </header>
-        {failed ? (
-          <p role="alert">用户列表加载失败，请刷新重试。</p>
-        ) : !accounts ? (
-          <p role="status">正在读取用户列表…</p>
-        ) : !account ? (
-          <p role="alert">
-            {params.has("uid") || params.has("user")
-              ? "当前租户没有该用户，请重新选择。"
-              : "请选择要分析的用户。"}
-          </p>
-        ) : (
+        {account ? (
           <Panel
             key={[account.subject, level, params.get("group")].join(":")}
+            overview={overview}
             account={account}
             level={level}
             initial={params.get("group") || ""}
           />
+        ) : (
+          <>
+            <DimensionCards
+              level={level}
+              link={insightsUrl}
+              loading={loading}
+            />
+            {current ? (
+              <div role="alert" className={styles.lookupNotice}>
+                {current.failed ? (
+                  <>
+                    暂时无法读取该用户。
+                    <button
+                      onClick={() => {
+                        setLookup(undefined);
+                        setRetry((n) => n + 1);
+                      }}
+                    >
+                      重新加载
+                    </button>
+                  </>
+                ) : (
+                  "未找到该用户，请重新选择。"
+                )}
+              </div>
+            ) : null}
+          </>
         )}
       </section>
     </>
   );
 }
 
+function insightsUrl(path: string, uid?: string, group?: string) {
+  const params = new URLSearchParams();
+  if (uid) params.set("uid", uid);
+  params.set("level", tabs.find((t) => t.path === path)?.level ?? "source");
+  if (group) params.set("group", group);
+  return "/dashboard/insights?" + params;
+}
+
+function DimensionCards({
+  level,
+  cat,
+  link,
+  refresh,
+  loading,
+}: {
+  level: Level;
+  cat?: Catalog;
+  link: (path: string) => string;
+  refresh?: () => void;
+  loading?: boolean;
+}) {
+  const counts = cat
+    ? {
+        source: cat.sources.length,
+        memory: Object.keys(memoryLabels).length,
+        observation: cat.groups.flatMap((g) => g.directions).length,
+        profile: cat.models.length,
+      }
+    : null;
+  return (
+    <>
+      <div className={styles.row}>
+        <small>
+          {cat
+            ? "北京时间 · 每 15 秒检查同步状态，内容未变化时保留原更新时间"
+            : "北京时间 · 选择用户后显示同步状态和更新时间"}
+        </small>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!refresh}
+          onClick={refresh}
+        >
+          刷新
+        </Button>
+      </div>
+      <nav className={styles.steps}>
+        {tabs.map((t) => (
+          <Link
+            key={t.path}
+            aria-current={level === t.level ? "page" : undefined}
+            href={link(t.path)}
+          >
+            <t.icon size={18} />
+            <div>
+              <strong>{t.label}</strong>
+              <small>
+                {counts && cat ? (
+                  <>
+                    {counts[t.level]} {t.unit}
+                    {t.level === "source"
+                      ? ` · ${number(cat.count)} 条记录`
+                      : cat.published_counts &&
+                        ` · 已发布 ${number(cat.published_counts[t.level])} 条`}
+                  </>
+                ) : loading ? (
+                  "读取中…"
+                ) : (
+                  "暂无数据"
+                )}
+              </small>
+              <small>{t.desc}</small>
+              <LastUpdate
+                label={cat?.sync?.partial ? "部分同步" : "最近同步"}
+                value={cat?.sync?.completed_at}
+              />
+              <LastUpdate label="内容更新" value={cat?.updated_at?.[t.level]} />
+            </div>
+            <ArrowRight size={16} />
+          </Link>
+        ))}
+      </nav>
+      <p className={styles.explanation}>
+        网站记录经校验后可作为事实检索。用户记忆来自明确表达，行为观察来自分析推断。两者都可与基本资料一起用于生成画像。
+      </p>
+    </>
+  );
+}
+
 function Panel({
+  overview,
   account,
   level,
   initial,
 }: {
+  overview: boolean;
   account: Account;
   level: Level;
   initial: string;
@@ -330,14 +497,25 @@ function Panel({
             return;
           }
         }
-        const { data } = await api.get<Catalog>("/site/sources", opts);
+        const { data } = await api.get<Catalog>("/site/sources", {
+          ...opts,
+          params: {
+            user,
+            dataset,
+            preview_focus: level === "memory",
+          },
+        });
         if (controller.signal.aborted) return;
         if (data.subject !== subject) throw Error();
         setCat(data);
         setMatches(undefined);
         setMid("");
         setPub(undefined);
-        if (level !== "source" && data.sync?.state !== "running") {
+        if (
+          level !== "source" &&
+          data.sync?.state !== "running" &&
+          !(level === "memory" && data.published_counts === null)
+        ) {
           const response = await api.get<Publication>("/site/profile", {
             ...opts,
             params: { user, dataset, knowledge_level: level },
@@ -398,15 +576,27 @@ function Panel({
   }, [source, offset, user, dataset, cat]);
   if (!cat)
     return (
-      <p role="status">
-        {error || "正在读取来源…"}
-        {error && (
-          <Button variant="outline" onClick={() => setRefresh((n) => n + 1)}>
-            重试
-          </Button>
+      <>
+        {overview && (
+          <DimensionCards
+            level={level}
+            loading={!error}
+            link={(path) => insightsUrl(path, uid)}
+          />
         )}
-      </p>
+        <p role="status">
+          {error || "正在读取来源…"}
+          {error && (
+            <Button variant="outline" onClick={() => setRefresh((n) => n + 1)}>
+              重试
+            </Button>
+          )}
+        </p>
+      </>
     );
+  const pendingMemory =
+    level === "memory" &&
+    (cat.published_counts === null || cat.sync?.state === "running");
   const selectedGroup = cat.groups.find((g) => g.key === group);
   const groupNames = Object.fromEntries(cat.groups.map((g) => [g.key, g.name]));
   const filter = selectedGroup?.key || "";
@@ -414,17 +604,18 @@ function Panel({
   const sources = cat.sources.filter(
     (s) => !filter || s.groups.includes(filter),
   );
-  const counts = {
-    source: cat.sources.length,
-    memory: Object.keys(memoryLabels).length,
-    observation: cat.groups.flatMap((g) => g.directions).length,
-    profile: cat.models.length,
-  };
   const link = (path: string, key = "") =>
-    "/dashboard/" +
-    path +
-    "?" +
-    new URLSearchParams({ uid, analysis: "1", ...(key ? { group: key } : {}) });
+    overview
+      ? insightsUrl(path, uid, key)
+      : "/dashboard/" +
+        path +
+        "?" +
+        new URLSearchParams({
+          uid,
+          analysis: "1",
+          ...(path === "notes" ? { section: "memory" } : {}),
+          ...(key ? { group: key } : {}),
+        });
   const items = pub?.memories || {};
   const ids = (matches ?? Object.keys(items))
     .filter((id) => items[id])
@@ -499,74 +690,138 @@ function Panel({
           )}
         </span>
         <span className={styles.meta}>
-          {c.metadata.cross_article && <i>跨文章归纳</i>} {c.refs.length} 条来源{" "}
-          <ChevronRight size={14} />
+          {c.metadata.cross_article && <i>跨文章归纳</i>} {c.refs.length} 条
+          {level === "memory" ? "证据" : "来源"} <ChevronRight size={14} />
         </span>
       </button>
     );
   }
   return (
     <>
-      <div className={styles.row}>
-        <small>
-          北京时间 · 每 15 秒检查同步状态，内容未变化时保留原更新时间
-        </small>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setRefresh((n) => n + 1)}
-        >
-          刷新
-        </Button>
-      </div>
-      <nav className={styles.steps}>
-        {tabs.map((t) => (
-          <Link
-            key={t.path}
-            aria-current={level === t.level ? "page" : undefined}
-            href={link(t.path)}
-          >
-            <t.icon size={18} />
-            <div>
-              <strong>{t.label}</strong>
-              <small>
-                {counts[t.level]} {t.unit}
-                {t.level === "source"
-                  ? ` · ${number(cat.count)} 条记录`
-                  : cat.published_counts &&
-                    ` · 已发布 ${number(cat.published_counts[t.level])} 条`}
-              </small>
-              <small>{t.desc}</small>
+      {!overview && level === "memory" ? (
+        <>
+          <div className={styles.memoryNav}>
+            <nav aria-label="分析维度">
+              {tabs.map((t) => (
+                <Link
+                  key={t.path}
+                  href={link(t.path)}
+                  aria-current={level === t.level ? "page" : undefined}
+                >
+                  <t.icon size={16} />
+                  {t.label}
+                </Link>
+              ))}
+            </nav>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setRefresh((n) => n + 1)}
+            >
+              <RefreshCw size={14} />
+              刷新
+            </Button>
+          </div>
+          {pub && (
+            <div className={styles.memoryStatus}>
+              <span>截至 {cat.as_of.slice(0, 10)} · 已发布</span>
               <LastUpdate
-                label={cat.sync?.partial ? "部分同步" : "最近同步"}
-                value={cat.sync?.completed_at}
+                label="内容更新（北京时间）"
+                value={cat.updated_at?.memory}
               />
-              <LastUpdate label="内容更新" value={cat.updated_at?.[t.level]} />
             </div>
-            <ArrowRight size={16} />
-          </Link>
-        ))}
-      </nav>
-      <p className={styles.explanation}>
-        网站记录经校验后可作为事实检索。用户记忆来自明确表达，行为观察来自分析推断。两者都可与基本资料一起用于生成画像。
-      </p>
-      <div className={styles.context}>
-        截至 {cat.as_of.slice(0, 10)}　·　{number(cat.count)} 条网站记录　·　
-        {number(cat.active)} 条有效　·　基本资料单列
-      </div>
-      {cat.sync && (
-        <div className={styles.context} role="status">
-          {cat.sync.state === "succeeded" && cat.sync.partial
-            ? "部分同步，存在未处理的来源"
-            : (syncStates[cat.sync.state] ?? cat.sync.state)}
-          {cat.sync.priority !== null &&
-            ` · ${["优先处理", "常规同步", "维护对账"][cat.sync.priority]}`}
-          {" · 未确认变更 "}
-          {number(cat.sync.unconfirmed)} 条
-          {cat.sync.state === "retry_wait" &&
-            ` · 第 ${cat.sync.attempt} 次失败，最早于 ${new Date(cat.sync.next_retry * 1000).toLocaleString()} 重试`}
-          {cat.sync.error && ` · ${cat.sync.error}`}
-        </div>
+          )}
+        </>
+      ) : (
+        <>
+          <DimensionCards
+            level={level}
+            cat={cat}
+            link={link}
+            refresh={() => setRefresh((n) => n + 1)}
+          />
+          <div className={styles.context}>
+            截至 {cat.as_of.slice(0, 10)}　·　{number(cat.count)}{" "}
+            条网站记录　·　
+            {number(cat.active)} 条有效　·　基本资料单列
+          </div>
+          {cat.sync && (
+            <div className={styles.context} role="status">
+              {cat.sync.state === "succeeded" && cat.sync.partial
+                ? "部分同步，存在未处理的来源"
+                : (syncStates[cat.sync.state] ?? cat.sync.state)}
+              {cat.sync.priority != null &&
+                cat.sync.priority >= 0 &&
+                cat.sync.priority < 3 &&
+                ` · ${["优先处理", "常规同步", "维护对账"][cat.sync.priority]}`}
+              {" · 未确认变更 "}
+              {number(cat.sync.unconfirmed)} 条
+              {cat.sync.state === "retry_wait" &&
+                ` · 第 ${cat.sync.attempt} 次失败，最早于 ${new Date(cat.sync.next_retry * 1000).toLocaleString()} 重试`}
+              {cat.sync.error && ` · ${cat.sync.error}`}
+            </div>
+          )}
+        </>
+      )}
+      {pendingMemory && !pub && (
+        <>
+          <div className={styles.pending} role="status">
+            <Clock3 size={18} />
+            <div>
+              <strong>
+                {cat.sync?.state === "running"
+                  ? "正在同步用户记忆"
+                  : "当前版本的记忆尚未发布"}
+              </strong>
+              <p>
+                下方展示网站原始记录。发布后，这里会显示明确关注、长期偏好及对应证据。
+              </p>
+            </div>
+            <Link href={"/dashboard/jobs?" + new URLSearchParams({ uid })}>
+              查看同步任务 <ArrowRight size={14} />
+            </Link>
+          </div>
+          <div className={styles.row}>
+            <h2>
+              记忆来源<small>截至 {cat.as_of.slice(0, 10)}</small>
+            </h2>
+            <Link className={styles.sourceLink} href={link("sources")}>
+              查看全部来源 <ChevronRight size={14} />
+            </Link>
+          </div>
+          <div className={styles.sourceList}>
+            {cat.sources
+              .filter((s) => s.memory)
+              .map((s) => {
+                const samples = cat.focus_samples?.[s.name] ?? [];
+                return (
+                  <button
+                    key={s.id}
+                    disabled={!s.count}
+                    onClick={() => {
+                      setSource(s);
+                      setOffset(0);
+                    }}
+                  >
+                    <strong>{s.name}</strong>
+                    <span>
+                      {samples.length
+                        ? samples.map((v) => <span key={v}>{v}</span>)
+                        : !s.active
+                          ? "暂无有效记录"
+                          : s.id === 18
+                            ? "仅从获授权的本人消息中提取明确关注和长期偏好"
+                            : "查看有效记录"}
+                    </span>
+                    <small>
+                      {number(s.active)} 条有效 / 共 {number(s.count)} 条{" "}
+                      <ChevronRight size={15} />
+                    </small>
+                  </button>
+                );
+              })}
+          </div>
+        </>
       )}
       {error && <p role="alert">{error}</p>}
       {level === "source" ? (
@@ -654,7 +909,7 @@ function Panel({
               {level === "profile"
                 ? "心智模型"
                 : level === "memory"
-                  ? "用户记忆"
+                  ? "记忆内容"
                   : "认知与观察"}{" "}
               <small>
                 {matches ? "检索命中 " : ""}
@@ -672,7 +927,11 @@ function Panel({
               }}
             >
               <Input
-                placeholder="按语义检索当前层级"
+                placeholder={
+                  level === "memory"
+                    ? "搜索关注主题或偏好"
+                    : "按语义检索当前层级"
+                }
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -697,24 +956,30 @@ function Panel({
           {searchError && <p role="alert">{searchError}</p>}
           {matches && !ids.length && <p>没有匹配结果</p>}
           {level === "memory" ? (
-            <div className={styles.group}>
-              <div className={styles.inset}>
-                {!matches && !ids.length && (
-                  <p>当前用户暂无已发布的明确关注或长期偏好。</p>
-                )}
-                {Array.from(new Set(ids.map((id) => items[id].field))).map(
-                  (field) => (
-                    <div className={styles.direction} key={field}>
-                      <strong>{memoryLabels[field] || field}</strong>
-                      <div>
-                        {ids
-                          .filter((id) => items[id].field === field)
-                          .map(evidenceRow)}
-                      </div>
-                    </div>
-                  ),
-                )}
-              </div>
+            <div className={styles.memoryGrid}>
+              {Object.entries(memoryLabels).map(([field, label]) => {
+                const keys = ids.filter((id) => items[id].field === field);
+                const Icon =
+                  field === "interests" ? Compass : MessageSquareText;
+                if (matches && !keys.length) return null;
+                return (
+                  <section key={field}>
+                    <h3>
+                      <Icon size={18} />
+                      {label}
+                      <small>{keys.length} 条</small>
+                    </h3>
+                    {!keys.length && (
+                      <p>
+                        {field === "interests"
+                          ? "暂无明确关注。可从关注、订阅和授权消息中提取。"
+                          : "暂无长期偏好。用户可在授权对话中明确说明希望长期采用的回答方式。"}
+                      </p>
+                    )}
+                    {keys.map(evidenceRow)}
+                  </section>
+                );
+              })}
             </div>
           ) : level === "profile" ? (
             <div className={styles.models}>
@@ -862,7 +1127,30 @@ function Panel({
           )}
         </>
       ) : (
-        !error && <p>正在核验已发布记忆…</p>
+        !error && !pendingMemory && <p>正在核验已发布记忆…</p>
+      )}
+      {!overview && level === "memory" && (
+        <details className={styles.syncDetails}>
+          <summary>
+            同步详情 ·{" "}
+            {cat.sync?.partial
+              ? "部分同步"
+              : (syncStates[cat.sync?.state ?? ""] ?? "暂无状态")}{" "}
+            · {number(cat.sync?.unconfirmed ?? 0)} 条未确认变更
+          </summary>
+          <LastUpdate
+            label="最近同步（北京时间）"
+            value={cat.sync?.completed_at}
+          />
+          <p>
+            {number(cat.count)} 条网站记录，其中 {number(cat.active)} 条有效。每
+            15 秒检查同步状态。
+          </p>
+          {cat.sync?.error && <p>{cat.sync.error}</p>}
+          <Link href={"/dashboard/jobs?" + new URLSearchParams({ uid })}>
+            查看同步任务
+          </Link>
+        </details>
       )}
       <Sheet
         open={!!source || !!current}
@@ -924,17 +1212,17 @@ function Panel({
               <p className="my-4 text-sm leading-6">
                 {profileText(current.text, uid)}
               </p>
-              <code className="text-xs break-all text-muted-foreground">
-                Mem0 ID · {mid}
-                <br />
-                证据集 · {current.metadata.evidence_ref}
-              </code>
               <Records
                 items={current.refs.map((id) => ({
                   id,
                   body: pub.documents[id],
                 }))}
               />
+              <code className="text-xs break-all text-muted-foreground">
+                Mem0 ID · {mid}
+                <br />
+                证据集 · {current.metadata.evidence_ref}
+              </code>
             </>
           )}
         </SheetContent>

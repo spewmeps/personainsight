@@ -28,3 +28,40 @@ class UserPickerTests(TestCase):
         self.assertEqual(
             [a.get("name") for a in accounts], ["张三", None, None, None, None]
         )
+
+    @patch.object(console, "transaction")
+    def test_blank_search_does_not_load_accounts(self, transaction):
+        self.assertEqual(console.account_search(q="  "), {"accounts": []})
+        transaction.assert_not_called()
+
+    @patch.dict("os.environ", {"MEM0_TENANT": "tenant-a"})
+    @patch.object(console, "transaction")
+    @patch.object(console, "registry", side_effect=AssertionError("full registry"))
+    def test_bounded_search_and_current_account(self, registry, transaction):
+        scope = console.digest(["tenant-a", "extended", None])
+        cur = transaction.return_value.__enter__.return_value
+        cur.__iter__.return_value = [
+            (
+                console.owner_id(scope, "1"),
+                '"v1"',
+                '{"name":"张三","w3id":"A01"}',
+                None,
+                None,
+            ),
+            (console.owner_id(scope, "2"), '"v2"', '{"name":"张四"}', '["张四"]', None),
+            (
+                console.owner_id(scope, "3"),
+                '"v3"',
+                '{"name":"张五","article_id":"x"}',
+                None,
+                '["x"]',
+            ),
+        ]
+        result = console.account_search(q="张")["accounts"]
+        self.assertEqual([r["uid"] for r in result], ["1"])
+        sql, args = cur.execute.call_args.args
+        self.assertIn("LIMIT 10", sql)
+        self.assertEqual(args[0], scope + ":%")
+        cur.__iter__.return_value = cur.__iter__.return_value[:1]
+        self.assertEqual(console.account_search(uid="1")["accounts"], result)
+        self.assertEqual(cur.execute.call_args.args[1][0], console.owner_id(scope, "1"))

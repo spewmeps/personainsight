@@ -1,6 +1,6 @@
 # PersonaInsight
 
-[22 类来源、2 类记忆、4 组 8 个方向与画像映射](docs/design/memory-profile-design.md)
+[23 类来源、2 类记忆、4 组 8 个方向与画像映射](docs/design/memory-profile-design.md)
 
 [安装指南](docs/deployment/install.md) · [GaussDB 驱动验证](docs/deployment/gaussdb-driver.md) · [首次建表 SQL](db/init.sql) · [统一配置模板](.env.example) · [双服务部署](docs/deployment/compose.md) · [工具清单](docs/api/tools.md) · [本地 Agent 调试](example/README.md)
 
@@ -13,7 +13,7 @@ PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画�
 
 ## 首次安装与建表
 
-数据库文件集中在根目录 [db/](db/README.md)。**一次创建全部 30 张表用 [db/init_all.sql](db/init_all.sql)**，DBA 可单独复制执行。仅安装 28 张应用表时使用 [db/init.sql](db/init.sql)。通过 Compose 安装时，后端第一次启动会按 `.env` 配置自动建表，通常只需 `make build` 和 `make up`。
+数据库文件集中在根目录 [db/](db/README.md)。**一次创建全部 31 张表用 [db/init_all.sql](db/init_all.sql)**，DBA 可单独复制执行。仅安装 29 张应用表时使用 [db/init.sql](db/init.sql)。通过 Compose 安装时，后端第一次启动会按 `.env` 配置自动建表，通常只需 `make build` 和 `make up`。
 
 | 用途 | 入口 |
 |---|---|

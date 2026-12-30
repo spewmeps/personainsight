@@ -1,6 +1,6 @@
 # 2012 网站的记录级变更与记忆发布
 
-[22 类来源、2 类记忆、4 组 8 个方向与画像映射](../design/memory-profile-design.md)
+[23 类来源、2 类记忆、4 组 8 个方向与画像映射](../design/memory-profile-design.md)
 
 设计目标是让单条记录的新增、修改和撤回可以重放、核对和恢复，保留无关记忆的 ID。实现范围是项目的写入入口、Worker、Mem0 适配层和 openGauss。上游 Server 与 SDK 源文件保持原样。
 

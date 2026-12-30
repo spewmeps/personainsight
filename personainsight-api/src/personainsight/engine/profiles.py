@@ -488,7 +488,7 @@ def interest_memories(docs, topics, blocked):
     for key, row in docs.items():
         brand = row.get("brand")
         if (
-            category(row) == "订阅品牌"
+            category(row) == "订阅品牌/技术方向"
             and isinstance(brand, str)
             and brand.strip()
             and not blocked(brand)
@@ -499,7 +499,7 @@ def interest_memories(docs, topics, blocked):
             "kind": "memory",
             "field": "interests",
             "topic": brand,
-            "text": "用户已订阅品牌" + brand,
+            "text": "用户通过订阅持续关注" + brand,
             "refs": sorted(refs),
         }
 
@@ -535,6 +535,8 @@ def build(
             groups[code].append(k)
     selected = {}
     for code, keys in groups.items():
+        if code == "registration":  # Activity names produce observations directly.
+            continue
         keys.sort(
             key=lambda key: (valid[key].get("occurred_at", ""), key), reverse=True
         )

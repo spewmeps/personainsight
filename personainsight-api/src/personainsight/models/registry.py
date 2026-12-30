@@ -26,7 +26,7 @@ class Source(Definition):
     ttl_days: PositiveInt | None
     half_life: PositiveInt | None = None
     state_key: str | None = None
-    feed_type: int | None = Field(default=None, ge=1, le=11)
+    feed_type: int | None = Field(default=None, ge=1, le=12)
 
 
 class Observation(Definition):

@@ -1,6 +1,6 @@
 # 用户记忆扩展设计：配置化定义与增量更新
 
-[22 类来源、2 类记忆、4 组 8 个方向与画像映射](../design/memory-profile-design.md)
+[23 类来源、2 类记忆、4 组 8 个方向与画像映射](../design/memory-profile-design.md)
 
 **已在站点扩展层实施。** 适用于 2012 网站的用户记忆与画像服务。目标是在不修改 Mem0 原生 Server 和 SDK 源码的前提下，让业务团队可以扩充来源、观察和画像，同时减少重复读取、计算和写入。
 
@@ -27,7 +27,7 @@
 
 | 配置文件 | 已支持的调整 | 需要额外开发的情况 |
 |---|---|---|
-| [22 类来源](../../config/memory/sources.yaml) | 启停、分组、有效天数、时间衰减、状态判定字段和现有行为类型映射 | 新上游表、新字段格式或新的授权方式需要站点适配器 |
+| [23 类来源](../../config/memory/sources.yaml) | 启停、分组、有效天数、时间衰减、状态判定字段和现有行为类型映射 | 新上游表、新字段格式或新的授权方式需要站点适配器 |
 | [4 组、8 个观察方向](../../config/memory/observations.yaml) | 指定来源、计算器、阈值和版本。任务及交互偏好支持调整提示词和字数 | 全新的推断方法需在[观察模块](../../personainsight-api/src/personainsight/engine/observations.py)实现并登记输入和参数 |
 | [4 份心智模型](../../config/memory/profiles.yaml) | 增减画像，选择观察、顺序、长度和存储类型。支持身份、兴趣和组合摘要三种生成方式 | 新的生成方式需在[站点 Worker](../../personainsight-api/src/personainsight/services/site.py)实现 |
 

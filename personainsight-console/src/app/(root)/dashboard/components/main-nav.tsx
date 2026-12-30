@@ -4,6 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import {
   LayoutDashboard,
+  Users,
+  ContactRound,
   History,
   FileText,
   Brain,
@@ -37,6 +39,7 @@ export const groups = [
     "用户中心",
     [
       ["用户总览", "overview", LayoutDashboard],
+      ["用户列表", "users", Users],
       ["行为时间线", "timeline", History],
     ],
   ],
@@ -44,6 +47,7 @@ export const groups = [
   [
     "记忆管理",
     [
+      ["个人全景", "insights", ContactRound],
       ["事实记录", "facts", FileText],
       ["用户记忆", "notes", Brain],
       ["行为观察", "observations", ScanEye],

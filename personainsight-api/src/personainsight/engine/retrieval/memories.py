@@ -1,9 +1,11 @@
 """Authenticated Mem0 reads. Only the publisher and governance checks see source data."""
 
-from datetime import date, timedelta
+import logging
+from datetime import date, datetime, timedelta
 
 from pydantic import TypeAdapter
 
+from personainsight.core.config import TZ
 from personainsight.engine.knowledge import restore
 from personainsight.engine.retrieval.temporal import Mode, SearchTime
 from personainsight.models.retrieval import (
@@ -14,6 +16,21 @@ from personainsight.models.retrieval import (
     Sort,
     Weights,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def record_retrieval(site):
+    try:
+        site.execute(
+            """INSERT INTO spark_persona_core_memory_retrieval_daily(tenant,retrieval_day,calls)
+               VALUES(%s,%s,1) ON DUPLICATE KEY UPDATE
+               calls=spark_persona_core_memory_retrieval_daily.calls+1""",
+            (site.tenant, datetime.now(TZ).date()),
+        )
+    except Exception:
+        # A metrics failure must not discard a verified retrieval result.
+        logger.exception("记忆检索计数失败")
 
 
 def retrieve(
@@ -198,6 +215,7 @@ def retrieve(
         result.append(item)
     if site.manifest()["version"] != pub["version"]:
         raise RuntimeError("检索期间来源发生变化")
+    record_retrieval(site)
     return {"items": result, **page, "version": pub["version"]}
 
 

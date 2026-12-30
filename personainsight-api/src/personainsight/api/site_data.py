@@ -12,6 +12,7 @@ from personainsight.engine.observations import CATEGORIES, catalog
 from personainsight.engine.profiles import block_filter
 from personainsight.security.identity import require_admin
 from personainsight.services.site import Site
+from personainsight.services.user_summary import BEHAVIORS
 
 router = APIRouter(prefix="/site", tags=["site"])
 
@@ -54,6 +55,72 @@ def last_updates(site, published):
     return {"source": source_time, **updates}
 
 
+def focus_samples(docs, states):
+    """Show only active, explicit website follows, never inferred or chat content."""
+    fields = {
+        "关注的学术领域": "subfield",
+        "关注的技术要素": "topic",
+        "订阅品牌/技术方向": "brand",
+    }
+    samples = {}
+    follows = (
+        row
+        for key, row in docs.items()
+        if states[key] == "active" and category(row) in fields
+    )
+    for row in sorted(follows, key=lambda r: r.get("occurred_at") or "", reverse=True):
+        kind = category(row)
+        value = row.get(fields[kind]) or row.get("topic")
+        if isinstance(value, str) and value.strip():
+            labels = samples.setdefault(kind, [])
+            if len(labels) < 6 and value.strip() not in labels:
+                labels.append(value.strip())
+    return samples
+
+
+def recent_activity(docs, states):
+    entries = []
+    for key, row in docs.items():
+        kind = category(row)
+        if (
+            kind not in BEHAVIORS
+            or states[key] != "active"
+            or not row.get("occurred_at")
+        ):
+            continue
+        if kind == "AI助手提问" and (
+            row.get("consent") is not True or row.get("role") != "user"
+        ):
+            continue
+        fields = (
+            "activity",
+            "title_at_event",
+            "post_title",
+            "title",
+            "query",
+            "content",
+            "topic",
+        )
+        title = next(
+            (
+                row[k].strip()
+                for k in fields
+                if isinstance(row.get(k), str) and row[k].strip()
+            ),
+            "",
+        )
+        if title:
+            entries.append(
+                {
+                    "id": key,
+                    "kind": kind,
+                    "title": title[:120],
+                    "at": timestamp(row["occurred_at"]),
+                }
+            )
+    return sorted(entries, key=lambda item: item["at"], reverse=True)[:5]
+
+
 @router.get("/sources", dependencies=[Depends(require_admin)])
 def sources(
     request: Request,
@@ -61,6 +128,8 @@ def sources(
     user: str = DEFAULT_USER,
     source: str | None = None,
     status_only: bool = False,
+    preview_focus: bool = False,
+    person_view: bool = False,
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ):
@@ -112,6 +181,20 @@ def sources(
             }
             for k in keys[offset : offset + limit]
         ]
+        if preview_focus and source is None:
+            data["focus_samples"] = focus_samples(docs, states)
+        if person_view and source is None:
+            identity = docs.get(site.identity_id, {})
+            data["identity"] = (
+                {
+                    k: identity[k]
+                    for k in ("department", "role", "verified_role")
+                    if isinstance(identity.get(k), str)
+                }
+                if not blocked(encode(identity))
+                else {}
+            )
+            data["recent"] = recent_activity(docs, states)
         published = site.get("published")
         updates = last_updates(site, published) if source is None else None
         if version != site.version():
@@ -125,6 +208,8 @@ def sources(
         published_counts = None
         if source is None and published and published["version"] == version:
             totals = Counter(c["kind"] for c in published["memories"].values())
+            if person_view:
+                data["fact_count"] = totals["fact"]
             published_counts = {
                 level: totals[level] for level in ("memory", "observation", "profile")
             }

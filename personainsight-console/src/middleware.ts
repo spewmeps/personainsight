@@ -56,11 +56,21 @@ export async function middleware(request: NextRequest) {
 
   if (!hasRefreshToken) {
     const loginUrl = new URL("/login", request.url);
-    const uid = request.nextUrl.searchParams.get("uid");
-    const target =
-      pathname === "/dashboard/archive" && uid
-        ? pathname + "?" + new URLSearchParams({ uid })
-        : pathname;
+    const query = request.nextUrl.searchParams;
+    const allowed = new URLSearchParams();
+    if (
+      [
+        "/dashboard/archive",
+        "/dashboard/insights",
+        "/dashboard/notes",
+      ].includes(pathname)
+    ) {
+      for (const key of ["uid", "user", "analysis", "section"]) {
+        const value = query.get(key);
+        if (value) allowed.set(key, value);
+      }
+    }
+    const target = pathname + (allowed.size ? "?" + allowed : "");
     loginUrl.searchParams.set("next", target);
     return NextResponse.redirect(loginUrl);
   }

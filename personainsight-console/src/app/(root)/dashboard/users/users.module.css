@@ -1,0 +1,24 @@
+.query {
+  flex: 1;
+  min-width: min(215px, 100%);
+}
+.users tbody tr:hover td {
+  cursor: default;
+}
+.users td small {
+  display: block;
+}
+.users td p {
+  max-width: 320px;
+}
+.users td span[data-state="pending"] {
+  color: #995b00;
+  background: #fff2d8;
+}
+.users td:last-child > div {
+  flex-wrap: nowrap;
+}
+.query input[name="q"] {
+  width: 100%;
+  min-width: 0;
+}

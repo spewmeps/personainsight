@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest import TestCase
@@ -17,6 +18,7 @@ from personainsight.engine.observations import catalog
 from personainsight.engine.profiles import build, preference_quote
 from personainsight.models.registry import OBSERVATIONS, PROFILES
 from personainsight.workers.pools import Limits, Resources
+from personainsight.workers.spark import profile_rows
 
 
 class InterestTests(TestCase):
@@ -98,7 +100,7 @@ class InterestTests(TestCase):
     def test_all_sources_have_destinations(self):
         data = catalog()
         self.assertEqual(
-            [len(data[k]) for k in ("sources", "groups", "models")], [22, 4, 4]
+            [len(data[k]) for k in ("sources", "groups", "models")], [23, 4, 4]
         )
         self.assertEqual(sum(len(g["directions"]) for g in data["groups"]), 8)
         self.assertTrue(all(x["directions"] for x in data["sources"]))
@@ -125,6 +127,26 @@ class InterestTests(TestCase):
                 m["topic"] in profile["text"], m["refs"][0] in profile["refs"]
             )
 
+    def test_subscription_keys_share_persistent_state(self):
+        groups = defaultdict(list)
+        name = "订阅品牌/技术方向"
+        profile_rows(
+            {"订阅品牌": ["推理"], name: [{"direction": "计算"}]}, "2025-01-01", groups
+        )
+        self.assertEqual(set(groups), {name})
+        self.docs = {r["brand"]: dict(r, activity_type=name) for r in groups[name]}
+        _, rows = self.sync()
+        self.assertEqual(
+            {r["topic"] for r in rows if r["kind"] == "memory"}, {"推理", "计算"}
+        )
+        self.docs["cancel"] = dict(
+            self.docs["推理"],
+            action="unsubscribe",
+            occurred_at=self.site.now.isoformat(),
+        )
+        _, rows = self.sync()
+        self.assertEqual([r["topic"] for r in rows if r["kind"] == "memory"], ["计算"])
+
     def test_brand_distinct_from_topic_and_unsubscribe(self):
         self.docs = {
             "follow": {"activity_type": "关注的学术领域", "subfield": "推理"},
@@ -139,11 +161,11 @@ class InterestTests(TestCase):
         cache, rows = self.sync()
         self.assertEqual(len(rows), 3)
         self.assertEqual(set(rows[0]["refs"]), {"follow", "relation:x", "chat:a"})
-        self.assertEqual(rows[1]["text"], "用户已订阅品牌推理")
+        self.assertEqual(rows[1]["text"], "用户通过订阅持续关注推理")
         index = {k: {"source_code": descriptor(k, v)[0]} for k, v in self.docs.items()}
         annotate(self.site, rows, None, index)
         self.assertEqual(rows[0]["metadata"]["extraction"], "规则与模型提取")
-        self.assertEqual(rows[1]["metadata"]["memory_sources"], "订阅品牌")
+        self.assertEqual(rows[1]["metadata"]["memory_sources"], "订阅品牌/技术方向")
         self.docs["unsubscribe"] = {**self.docs["brand"], "action": "unsubscribe"}
         _, rows = self.sync(cache)
         self.assertEqual(len(rows), 2)

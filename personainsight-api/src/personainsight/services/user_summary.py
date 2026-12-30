@@ -6,7 +6,7 @@ from personainsight.core.config import TZ, encode, timestamp
 from personainsight.engine.lifecycle.policy import ACTIONS, category
 from personainsight.engine.profiles import block_filter
 
-BEHAVIORS = set(ACTIONS.values()) | {"搜索", "AI助手提问", "评论内容"}
+BEHAVIORS = set(ACTIONS.values()) | {"搜索", "AI助手提问", "评论内容", "报名"}
 
 
 def display_identity(identity):

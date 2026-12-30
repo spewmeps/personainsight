@@ -20,6 +20,8 @@
 
 - `spark_ai_assistant_user_portrait` 每人一行，`portrait_data` 是完整快照。支持字符串数组、所在部门字符串，以及带 record_id、occurred_at 的结构化记录数组。替换时移除的条目会撤回。缺少发生时间时按 update_time 处理，无时区按北京时间解释。建议保留每条真实事件的时间和稳定编号。
 - `spark_ai_assistant_user_portrait_feed` 每个行为一行，id 和 uid 不变。按业务 DDL 写入 type、uni_entity_id、entity_context 即可。本机额外保留可空的 source_id 用于迁移原编号，Worker 也支持无此列的表。行为时间取 update_time。文章传标题、原文 URL、已有摘要、作者、文章所属栏目和技术要素，不传正文。新表的 `entity_context` 为 text。存量限长表可在维护窗口执行[扩容脚本](../../db/external/migrate_entity_context.sql)，已丢失的内容需从上游重新同步。
+- `portrait_data` 使用 `{"订阅品牌/技术方向":["PyTorch","模型推理"]}`，兼容旧键 `订阅品牌`。订阅表示对相应方向的持续关注，直到退订或从快照移除。
+- 旧表如仍限制 type 为 1～11，写入报名前请执行[报名类型迁移](../../db/external/migrate_registration.sql)。脚本使用原建表脚本的默认约束名。
 - 默认 is_flash=0。本机业务列更新触发器自动置 0，未指定新时间时更新 update_time。外部表如未安装触发器，写入方须同时置 0 并维护 update_time。请使用 del_flag=1 软删除，物理 DELETE 无法触发轮询。用户软删除撤回该用户的扩展数据，不删除源表行。恢复用户会重新读取未删除的行为。
 - 画像分类中原有的两种评论均映射为类型 2。AI 提问只同步授权的用户消息。没有方案、摘要、获奖结果或职位时不推断。
 
@@ -47,6 +49,7 @@
 | 9 根技术 | 技术名称｜说明｜职位 |
 | 10 技术货架 | 货架名称｜说明｜职位 |
 | 11 创新先锋 | 项目及贡献描述 |
+| 12 报名 | 活动名称或 `{"activity":"推理研讨会"}`。单次报名即可表示对该活动感兴趣，按 30 天处理，不代表出席或长期关注 |
 
 ```sql
 INSERT INTO spark.spark_ai_assistant_user_portrait

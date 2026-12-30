@@ -18,7 +18,7 @@ from personainsight.models.registry import CONFIG_VERSION
 from personainsight.repositories.database import owner_id, transaction
 from personainsight.repositories.db_driver import driver, execute_values
 from personainsight.repositories.local import record_visible
-from personainsight.services.user_summary import activity_row, sync_label
+from personainsight.services.user_summary import activity_row
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 16
@@ -250,9 +250,38 @@ def refresh_batch(tenant, after=""):
 detail_requested = Event()
 
 
-def user_totals(tenant):
+# Home counts, the directory and activity summaries use one membership and status rule.
+REGISTERED_USERS = """
+SELECT i.owner_id, t.error_message, t.version AS task_version, (SELECT min(l.created_at) FROM spark_persona_core_source_change_log l
+        WHERE l.owner_id=i.owner_id) AS joined,
+       CASE WHEN t.state IN ('failed','retry_wait','error') THEN 'failed'
+            WHEN t.state='succeeded' AND p.owner_id IS NULL AND NOT EXISTS (
+                SELECT 1 FROM spark_persona_core_source_change_log l
+                WHERE l.owner_id=i.owner_id AND l.confirmed_at IS NULL
+            ) THEN 'synced'
+            ELSE 'pending' END AS status
+FROM spark_persona_core_sync_user_state i
+JOIN spark_persona_core_source_revision r ON r.owner_id=i.owner_id
+LEFT JOIN spark_persona_core_sync_pending_user p ON p.owner_id=i.owner_id
+LEFT JOIN (
+    SELECT DISTINCT ON (owner_id) owner_id,state,error_message,version
+    FROM spark_persona_core_sync_task WHERE owner_id LIKE %s
+    ORDER BY owner_id,updated_at DESC NULLS LAST,created_at DESC,version DESC
+) t ON t.owner_id=i.owner_id
+WHERE i.key='instance' AND i.owner_id LIKE %s AND
+    (i.owner_id IN %s OR EXISTS (
+        SELECT 1 FROM spark_persona_core_sync_user_state s
+        WHERE s.owner_id=i.owner_id AND s.key='spark_keys'))
+"""
+
+
+def registered_args(tenant):
     scope = digest([tenant, "extended", None])
     demos = tuple(owner_id(scope, uid) for uid in ACCOUNTS.values())
+    return scope + ":%", scope + ":%", demos or ("",)
+
+
+def user_totals(tenant):
     now = datetime.now(TZ)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     counts = {"synced": 0, "pending": 0, "failed": 0}
@@ -262,35 +291,16 @@ def user_totals(tenant):
                       sum(CASE WHEN joined >= %s AND joined <= %s THEN 1 ELSE 0 END),
                       sum(CASE WHEN joined >= %s AND joined < %s THEN 1 ELSE 0 END)
                FROM (
-                   SELECT (SELECT min(l.created_at) FROM spark_persona_core_source_change_log l
-                           WHERE l.owner_id=i.owner_id) AS joined,
-                          CASE WHEN t.state IN ('failed','retry_wait','error') THEN 'failed'
-                               WHEN t.state='succeeded' AND p.owner_id IS NULL AND NOT EXISTS (
-                                   SELECT 1 FROM spark_persona_core_source_change_log l
-                                   WHERE l.owner_id=i.owner_id AND l.confirmed_at IS NULL
-                               ) THEN 'synced'
-                               ELSE 'pending' END AS status
-                   FROM spark_persona_core_sync_user_state i
-                   JOIN spark_persona_core_source_revision r ON r.owner_id=i.owner_id
-                   LEFT JOIN spark_persona_core_sync_pending_user p ON p.owner_id=i.owner_id
-                   LEFT JOIN (
-                       SELECT DISTINCT ON (owner_id) owner_id,state
-                       FROM spark_persona_core_sync_task WHERE owner_id LIKE %s
-                       ORDER BY owner_id,updated_at DESC NULLS LAST,created_at DESC,version DESC
-                   ) t ON t.owner_id=i.owner_id
-                   WHERE i.key='instance' AND i.owner_id LIKE %s AND
-                       (i.owner_id IN %s OR EXISTS (
-                           SELECT 1 FROM spark_persona_core_sync_user_state s
-                           WHERE s.owner_id=i.owner_id AND s.key='spark_keys'))
+               """
+            + REGISTERED_USERS
+            + """
                ) registered GROUP BY status""",
             (
                 today,
                 now,
                 today - timedelta(days=1),
                 today,
-                scope + ":%",
-                scope + ":%",
-                demos or ("",),
+                *registered_args(tenant),
             ),
         )
         added = yesterday = 0
@@ -298,12 +308,21 @@ def user_totals(tenant):
             counts[status] = count
             added += int(new)
             yesterday += int(previous)
+        cur.execute(
+            """SELECT coalesce(sum(calls),0),
+                      coalesce(sum(CASE WHEN retrieval_day=%s THEN calls ELSE 0 END),0)
+               FROM spark_persona_core_memory_retrieval_daily
+               WHERE tenant=%s AND retrieval_day<=%s""",
+            (today.date(), tenant, today.date()),
+        )
+        retrieval_total, retrieval_today = cur.fetchone()
     return {
         "as_of": now,
         "total": sum(counts.values()),
         "counts": counts,
         "added": added,
         "yesterday": yesterday,
+        "retrievals": {"total": int(retrieval_total), "today": int(retrieval_today)},
     }
 
 
@@ -347,14 +366,13 @@ def overview_entries(tenant, demo_row):
         cur.execute(
             """SELECT i.owner_id,i.value,s.owner_id IS NOT NULL,o.version_day,
                 o.joined_on,o.last_active,o.display_name,o.w3id,o.department,o.active_days,
-                o.version,t.state,p.owner_id IS NOT NULL OR EXISTS (
-                    SELECT 1 FROM spark_persona_core_source_change_log l
-                    WHERE l.owner_id=i.owner_id AND l.confirmed_at IS NULL)"""
+                o.version,u.status"""
             + REGISTRY
-            + """ LEFT JOIN spark_persona_core_sync_task t ON t.owner_id=i.owner_id AND t.version=o.version
-                LEFT JOIN spark_persona_core_sync_pending_user p ON p.owner_id=i.owner_id"""
+            + " JOIN ("
+            + REGISTERED_USERS
+            + ") u ON u.owner_id=i.owner_id"
             + SCOPE,
-            (_config(), now, prefix + "%"),
+            (_config(), now, *registered_args(tenant), prefix + "%"),
         )
         for (
             owner,
@@ -368,14 +386,15 @@ def overview_entries(tenant, demo_row):
             department,
             days,
             version,
-            task,
-            pending,
+            status,
         ) in cur:
             uid = owner[len(prefix) :]
             if not spark:
                 if owner in demos:
                     match = (uid, demos[owner], "extended", _subject(tenant, uid, raw))
-                    entries.append(demo_row(match, now))
+                    user, active = demo_row(match, now)
+                    user["sync"] = status
+                    entries.append((user, active))
                 continue
             if day != now.date():
                 missing += 1
@@ -394,7 +413,7 @@ def overview_entries(tenant, demo_row):
                         "joined": joined,
                         "last_active": latest.astimezone(TZ) if latest else None,
                         "active": now.date() in active,
-                        "sync": sync_label(task, pending),
+                        "sync": status,
                     },
                     active,
                 )

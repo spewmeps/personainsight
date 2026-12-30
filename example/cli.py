@@ -615,7 +615,7 @@ def main(debug):
     remote = bool(os.getenv("MEM0_SERVER_URL"))
     if remote or a.command == "start-api":
         configure_backend()
-    ensure_demo_tables(progress)
+    ensure_demo_tables(progress, upgrade_v4=a.command == "start-api")
     if a.command.isdigit() or a.command in (
         "start-api",
         "demo",

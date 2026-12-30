@@ -6,6 +6,7 @@ from unittest.mock import Mock
 from personainsight.engine.profiles import SCOPES, build
 from personainsight.models.registry import SOURCES
 from personainsight.workers.pools import Limits, Resources
+from personainsight.workers.spark import feed_row
 
 
 class ObservationInputs(TestCase):
@@ -77,7 +78,7 @@ class ObservationInputs(TestCase):
         self.assertEqual(len(payload["tasks"]), 8)
         for field, task in payload["tasks"].items():
             refs = {payload["records"][i]["record_id"] for i in task["allowed_refs"]}
-            self.assertEqual(refs, set(SCOPES[field].sources))
+            self.assertEqual(refs, set(SCOPES[field].sources) - {"registration"})
             self.assertTrue(task["rule"])
         self.assertTrue(
             any(
@@ -85,6 +86,21 @@ class ObservationInputs(TestCase):
                 for c in claims
             )
         )
+
+    def test_single_registration_is_activity_interest(self):
+        for text in ["推理研讨会", '{"title":"推理研讨会"}']:
+            with self.subTest(text=text):
+                category, row = feed_row(1, 12, "event-1", None, text, "2026-12-01")
+                self.assertEqual(category, "报名")
+                self.assertEqual(row["uni_entity_id"], "event-1")
+                self.docs = {"signup": dict(row, activity_type=category)}
+                _, claims = self.sync()
+                self.assertFalse(self.calls)
+                (observation,) = [c for c in claims if c["kind"] != "fact"]
+                self.assertEqual(observation["field"], "技术兴趣与关注")
+                self.assertEqual(observation["refs"], ["signup"])
+                self.assertEqual(observation["topic"], "推理研讨会")
+                self.assertIn("对该活动感兴趣", observation["text"])
 
     def test_recent_samples_and_article_details_invalidate_cache(self):
         start = datetime(2026, 12, 1, tzinfo=UTC)
