@@ -3,8 +3,10 @@
 import json
 import os
 from dataclasses import dataclass, field
+from functools import lru_cache
 
-import httpx
+from langchain_openai import ChatOpenAI
+from openai import LengthFinishReasonError
 
 from personainsight.core.config import encode, seconds
 
@@ -39,6 +41,22 @@ class ModelOutputError(ValueError):
     """Only include fixed schema names and types, never model or source content."""
 
 
+@lru_cache(maxsize=4)
+def _chat_model(llm: Endpoint):
+    # Share the connection pool. The worker meters and retries each attempt.
+    return ChatOpenAI(
+        model=llm.model,
+        base_url=llm.base_url,
+        api_key=llm.key,
+        timeout=llm.timeout,
+        max_retries=0,
+        temperature=0,
+        use_responses_api=False,
+        # Keep max_tokens on the wire for our OpenAI-compatible endpoints.
+        extra_body={"enable_thinking": False, "max_tokens": 4096},
+    ).bind(response_format={"type": "json_object"})
+
+
 def generate(instruction, payload, trace=None):
     llm = endpoint()
     messages = [
@@ -52,35 +70,25 @@ def generate(instruction, payload, trace=None):
     if trace is not None:
         trace.model = llm.model
         trace.messages = messages
-    response = httpx.post(
-        llm.chat_url,
-        headers=llm.headers,
-        timeout=llm.timeout,
-        json={
-            "model": llm.model,
-            "temperature": 0,
-            "enable_thinking": False,
-            "response_format": {"type": "json_object"},
-            "max_tokens": 4096,
-            "messages": messages,
-        },
-    )
-    response.raise_for_status()
+    model = _chat_model(llm)
     try:
-        choice = response.json()["choices"][0]
-        if not isinstance(choice, dict):
-            raise ModelOutputError("模型响应缺少有效选项")
-        if trace is not None and isinstance(choice.get("message"), dict):
-            output = choice["message"].get("content")
-            if isinstance(output, str):
-                trace.output = output
-        if choice.get("finish_reason") == "length":
-            raise ModelOutputError("模型输出被截断")
-        content = choice["message"]["content"]
-        if not isinstance(content, str):
-            raise ModelOutputError("模型响应缺少文本")
+        reply = model.invoke(messages)
+    except LengthFinishReasonError as exc:
+        if trace is not None and exc.completion.choices:
+            message = exc.completion.choices[0].message
+            trace.output = getattr(message, "content", None)
+        raise ModelOutputError("模型输出被截断") from None
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise ModelOutputError("模型响应缺少有效消息") from None
+
+    content = reply.content
+    if not isinstance(content, str):
+        raise ModelOutputError("模型响应缺少文本")
+    if trace is not None:
+        trace.output = content
+    if reply.response_metadata.get("finish_reason") == "length":
+        raise ModelOutputError("模型输出被截断")
+    try:
         return json.loads(content)
     except json.JSONDecodeError:
         raise ModelOutputError("模型响应不是有效 JSON") from None
-    except (KeyError, IndexError, TypeError):
-        raise ModelOutputError("模型响应缺少有效消息") from None

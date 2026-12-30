@@ -246,17 +246,80 @@ def refresh_batch(tenant, after=""):
         return items[-1][0] if len(items) == BATCH_SIZE else None
 
 
+# Only clients of the detailed users endpoint need activity snapshots.
+detail_requested = Event()
+
+
+def user_totals(tenant):
+    scope = digest([tenant, "extended", None])
+    demos = tuple(owner_id(scope, uid) for uid in ACCOUNTS.values())
+    now = datetime.now(TZ)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    counts = {"synced": 0, "pending": 0, "failed": 0}
+    with transaction() as cur:
+        cur.execute(
+            """SELECT status, count(*),
+                      sum(CASE WHEN joined >= %s AND joined <= %s THEN 1 ELSE 0 END),
+                      sum(CASE WHEN joined >= %s AND joined < %s THEN 1 ELSE 0 END)
+               FROM (
+                   SELECT (SELECT min(l.created_at) FROM spark_persona_core_source_change_log l
+                           WHERE l.owner_id=i.owner_id) AS joined,
+                          CASE WHEN t.state IN ('failed','retry_wait','error') THEN 'failed'
+                               WHEN t.state='succeeded' AND p.owner_id IS NULL AND NOT EXISTS (
+                                   SELECT 1 FROM spark_persona_core_source_change_log l
+                                   WHERE l.owner_id=i.owner_id AND l.confirmed_at IS NULL
+                               ) THEN 'synced'
+                               ELSE 'pending' END AS status
+                   FROM spark_persona_core_sync_user_state i
+                   JOIN spark_persona_core_source_revision r ON r.owner_id=i.owner_id
+                   LEFT JOIN spark_persona_core_sync_pending_user p ON p.owner_id=i.owner_id
+                   LEFT JOIN (
+                       SELECT DISTINCT ON (owner_id) owner_id,state
+                       FROM spark_persona_core_sync_task WHERE owner_id LIKE %s
+                       ORDER BY owner_id,updated_at DESC NULLS LAST,created_at DESC,version DESC
+                   ) t ON t.owner_id=i.owner_id
+                   WHERE i.key='instance' AND i.owner_id LIKE %s AND
+                       (i.owner_id IN %s OR EXISTS (
+                           SELECT 1 FROM spark_persona_core_sync_user_state s
+                           WHERE s.owner_id=i.owner_id AND s.key='spark_keys'))
+               ) registered GROUP BY status""",
+            (
+                today,
+                now,
+                today - timedelta(days=1),
+                today,
+                scope + ":%",
+                scope + ":%",
+                demos or ("",),
+            ),
+        )
+        added = yesterday = 0
+        for status, count, new, previous in cur:
+            counts[status] = count
+            added += int(new)
+            yesterday += int(previous)
+    return {
+        "as_of": now,
+        "total": sum(counts.values()),
+        "counts": counts,
+        "added": added,
+        "yesterday": yesterday,
+    }
+
+
 def _run(stop):
     tenant = os.getenv("MEM0_TENANT", "demo")
-    after = ""
     while not stop.is_set():
+        detail_requested.wait()
+        if stop.is_set():
+            return
+        detail_requested.clear()
         try:
-            after = refresh_batch(tenant, after)
-            if after:
-                continue
+            after = ""
+            while not stop.is_set() and (after := refresh_batch(tenant, after)):
+                pass
         except (driver().Error, PoolTimeout, OSError, RuntimeError, ValueError) as exc:
             logger.error("用户总览统计更新失败: %s", type(exc).__name__)
-        stop.wait(5)
 
 
 @asynccontextmanager
@@ -268,6 +331,7 @@ async def overview_lifespan(app):
         yield
     finally:
         stop.set()
+        detail_requested.set()
         thread.join(timeout=2)
 
 

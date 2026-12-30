@@ -1,5 +1,7 @@
 # Mem0 Demo 架构与数据流
 
+[22 类来源、2 类记忆、4 组 8 个方向与画像映射](../design/memory-profile-design.md)
+
 [总体设计](../design/demo-design.md) · [场景](../development/demo-cases.md) · [测试](../development/test-cases.md) · [生产扩展](production-architecture.md)
 
 ## 数据从导入到发布
@@ -21,7 +23,7 @@
 | [站点存储](../../personainsight-api/src/personainsight/repositories/local.py) | 演示源为随项目提供的 JSON。openGauss 持久保存按用户隔离的原文、策略、变更标记和发布结果。事件和授权消息可增量导入。没有生产组织、登录、ACL 服务或第三方业务数据直连 |
 | [后台加工](../../personainsight-api/src/personainsight/services/site.py) | openGauss 会话锁按主体串行。源变更与待加工标记同事务，Worker 按快照查增量，失败分别等待 5、30、120 秒。手动 sync 也会读取真实向量清单对账。可选[画像调度器](../deployment/profile-scheduling.md)支持 Agent 提权和分时调度。跨机租约与共享限额见[架构演进](production-architecture.md#4-架构演进) |
 | [记忆服务](../../personainsight-api/src/personainsight/providers/memory/mem0/client.py) | 默认调用进程内 SDK，显式远程模式使用带服务密钥的站点 API。 |
-| [四层记忆与画像](knowledge-levels.md) | 事实、明确关注、行为归纳和画像共用 Mem0。画像按类型更新，消费时按主体、层级和生效状态读取并对照发布清单核验来源。六组 15 个方向按证据归纳，汇总为 4 份可独立更新的心智模型 |
+| [四层记忆与画像](knowledge-levels.md) | 事实、明确关注、行为归纳和画像共用 Mem0。画像按类型更新，消费时按主体、层级和生效状态读取并对照发布清单核验来源。四组 8 个方向按证据归纳，汇总为 4 份可独立更新的心智模型 |
 | 发布和撤回 | 快照包含数据集、主体、可见记录、模型、时间边界和控制项。变更后旧快照整体失效。撤回后按反向引用清理受影响的记忆及历史，按剩余证据重算。旧库备份与原始输入文件不在清理范围。未提供跨模型集合自动迁移 |
 | [MCP](../../personainsight-api/src/personainsight/mcp/server.py) 与 [对话运行时](../../example/agent/runtime.py) | LangGraph 串联两个 create_agent。Context Agent 自主选择只读 MCP 工具，Answer Agent 仅能使用获准的 tavily_search。导读由独立节点生成 |
 | [项目 Dashboard](../../personainsight-console) | 登录后通过同源代理访问 Server。画像与证据由服务端核验当前快照，语义搜索使用 /search。管理员数据在openGauss 管理表 中 |

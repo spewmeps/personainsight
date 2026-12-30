@@ -1,5 +1,7 @@
 # 用户记忆扩展设计：配置化定义与增量更新
 
+[22 类来源、2 类记忆、4 组 8 个方向与画像映射](../design/memory-profile-design.md)
+
 **已在站点扩展层实施。** 适用于 2012 网站的用户记忆与画像服务。目标是在不修改 Mem0 原生 Server 和 SDK 源码的前提下，让业务团队可以扩充来源、观察和画像，同时减少重复读取、计算和写入。
 
 ## 1. 一分钟看懂方案
@@ -21,19 +23,19 @@
 
 ## 2. 哪些可以改配置
 
-22、15、4 是当前定义数量。一个方向可以得出多条观察，也可以因为证据不足而没有结果。每位用户只生成有依据的画像。
+22、8、4 是当前定义数量。一个方向可以得出多条观察，也可以因为证据不足而没有结果。每位用户只生成有依据的画像。
 
 | 配置文件 | 已支持的调整 | 需要额外开发的情况 |
 |---|---|---|
 | [22 类来源](../../config/memory/sources.yaml) | 启停、分组、有效天数、时间衰减、状态判定字段和现有行为类型映射 | 新上游表、新字段格式或新的授权方式需要站点适配器 |
-| [6 组、15 个观察方向](../../config/memory/observations.yaml) | 指定来源、计算器、阈值和版本。任务及交互偏好支持调整提示词和字数 | 全新的推断方法需在[观察模块](../../personainsight-api/src/personainsight/engine/observations.py)实现并登记输入和参数 |
+| [4 组、8 个观察方向](../../config/memory/observations.yaml) | 指定来源、计算器、阈值和版本。任务及交互偏好支持调整提示词和字数 | 全新的推断方法需在[观察模块](../../personainsight-api/src/personainsight/engine/observations.py)实现并登记输入和参数 |
 | [4 份心智模型](../../config/memory/profiles.yaml) | 增减画像，选择观察、顺序、长度和存储类型。支持身份、兴趣和组合摘要三种生成方式 | 新的生成方式需在[站点 Worker](../../personainsight-api/src/personainsight/services/site.py)实现 |
 
 基本资料和关系分别用 `identity`、`relation` 引用，单独管理。明确关注和浏览收藏的主题信号可直接进入兴趣摘要，技术兴趣观察也复用这组信号。停用技术兴趣观察时仍须保留其参数定义。需要停止使用某类来源时，应停用对应来源并完成发布。停用不删除原始数据。
 
 请求日志用于接口排查，正文不会自动写入用户记忆。历史“AI 助手提问”只接收有独立授权的用户提问。扩展层不采集 Agent 内部输入输出。Mem0 原生 Server 和 SDK 保持不变。
 
-### 示例：增加第 16 个观察方向和第 5 份画像
+### 示例：增加第 9 个观察方向和第 5 份画像
 
 在 `observations.yaml` 的 `observations` 列表末尾追加以下条目，复用按活跃天数统计的计算器。近 7 天至少有 3 天浏览才生成观察。
 
@@ -60,7 +62,7 @@
   version: 1
 ```
 
-两个示例仅用于说明，默认配置仍为 22 / 15 / 4。使用已有来源结构和计算器时，无需加表、加列或修改 Mem0。
+两个示例仅用于说明，默认配置仍为 22 / 8 / 4。使用已有来源结构和计算器时，无需加表、加列或修改 Mem0。
 
 **发布配置**　保留现有来源编号、业务名称、对象编码和画像存储类型。规则变动时递增相应版本。先在项目目录执行 `.venv/bin/python -c "import personainsight.models.registry"`，检查重复编码、输入依赖、分组和参数。将同版配置部署到 API、Worker 和检索进程并重启，容器需重新构建或挂载同版配置。当前不支持热加载。部署前保留上一版配置，回退时恢复该版本并重新发布。配置摘要变化后，调度器会在启动时检查相关主体，逐人按规则差异计算。
 
@@ -84,7 +86,7 @@
 
 ## 4. 数据库如何升级
 
-只新增 [`mem0app.spark_persona_core_profile_compute_state`](../../db/gaussdb-dictionary.md#tbl-spark_persona_core_profile_compute_state)，由[增量脚本](../../db/core/05_profile.sql)创建。联合主键为 `owner_id + object_type + object_code`。一名用户按默认规则有 15 行观察进度和 4 行画像进度，空结论也保存进度。删除主体时通过外键级联清理。到期索引只收录有下次计算时间的对象。
+只新增 [`mem0app.spark_persona_core_profile_compute_state`](../../db/gaussdb-dictionary.md#tbl-spark_persona_core_profile_compute_state)，由[增量脚本](../../db/core/05_profile.sql)创建。联合主键为 `owner_id + object_type + object_code`。一名用户按默认规则有 8 行观察进度和 4 行画像进度，空结论也保存进度。删除主体时通过外键级联清理。到期索引只收录有下次计算时间的对象。
 
 | 需要解决的问题 | 对应字段或已有存储 |
 |---|---|

@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from personainsight.core.config import timestamp
 from personainsight.engine.lifecycle.policy import DAYS, category
+from personainsight.engine.observation_prompt import MEMORY_SOURCES
 from personainsight.models.registry import BY_NAME, GROUP_DEFS, OBSERVATIONS, PROFILES
 
 CATEGORIES = {s.name: tuple(s.groups) for s in BY_NAME.values() if s.enabled}
@@ -24,13 +25,36 @@ def catalog():
             for k, name in GROUPS.items()
         ],
         "models": [
-            {"key": k, "name": name, "rule": rule} for k, (name, rule) in MODELS.items()
+            {
+                "key": k,
+                "name": name,
+                "rule": rule,
+                "inputs": {
+                    "interests": ["明确关注"],
+                    "identity_expertise": ["基本资料"],
+                    "preferences": ["长期偏好"],
+                }.get(k, [])
+                + [
+                    OBSERVATIONS[code].name
+                    + ("（按需）" if code == "cooperation" else "")
+                    for code in PROFILES[k].observations
+                    if OBSERVATIONS[code].enabled
+                ],
+            }
+            for k, (name, rule) in MODELS.items()
         ],
         "sources": [
             {
                 "id": BY_NAME[name].id,
                 "name": name,
                 "groups": groups,
+                "memory": MEMORY_SOURCES.get(BY_NAME[name].code),
+                "directions": [
+                    rule.name
+                    + ("（辅助）" if BY_NAME[name].code in rule.auxiliary else "")
+                    for rule in OBSERVATIONS.values()
+                    if rule.enabled and BY_NAME[name].code in rule.sources
+                ],
                 "ttl": f"{DAYS[name]} 天"
                 if DAYS[name]
                 else "长期保留"
@@ -42,7 +66,7 @@ def catalog():
     }
 
 
-def observations(site, docs, topics, parts, review_history, blocked, *, rule):
+def observations(site, docs, topics, part, review_history, blocked, *, rule):
     by = defaultdict(list)
     for key in sorted(docs, key=lambda k: docs[k].get("occurred_at", ""), reverse=True):
         by[category(docs[key])].append(key)
@@ -87,6 +111,8 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
 
     views = by["浏览内容"]
     calc = rule.calculator
+    if part:
+        emit(part["text"], part["refs"])
     if calc == "technical_interest":
         for topic, refs, explicit in topics:
             if explicit:
@@ -104,11 +130,12 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
                 refs,
                 topic,
             )
-    if calc == "evolution":
         # Compare two equal spans. Keep all observations distinct from explicit follows.
         periods = defaultdict(lambda: [[], []])
         for key in views:
-            for topic in set(site.articles[docs[key]["article_id"]]["topics"]):
+            for topic in set(
+                site.articles.get(docs[key]["article_id"], {}).get("topics", [])
+            ):
                 if not blocked(topic):
                     periods[topic][
                         int((site.today.date() - day(key)).days < 15)
@@ -125,7 +152,6 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
                 a + b,
                 topic,
             )
-    if calc == "focus":
         topic, searches = most(by["搜索"], "topic")
         if len(searches) >= params["min_events"]:
             emit(
@@ -134,14 +160,6 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
                 topic,
             )
 
-    if calc == "reading_behavior" and (
-        len(unique(views, "article_id")) >= params["min_articles"]
-        and len({day(k) for k in views}) >= params["min_active_days"]
-    ):
-        emit(
-            f"近 {DAYS['浏览内容']} 天有 {len({day(k) for k in views})} 天浏览记录，共 {len(views)} 次，涉及 {len(unique(views, 'article_id'))} 篇文章。",
-            views,
-        )
     if calc == "content_preference":
         fmt, reads = most(views, "format")
         if (
@@ -152,10 +170,7 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
                 f"近 {DAYS['浏览内容']} 天反复阅读「{fmt}」类内容，涉及 {len(unique(reads, 'article_id'))} 篇文章。这是行为线索。",
                 reads,
             )
-    if calc == "interaction_preference" and "preferences" in parts:
-        part = parts["preferences"]
-        emit(part["text"], part["refs"])
-    if calc == "ability":
+    if calc == "experience":
         skills = [
             k
             for k in by["擅长领域"]
@@ -169,25 +184,11 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
                 + "。",
                 refs,
             )
-    if calc == "experience":
-        skills = [
-            k
-            for k in by["擅长领域"]
-            if docs[k].get("reviewer") and docs[k].get("evidence")
-        ]
-        if skills:
             r = docs[skills[0]]
             emit(
                 f"在{r['project']}的{r['skill']}实践中，{r['evidence']}",
                 skills[:1],
             )
-    if calc == "growth":
-        skills = [
-            k
-            for k in by["擅长领域"]
-            if docs[k].get("reviewer") and docs[k].get("evidence")
-        ]
-        if skills:
             for k in skills:
                 prior = next(
                     (
@@ -219,9 +220,6 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
                 owners,
             )
     if calc == "task":
-        if "current_focus" in parts:
-            part = parts["current_focus"]
-            emit(part["text"], part["refs"])
         tasks = [
             k
             for k in by["难题揭榜"]
@@ -238,17 +236,6 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
                 f"{r['project']}的{r['topic']}处于{r['status']}阶段，本人分工为{r['contribution']}。",
                 [k],
             )
-    if calc == "difficulty":
-        tasks = [
-            k
-            for k in by["难题揭榜"]
-            if all(
-                docs[k].get(f)
-                for f in ("project", "topic", "contribution", "task_id", "challenge")
-            )
-            and docs[k].get("status") in ("已揭榜", "方案复核", "联合攻关", "待验收")
-        ]
-        if tasks:
             for k in tasks:
                 r = docs[k]
                 linked = [
@@ -274,7 +261,7 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
                 + "。",
                 contacts,
             )
-    if calc == "team_role":
+    if calc == "responsibility":
         roles = [
             k
             for k in by["加入的会战/突击队"]
@@ -297,7 +284,6 @@ def observations(site, docs, topics, parts, review_history, blocked, *, rule):
         if roots:
             k = roots[0]
             r = docs[k]
-            # Root-technology roles support expertise and collaboration, not award attribution.
             emit(
                 f"在{r['root']}方向记录的角色为{r['role']}，参与{r['activity']}。",
                 [k],

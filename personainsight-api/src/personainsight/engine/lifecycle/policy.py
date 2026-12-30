@@ -47,8 +47,12 @@ def category(item):
 def deadline(item):
     days = DAYS.get(category(item))
     limits = []
-    if days and not (
-        category(item) == "AI助手提问" and item.get("long_term_preference") is True
+    if (
+        days
+        and item.get("occurred_at")
+        and not (
+            category(item) == "AI助手提问" and item.get("long_term_preference") is True
+        )
     ):
         at = timestamp(item["occurred_at"])
         limits.append(
@@ -71,15 +75,12 @@ def evaluate(docs, now):
     latest = {}
     result = {}
     for key, item in docs.items():
-        if "occurred_at" not in item:
-            result[key] = "active"
-            continue
-        at = timestamp(item["occurred_at"])
-        if at > now:
+        at = timestamp(item["occurred_at"]) if item.get("occurred_at") else None
+        if at and at > now:
             result[key] = "future"
             continue
         state = state_key(item)
-        if state:
+        if state and at:
             latest[state] = max(latest.get(state, (at, key)), (at, key))
         end = deadline(item)
         if (
@@ -94,7 +95,7 @@ def evaluate(docs, now):
             result[key] = "active"
     for key, item in docs.items():
         state = state_key(item)
-        if state and result[key] == "active" and latest[state][1] != key:
+        if state in latest and result[key] == "active" and latest[state][1] != key:
             result[key] = "superseded"
     return result
 

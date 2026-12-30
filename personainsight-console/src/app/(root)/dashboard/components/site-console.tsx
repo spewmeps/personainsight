@@ -54,10 +54,10 @@ const labels: Record<string, string> = {
   memory: "用户记忆",
   observation: "行为观察",
   profile: "用户画像",
-  identity_expertise: "身份与专业能力",
-  interests: "技术兴趣",
-  current_focus: "当前工作与任务",
-  preferences: "交互与内容偏好",
+  identity_expertise: "身份与能力",
+  interests: "兴趣与关注",
+  current_focus: "当前工作与目标",
+  preferences: "个人偏好",
   active: "有效",
   expired: "已过期",
   superseded: "已替代",
@@ -83,6 +83,8 @@ const labels: Record<string, string> = {
   kind: "类型",
   id: "记录 ID",
   direction: "归纳方向",
+  memory_sources: "记忆来源",
+  extraction: "提取方式",
   source_version: "来源版本",
   synced_version: "已同步版本",
   sync_state: "同步状态",
@@ -194,6 +196,8 @@ type Row = {
   state: string;
   content?: string;
   direction?: string;
+  memory_sources?: string;
+  extraction?: string;
   body?: Record<string, unknown>;
   created_at?: string;
   event_at?: string;
@@ -1043,14 +1047,23 @@ function Workspace({ view }: { view: string }) {
                     <tr key={r.id} onClick={() => open(current, r.id)}>
                       <td>{currentUser}</td>
                       <td>
-                        {label(
-                          r.direction && current !== "memories"
-                            ? r.direction
-                            : r.kind,
-                        )}
+                        {current === "notes" && r.direction === "interests"
+                          ? "明确关注"
+                          : current === "notes" && r.direction === "preferences"
+                            ? "长期偏好"
+                            : label(
+                                r.direction && current !== "memories"
+                                  ? r.direction
+                                  : r.kind,
+                              )}
                       </td>
                       <td>
                         <p>{profileText(summary(r), f.uid)}</p>
+                        {r.memory_sources && (
+                          <small>
+                            {r.memory_sources} · {r.extraction}
+                          </small>
+                        )}
                         {r.similarity !== undefined && (
                           <small>余弦相似度 {r.similarity.toFixed(3)}</small>
                         )}

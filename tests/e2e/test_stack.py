@@ -90,17 +90,17 @@ def run(user="zhang"):
                 catalog = read(
                     proxy + "/site/sources", params={"user": user, "dataset": dataset}
                 )
-                assert len(catalog["sources"]) == 22 and len(catalog["groups"]) == 6
+                assert len(catalog["sources"]) == 22 and len(catalog["groups"]) == 4
                 assert (
                     catalog["sync"]["state"] == "succeeded"
                     and catalog["sync"]["unconfirmed"] == 0
                 )
                 assert (
-                    len({d for g in catalog["groups"] for d in g["directions"]}) == 15
+                    len({d for g in catalog["groups"] for d in g["directions"]}) == 8
                 )
                 assert [
                     s["id"] for s in catalog["sources"] if "work" in s["groups"]
-                ] == [9, 11, 15, 16, 17, 18, 20, 22]
+                ] == [9, 11, 15, 16, 17, 18, 19, 20, 22]
                 assert (
                     len(catalog["models"]) == 4
                     and profile["fields"].keys() <= MODELS.keys()

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+import httpx
 from personainsight.engine.compute import version
 from personainsight.engine.profiles import build
 from personainsight.providers.llm import ModelOutputError, generate
@@ -14,6 +15,41 @@ from personainsight.workers.pools import Limits, Resources
 
 
 class GenerationTests(TestCase):
+    def model_responses(self, outputs):
+        # Exercise the real LangChain/OpenAI serialization without network access.
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                LLM_BASE_URL="http://model",
+                LLM_API_KEY="private",
+                LLM_MODEL="test",
+            )
+        )
+        calls = []
+        responses = iter(outputs)
+
+        def respond(request):
+            self.assertEqual(str(request.url), "http://model/chat/completions")
+            self.assertEqual(request.headers["authorization"], "Bearer private")
+            calls.append(json.loads(request.content))
+            output = next(responses)
+            if isinstance(output, httpx.Response):
+                return output
+            choice = (
+                output
+                if isinstance(output, dict)
+                else {
+                    "message": {"role": "assistant", "content": output},
+                    "finish_reason": "stop",
+                }
+            )
+            return httpx.Response(200, json={"choices": [choice], "model": "test"})
+
+        self.enterContext(
+            patch("httpx.HTTPTransport.handle_request", side_effect=respond)
+        )
+        return calls
+
     def test_legacy_publication_still_checks_source_and_access(self):
         state = {}
         site = SimpleNamespace(
@@ -41,6 +77,13 @@ class GenerationTests(TestCase):
 
     def setUp(self):
         self.resources = self.enterContext(Resources(Limits()))
+        self.site = SimpleNamespace(
+            uid="100001",
+            identity_id="profile:P01:v1",
+            get={}.get,
+            visible=Mock(return_value={}),
+            now=datetime(2026, 12, 26, tzinfo=UTC),
+        )
         self.docs = {
             "chat:task": {
                 "message_id": "task",
@@ -81,7 +124,7 @@ class GenerationTests(TestCase):
             record=Mock(),
         )
         return build(
-            SimpleNamespace(uid="100001", get={}.get),
+            self.site,
             self.docs,
             {"summary_inputs": previous or {}},
             work=work,
@@ -102,24 +145,21 @@ class GenerationTests(TestCase):
     )
     @patch("httpx.post")
     def test_langfuse_profile_calls(self, post):
+        self.site.visible.return_value = {
+            self.site.identity_id: {"w3id": " Alice@Example.com "}
+        }
         self.generate = generate
-        outputs = iter(
+        calls = self.model_responses(
             ["bad json", json.dumps(self.analysis), json.dumps(self.profiles)]
         )
-        calls, batches = [], []
+        batches = []
 
         def respond(url, **kwargs):
+            batches.append((url, kwargs))
+            if len(batches) == 3:
+                raise TimeoutError()
             response = Mock()
-            if url == "http://model/chat/completions":
-                calls.append(kwargs["json"])
-                response.json.return_value = {
-                    "choices": [{"message": {"content": next(outputs)}}]
-                }
-            else:
-                batches.append((url, kwargs))
-                if len(batches) == 3:
-                    raise TimeoutError()
-                response.json.return_value = {"errors": []}
+            response.json.return_value = {"errors": []}
             return response
 
         post.side_effect = respond
@@ -127,13 +167,21 @@ class GenerationTests(TestCase):
             cache, claims = self.sync()
         self.assertEqual(self.sync(cache), (cache, claims))
         self.assertEqual(len(batches), 3)
+        self.assertEqual(len(calls), 3)
+        for call in calls:
+            self.assertEqual(call["max_tokens"], 4096)
+            self.assertFalse(call["enable_thinking"])
+            self.assertEqual(call["temperature"], 0)
+            self.assertEqual(call["response_format"], {"type": "json_object"})
+        self.site.visible.assert_called_once_with([self.site.identity_id])
         for i, (url, kwargs) in enumerate(batches):
             self.assertEqual(url, "http://tracing/api/public/ingestion")
             self.assertEqual(kwargs["auth"], ("public", "secret"))
             trace, generation = [event["body"] for event in kwargs["json"]["batch"]]
             self.assertEqual(trace["userId"], "100001")
+            self.assertEqual(trace["name"], "Alice@Example.com")
             self.assertEqual(
-                trace["name"], "100001_行为观察提取" if i < 2 else "100001_用户画像生成"
+                trace["metadata"]["task"], "行为观察提取" if i < 2 else "用户画像生成"
             )
             self.assertEqual(generation["name"], trace["name"])
             self.assertEqual(generation["traceId"], trace["id"])
@@ -149,17 +197,45 @@ class GenerationTests(TestCase):
                     self.analysis if i == 1 else self.profiles,
                 )
 
+    @patch.dict(
+        os.environ,
+        LANGFUSE_BASE_URL="http://tracing",
+        LANGFUSE_PUBLIC_KEY="public",
+        LANGFUSE_SECRET_KEY="secret",
+    )
+    @patch("httpx.post")
+    def test_langfuse_full_sync_requires_w3id(self, post):
+        def respond(prompt, payload, trace):
+            trace.messages = [{"role": "system", "content": prompt}]
+            return self.analysis if "tasks" in payload else self.profiles
+
+        self.generate = respond
+        post.return_value.json.return_value = {"errors": []}
+        for identity in ({}, {"w3id": "  "}, {"w3id": "alice"}):
+            with self.subTest(identity=identity):
+                self.docs[self.site.identity_id] = {"uid": self.site.uid, **identity}
+                post.reset_mock()
+                self.sync()
+                names = [
+                    event["body"]["name"]
+                    for call in post.call_args_list
+                    for event in call.kwargs["json"].get("batch", [])
+                ]
+                self.assertEqual(
+                    names, ["alice"] * 4 if identity.get("w3id") == "alice" else []
+                )
+        self.site.visible.assert_not_called()
+
     @patch.dict(os.environ, LANGFUSE_SECRET_KEY="")
     @patch("httpx.post")
-    @patch("personainsight.providers.llm.endpoint")
-    def test_no_reporting_without_secret(self, endpoint, post):
+    def test_no_reporting_without_secret(self, post):
         self.generate = generate
-        post.return_value.json.side_effect = [
-            {"choices": [{"message": {"content": json.dumps(result)}}]}
-            for result in (self.analysis, self.profiles)
-        ]
+        calls = self.model_responses(
+            [json.dumps(self.analysis), json.dumps(self.profiles)]
+        )
         self.sync()
-        self.assertEqual(post.call_count, 2)
+        self.assertEqual(len(calls), 2)
+        post.assert_not_called()
 
     def test_batched_generation_and_cache(self):
         cache, claims = self.sync()
@@ -225,18 +301,35 @@ class GenerationTests(TestCase):
             self.sync()
         self.assertEqual(self.generate.call_count, 1)
 
-    @patch("personainsight.providers.llm.endpoint")
-    @patch("personainsight.providers.llm.httpx.post")
-    def test_malformed_json_and_truncation(self, post, endpoint):
-        for choice in (
-            {"message": {"content": "{secret"}},
-            {"finish_reason": "length"},
+    def test_malformed_json_and_truncation(self):
+        responses = [
+            "{secret",
+            {
+                "finish_reason": "length",
+                "message": {"role": "assistant", "content": "{}"},
+            },
             {},
-        ):
-            post.return_value.json.return_value = {"choices": [choice]}
-            with self.assertRaises(ModelOutputError) as error:
-                generate("test", {})
+        ]
+        self.model_responses(responses)
+        for response in responses:
+            trace = SimpleNamespace(output=None)
+            with (
+                self.subTest(response=response),
+                self.assertRaises(ModelOutputError) as error,
+            ):
+                generate("test", {}, trace)
+            if response == responses[1]:
+                self.assertEqual(trace.output, "{}")
             self.assertNotIn("secret", diagnostic(error.exception))
+
+    def test_sdk_does_not_retry_service_errors(self):
+        from openai import APIStatusError
+
+        calls = self.model_responses([httpx.Response(503, json={"error": "busy"})])
+        self.generate = generate
+        with self.assertRaises(APIStatusError):
+            self.sync()
+        self.assertEqual(len(calls), 1)
 
     def test_missing_memory_array_aborts_publication(self):
         del self.analysis["memories"]
@@ -291,7 +384,7 @@ class GenerationTests(TestCase):
                 **self.docs["chat:task"],
                 "message_id": str(index),
             }
-        self.analysis["memories"] = [9]
-        self.analysis["preferences"]["refs"] = [9]
+        self.analysis["memories"] = [5]
+        self.analysis["preferences"]["refs"] = [5]
         _, claims = self.sync()
         self.assertTrue(any(item["kind"] == "memory" for item in claims))

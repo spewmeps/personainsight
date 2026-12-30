@@ -15,9 +15,17 @@ def timestamp():
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
+def configured():
+    return all(
+        os.getenv(key, "").strip()
+        for key in ("LANGFUSE_BASE_URL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY")
+    )
+
+
 @dataclass
 class Generation:
-    wid: str
+    uid: str
+    w3id: str
     task: str
     fields: list[str]
     attempt: int
@@ -30,18 +38,22 @@ class Generation:
         base = os.getenv("LANGFUSE_BASE_URL", "").strip().rstrip("/")
         public = os.getenv("LANGFUSE_PUBLIC_KEY")
         secret = os.getenv("LANGFUSE_SECRET_KEY")
-        if not (base and public and secret and self.wid and self.messages):
+        if not (base and public and secret and self.w3id and self.messages):
             return
         try:
             end = timestamp()
             trace_id = uuid4().hex
             common = {
-                "name": f"{self.wid}_{self.task}",
+                "name": self.w3id,
                 "input": self.messages,
                 "output": self.output,
-                "metadata": {"fields": self.fields, "attempt": self.attempt},
+                "metadata": {
+                    "task": self.task,
+                    "fields": self.fields,
+                    "attempt": self.attempt,
+                },
             }
-            trace = dict(common, id=trace_id, userId=self.wid, timestamp=self.start)
+            trace = dict(common, id=trace_id, userId=self.uid, timestamp=self.start)
             generation = dict(
                 common,
                 id=uuid4().hex[:16],

@@ -4,27 +4,83 @@ import os
 import re
 from collections import defaultdict
 from datetime import timedelta
+from functools import cache as memoize
 
 from personainsight.core.config import digest, encode, timestamp
 from personainsight.engine.compute import source
 from personainsight.engine.facts import document_claim
-from personainsight.engine.lifecycle.policy import category, weight
+from personainsight.engine.lifecycle.policy import category, deadline, evaluate, weight
+from personainsight.engine.observation_prompt import (
+    EVIDENCE_MAP,
+    FIELD_NAMES,
+    NUMBERS,
+    SCOPES,
+)
 from personainsight.engine.observations import observations
-from personainsight.models.registry import BY_NAME, OBSERVATIONS, PROFILES
-from personainsight.providers.langfuse import Generation
+from personainsight.models.registry import BY_NAME, OBSERVATIONS, PROFILES, SOURCES
+from personainsight.providers.langfuse import Generation, configured
 from personainsight.providers.llm import ModelOutputError
 
-SUMMARIES = {
-    "current_focus": ("task", {"AI助手提问"}),
-    "preferences": ("interaction_preference", {"AI助手提问", "分享内容"}),
+LIMITS = {field: rule.parameters["max_chars"] for field, rule in SCOPES.items()}
+
+
+# Older snapshots store a complete multi-line feed in the title column.
+LABELS = {
+    "文章标题": "title",
+    "标题": "title",
+    "文章摘要": "summary",
+    "摘要": "summary",
+    "技术要素": "technical_elements",
+    "文章技术要素": "technical_elements",
+    "作者": "author",
+    "文章作者": "author",
+    "文章类型": "format",
 }
-SCOPES = {}
-LIMITS = {}
-for field, (calc, kinds) in SUMMARIES.items():
-    for definition in OBSERVATIONS.values():
-        if definition.calculator == calc and definition.enabled:
-            SCOPES[field] = (kinds, definition.parameters["prompt"])
-            LIMITS[field] = definition.parameters["max_chars"]
+
+
+def model_record(row, articles, blocked):
+    item = dict(row, source_id=f"{BY_NAME[category(row)].id:02}")
+    context = row.get("entity_context")
+    if context and category(row) in (
+        "浏览内容",
+        "收藏内容",
+        "点赞内容",
+        "分享内容",
+        "发布内容",
+    ):
+        lines = context.splitlines()
+        parsed = defaultdict(list)
+        field = None
+        for line in lines:
+            label, sep, value = (
+                line.partition("：") if "：" in line else line.partition(":")
+            )
+            if sep and label.strip() in LABELS:
+                field = LABELS[label.strip()]
+                parsed[field].append(value.strip())
+            elif field:
+                parsed[field].append(line)
+        for name in ("title", "title_at_event"):
+            if item.get(name) == context:
+                item[name] = lines[0]
+        for name, values in parsed.items():
+            value = "\n".join(values).strip()
+            if value:
+                item.setdefault(name, value)
+    article = articles.get(row.get("article_id"), {})
+    for key in (
+        "title",
+        "summary",
+        "excerpt",
+        "topics",
+        "technical_elements",
+        "author",
+        "authors",
+    ):
+        value = article.get(key)
+        if value and value != context and not blocked(encode(value)):
+            item.setdefault(key, value)
+    return item
 
 
 PREFERENCE = re.compile("以后|今后|长期|总是|每次|优先|习惯|偏好")
@@ -40,7 +96,7 @@ def explicit_preference(row):
 def check_output(result, fields, require_memories):
     if not isinstance(result, dict):
         raise ModelOutputError("模型未返回 JSON 对象")
-    for field in fields:
+    for field in sorted(fields):
         if field not in result:
             raise ModelOutputError(f"模型缺少字段 {field}")
         part = result[field]
@@ -84,17 +140,96 @@ def memory_candidate(row):
     )
 
 
-def extract(jobs, cache, blocked, request):
+FOLLOW = re.compile(
+    "关注|跟进|追踪|跟踪|留意|订阅|感兴趣|留心|盯着|关心|持续了解|长期了解|保持了解|有兴趣"
+)
+RECENT = re.compile("最近|近期|这段时间|这几天|这周|本周|本月|目前|当前")
+
+
+def follow_candidate(row, now):
+    # A permanent preference in the same message must not extend a topic's TTL.
+    text = row.get("content") or ""
+    if not FOLLOW.search(text):
+        return False
+    end = (
+        deadline({**row, "long_term_preference": False})
+        if row.get("occurred_at")
+        else None
+    )
+    return end is None or now < end
+
+
+def preference_quote(entry, original):
+    """Keep an exact preference span, including qualifications and exceptions."""
+    quote = entry.get("quote") if isinstance(entry, dict) else original
+    if not isinstance(quote, str) or not quote.strip() or quote not in original:
+        return None
+    text = quote.strip()
+    # Some models return only the ID even for mixed messages. Split only at
+    # a clear transition from a topic to a separate preference (or vice versa).
+    if FOLLOW.search(text):
+        for boundary in re.finditer(r"[，,。；;！!\n]", text):
+            left = text[: boundary.start()].strip()
+            right = text[boundary.end() :].strip()
+            if (
+                FOLLOW.search(left)
+                and PREFERENCE.search(right)
+                and not FOLLOW.search(right)
+            ):
+                return right
+            if (
+                PREFERENCE.search(left)
+                and not FOLLOW.search(left)
+                and FOLLOW.search(right)
+            ):
+                return left
+        if not re.search("推荐|回答|回复|优先|偏好|格式|风格|推送", text):
+            return None
+    return text
+
+
+def supported_observation(field, inputs, refs):
+    rule = SCOPES[field]
+    primary = {k: inputs[k] for k in refs if source(k, inputs[k]) not in rule.auxiliary}
+    if not primary:
+        return False
+    if field == "content_preference":
+        articles = {r["article_id"] for r in primary.values() if r.get("article_id")}
+        return len(articles) >= rule.parameters["min_reading_articles"]
+    distinct = {r.get("article_id") or k for k, r in primary.items()}
+    if field == "focus":
+        return len(distinct) >= rule.parameters["min_events"] or any(
+            category(r) in ("关注的学术领域", "关注的技术要素")
+            for r in primary.values()
+        )
+    if field == "preferences":
+        return len(distinct) >= 2 or any(memory_candidate(r) for r in primary.values())
+    return True
+
+
+def extract(jobs, cache, blocked, request, follow_rows=None):
     rows = {key: row for inputs in jobs.values() for key, row in inputs.items()}
+    rows.update(follow_rows or {})
     numbered = {str(index): key for index, key in enumerate(rows, 1)}
+    follow_refs = {
+        i: k for i, k in numbered.items() if follow_rows and k in follow_rows
+    }
     tasks = {}
     allowed = {}
     for field, inputs in jobs.items():
         allowed[field] = {
             index: key for index, key in numbered.items() if key in inputs
         }
+        rule = SCOPES[field]
         tasks[field] = {
-            "rule": SCOPES[field][1],
+            "direction": NUMBERS[rule.code],
+            "primary_refs": [
+                index
+                for index, key in allowed[field].items()
+                if source(key, inputs[key]) not in rule.auxiliary
+            ],
+            "field": rule.name,
+            "rule": SCOPES[field].parameters["prompt"],
             "max_chars": LIMITS[field],
             "allowed_refs": list(allowed[field]),
         }
@@ -105,43 +240,63 @@ def extract(jobs, cache, blocked, request):
     }
     result = request(
         jobs,
+        EVIDENCE_MAP + "\n"
         '按 tasks 分别归纳观察。每个任务以字段名为键，值为 {"text":"结论","refs":[1]}，'
-        "只能引用该任务允许的编号。无依据返回空文本和空数组。不输出姓名工号。"
+        "仅依据各任务 allowed_refs 中的记录，按 activity_type 区分行为主体，以 occurred_at 判断先后。引用支持结论的最少必要编号。忽略测试占位、纯链接与无意义数字，同一文章的重复动作不算独立证据。无依据返回空文本和空数组。不输出姓名工号。"
+        '若 follow_candidates 非空，另返回 follows 数组，每项为 {"ref":1,"topic":"原文中的连续主题词","action":"follow"}。'
+        "仅识别指定消息中本人明确关注或要求持续跟进的主题，取消时 action 为 unfollow。逐条判断，保留多主题。"
+        "排除一次查询、代查、引用、假设、否定和转述。关注提取独立于观察的 primary_refs。"
         '若有 preferences 任务，必须在顶层另返回 "memories":[]，'
-        "数组元素仅可为 memory_candidates 中明确表达长期偏好的用户消息编号，"
-        "只选仍有效且不冲突的原话，排除临时请求、推测和转述。",
+        "逐条检查所有 memory_candidates，返回全部符合长期偏好的原始编号，包括表达相同要求的不同消息。仅持续关注某主题不算交互偏好。"
+        "只选仍有效且不冲突的原话，排除临时请求、推测和转述。"
+        "特别注意：两类记忆独立且可同时成立。若某条消息同时声明关注和长期回答要求，例如“我关注甲，以后回答先给表格”，"
+        "必须把该编号同时放入 follows 的 ref 和 memories 数组。不得因已选入 follows 而遗漏偏好。",
         {
             "tasks": tasks,
             "memory_candidates": list(candidates),
+            "follow_candidates": list(follow_refs),
             "records": {index: rows[key] for index, key in numbered.items()},
         },
     )
+    follows = []
+    for item in result.get("follows", []) if follow_refs else []:
+        if not isinstance(item, dict):
+            continue
+        key = follow_refs.get(str(item.get("ref")))
+        topic = item.get("topic")
+        action = item.get("action")
+        if (
+            not key
+            or not isinstance(topic, str)
+            or action not in ("follow", "unfollow")
+        ):
+            continue
+        topic = topic.strip()
+        if topic and topic in rows[key]["content"] and not blocked(topic):
+            follows.append((key, topic, action))
     for field, inputs in jobs.items():
         part = validated(
             field, result.get(field), allowed[field], LIMITS[field], blocked
         )
+        if part and not supported_observation(field, inputs, part["refs"]):
+            part = None
         if field == "preferences":
-            if (
-                part
-                and len(part["refs"]) == 1
-                and not explicit_preference(inputs[part["refs"][0]])
-            ):
-                part = None
             ids = result.get("memories") if candidates else []
             memories = {}
-            for index in ids:
+            for entry in ids:
+                index = entry.get("ref") if isinstance(entry, dict) else entry
                 key = candidates.get(str(index))
                 if key is None:
                     continue
-                row = inputs[key]
-                text = (row.get("content") or "").strip()
-                if not blocked(text):
+                text = preference_quote(entry, inputs[key]["content"])
+                if text and not blocked(text):
                     memories.setdefault(text, set()).add(key)
             cache[field]["memories"] = [
                 {"text": text, "refs": sorted(memories[text])}
                 for text in sorted(memories)
             ]
         cache[field]["part"] = part
+    return follows
 
 
 def synthesize(jobs, cache, previous, blocked, request):
@@ -186,30 +341,43 @@ def synthesize(jobs, cache, previous, blocked, request):
         cache[field]["part"] = part
 
 
-def interests(site, docs, blocked, params=None):
+def interests(site, docs, blocked, params=None, follows=()):
     params = params or OBSERVATIONS["technical_interest"].parameters
     views = defaultdict(list)
     saved = defaultdict(list)
-    explicit = {}
+    explicit = defaultdict(list)
+    for key, topic, action in sorted(
+        follows,
+        key=lambda item: (
+            timestamp(docs[item[0]]["occurred_at"])
+            if docs[item[0]].get("occurred_at")
+            else site.now,
+            item[0],
+        ),
+    ):
+        if action == "unfollow":
+            explicit.pop(topic, None)
+        else:
+            explicit[topic].append(key)
     start = site.today - timedelta(days=params["window_days"] - 1)
     for k, r in docs.items():
         if k.startswith("relation:") and r["target"] in site.topics:
-            explicit[r["target"]] = k
+            explicit[r["target"]].append(k)
         if category(r) in ("关注的学术领域", "关注的技术要素"):
             t = r.get("topic") or r.get("subfield")
-            if t:
-                explicit[t] = k
+            if isinstance(t, str) and t.strip():
+                explicit[t.strip()].append(k)
         if (
             r.get("action") not in ("view", "favorite")
             or timestamp(r["occurred_at"]) < start
         ):
             continue
-        for topic in site.articles[r["article_id"]]["topics"]:
+        for topic in site.articles.get(r["article_id"], {}).get("topics", []):
             (views if r["action"] == "view" else saved)[topic].append(k)
     result = []
-    for topic, k in reversed(list(explicit.items())):
+    for topic, refs in sorted(explicit.items()):
         if not blocked(topic):
-            result.append((topic, [k], True))
+            result.append((topic, sorted(set(refs)), True))
     inferred = []
     for topic, keys in views.items():
         if blocked(topic) or topic in explicit:
@@ -227,10 +395,46 @@ def interests(site, docs, blocked, params=None):
                     refs,
                 )
             )
-    return result[:5] + [
+    return result + [
         (t, refs, False)
         for _, t, refs in sorted(inferred, reverse=True)[: params["top_k"]]
     ]
+
+
+def interest_memories(docs, topics, blocked):
+    for topic, refs, explicit in topics:
+        if not explicit:
+            continue
+        recent = all(
+            category(docs[k]) == "AI助手提问"
+            and RECENT.search(docs[k].get("content") or "")
+            for k in refs
+        )
+        yield {
+            "kind": "memory",
+            "field": "interests",
+            "topic": topic,
+            "text": ("用户近期明确关注" if recent else "用户明确关注") + topic,
+            "refs": refs,
+        }
+    brands = defaultdict(list)
+    for key, row in docs.items():
+        brand = row.get("brand")
+        if (
+            category(row) == "订阅品牌"
+            and isinstance(brand, str)
+            and brand.strip()
+            and not blocked(brand)
+        ):
+            brands[brand.strip()].append(key)
+    for brand, refs in sorted(brands.items()):
+        yield {
+            "kind": "memory",
+            "field": "interests",
+            "topic": brand,
+            "text": "用户已订阅品牌" + brand,
+            "refs": sorted(refs),
+        }
 
 
 def build(
@@ -255,17 +459,25 @@ def build(
     }
     groups = defaultdict(list)
     for k, r in valid.items():
-        groups[category(r) or "基本信息"].append(k)
+        code = source(k, r)
+        if code == "question" and (
+            r.get("role") != "user" or r.get("consent") is not True
+        ):
+            continue
+        if code in SOURCES:
+            groups[code].append(k)
     selected = {}
-    for keys in groups.values():
+    for code, keys in groups.items():
         keys.sort(
             key=lambda key: (valid[key].get("occurred_at", ""), key), reverse=True
         )
-        for key in keys[:8]:
-            selected[key] = valid[key]
+        for key in keys[: SOURCES[code].sample_limit]:
+            selected[key] = model_record(
+                valid[key], getattr(site, "articles", {}), blocked
+            )
     preferences = [
-        key for key in groups["AI助手提问"] if explicit_preference(valid[key])
-    ][:8]
+        key for key in groups["question"] if explicit_preference(valid[key])
+    ][: SOURCES["question"].sample_limit]
     # Cache only selected, still valid evidence. A change to one scope does not
     # regenerate unrelated summaries or advance their versions.
     old = (previous or {}).get("summary_inputs", {})
@@ -275,11 +487,38 @@ def build(
     limits = resources.limits
     ranks = {"current_focus": limits.focus, "preferences": limits.preferences}
 
+    @memoize
+    def trace_w3id():
+        if not configured():
+            return ""
+        key = site.identity_id
+        identity = valid.get(key, {})
+        if key not in docs:
+            identity = site.visible([key]).get(key, {})
+            if identity and (
+                not enabled(identity)
+                or (terms and blocked(encode(identity)))
+                or evaluate({key: identity}, site.now)[key] != "active"
+            ):
+                return ""
+        value = identity.get("w3id")
+        return value.strip() if isinstance(value, str) else ""
+
     def request(fields, instruction, payload):
-        rank = min(ranks[field] for field in fields)
+        w3id = trace_w3id()
+        rank = min(
+            (ranks.get(field, limits.focus) for field in fields), default=limits.focus
+        )
         template = {field: {"text": "", "refs": []} for field in fields}
         if "tasks" in payload and "preferences" in fields:
             template["memories"] = []
+        if payload.get("follow_candidates"):
+            template["follows"] = []
+            both = set(payload["follow_candidates"]).intersection(
+                payload["memory_candidates"]
+            )
+            if both:
+                instruction += f" 本次需独立检查两种记忆的编号为 {sorted(both)}。"
         instruction += (
             " 严格按以下顶层结构返回，所有键必须保留，无依据时保留空值："
             + encode(template)
@@ -288,10 +527,14 @@ def build(
         # Resubmit through the same meter so correction consumes the normal quota.
         def run(prompt, attempt):
             task = "行为观察提取" if "tasks" in payload else "用户画像生成"
-            trace = Generation(site.uid, task, sorted(fields), attempt)
+            trace = Generation(site.uid, w3id, task, sorted(fields), attempt)
             try:
                 result = generate(prompt, payload, trace)
                 check_output(result, fields, bool(payload.get("memory_candidates")))
+                if payload.get("follow_candidates") and not isinstance(
+                    result.get("follows"), list
+                ):
+                    raise ModelOutputError("模型未返回 follows 数组")
             except Exception as error:
                 trace.send(error)
                 raise
@@ -312,25 +555,39 @@ def build(
                 attempt=2,
             )
 
-    for field, (kinds, instruction) in SCOPES.items():
-        if not any(
-            OBSERVATIONS[code].calculator == SUMMARIES[field][0]
-            for code in work.targets
-        ):
+    for field, rule in SCOPES.items():
+        if rule.code not in work.targets:
             cache[field] = old.get(field, {"token": None, "part": None})
             continue
         inputs = {
             key: row
             for key, row in selected.items()
-            if category(row) in kinds
-            and not (field == "current_focus" and row.get("long_term_preference"))
+            if source(key, row) in rule.sources
+            and not (
+                field == "current_focus"
+                and row.get("long_term_preference")
+                and not re.search(
+                    "正在|负责|进行中|选型|未决|待解决", row.get("content") or ""
+                )
+            )
+            and not (
+                field == "content_preference"
+                and source(key, row) == "share"
+                and not any(
+                    row.get(k)
+                    for k in ("format", "summary", "excerpt", "title", "title_at_event")
+                )
+            )
         }
         if field == "preferences":
-            inputs.update({key: valid[key] for key in preferences})
+            inputs.update(
+                {key: model_record(valid[key], {}, blocked) for key in preferences}
+            )
         token = digest(
             [
-                "extract-v1",
-                instruction,
+                "extract-v4",
+                EVIDENCE_MAP,
+                rule.model_dump(),
                 inputs,
                 os.getenv("LLM_MODEL"),
                 terms,
@@ -341,12 +598,37 @@ def build(
             cache[field] = old[field]
         else:
             cache[field] = {"token": token, "part": None}
-            if inputs:
+            if any(source(k, r) not in rule.auxiliary for k, r in inputs.items()):
                 jobs[field] = inputs
     if report:
         report(
             f"用户记忆与行为观察：待提取 {len(jobs)} 项摘要，待核对 {len(work.targets)} 个观察方向"
         )
+    # Keep explicit declarations independent of observation sampling. Reuse
+    # unchanged messages, coalesce the first batch with the observation call.
+    declarations = {}
+    if work.topic_work:
+        pending_rows = {}
+        for key in groups["question"]:
+            row = valid[key]
+            if not follow_candidate(row, site.now):
+                continue
+            token = digest(["follow-v1", row, terms, os.getenv("LLM_MODEL")])
+            prior = old.get("declarations", {}).get(key, {})
+            if prior.get("token") == token:
+                declarations[key] = prior
+            else:
+                declarations[key] = {"token": token, "values": []}
+                pending_rows[key] = model_record(row, {}, blocked)
+        keys = list(pending_rows)
+        for start in range(0, len(keys), 20):
+            batch = {k: pending_rows[k] for k in keys[start : start + 20]}
+            for key, topic, action in extract(jobs, cache, blocked, request, batch):
+                declarations[key]["values"].append([topic, action])
+            jobs = {}
+    else:
+        declarations = old.get("declarations", {})
+    cache["declarations"] = declarations
     if jobs:
         extract(jobs, cache, blocked, request)
     for field in SCOPES:
@@ -357,7 +639,10 @@ def build(
             cache[field]["part"] = None
 
     topic_work = work.topic_work
-    topics = interests(site, valid, blocked) if topic_work else []
+    follows = [
+        (k, t, a) for k, entry in declarations.items() for t, a in entry["values"]
+    ]
+    topics = interests(site, valid, blocked, follows=follows) if topic_work else []
     review_history = {
         k: r
         for k, r in docs.items()
@@ -374,46 +659,33 @@ def build(
         if not rule.enabled or rule.code not in work.needed:
             continue
         token = None
+        part = parts.get(FIELD_NAMES.get(rule.calculator, rule.code))
         if rule.code in work.targets:
             evidence = {k: r for k, r in valid.items() if source(k, r) in rule.sources}
-            history = review_history if rule.calculator == "growth" else {}
-            extra = None
+            history = review_history if rule.calculator == "experience" else {}
+            extra = part
             if rule.calculator == "technical_interest":
-                extra = topics
-            elif rule.calculator == "evolution":
-                extra = [site.now.date().isoformat(), site.articles]
+                extra = [part, topics, site.now.date().isoformat(), site.articles]
             elif rule.calculator == "active_days":
                 extra = site.now.date().isoformat()
-            elif rule.calculator in ("task", "interaction_preference"):
-                extra = parts.get(
-                    "current_focus" if rule.calculator == "task" else "preferences"
-                )
             token = digest([rule.model_dump(), evidence, history, extra, terms])
         values = work.cached("observation", rule, token)
         if values is None:
             if token is None:
                 raise RuntimeError("观察状态不完整，需完整对账")
             values = observations(
-                site, evidence, topics, parts, history, blocked, rule=rule
+                site, evidence, topics, part, history, blocked, rule=rule
             )
             work.record("observation", rule, token, values)
         results[rule.code] = values
         claims.extend(values)
 
-    if topic_work:
-        claims.extend(
-            {
-                "kind": "memory",
-                "field": "interests",
-                "topic": t,
-                "text": "用户明确关注" + t,
-                "refs": refs,
-            }
-            for t, refs, explicit in topics
-            if explicit
-        )
-    else:
-        claims.extend(work.reused["memory", "interests"])
+    interest_claims = (
+        list(interest_memories(valid, topics, blocked))
+        if topic_work
+        else work.reused["memory", "interests"]
+    )
+    claims.extend(interest_claims)
 
     memories = cache.get("preferences", {}).get("memories", [])
     if work.preference_work:
@@ -442,21 +714,25 @@ def build(
             )
             pieces.append((f"{title}（工号 {site.uid}）。", [site.identity_id]))
         if model.generator == "interests":
-            for explicit, label in [
-                (True, "明确关注"),
-                (False, "近期阅读和收藏显示，可能关注"),
-            ]:
-                signals = [(t, refs) for t, refs, flag in topics if flag == explicit]
-                if signals:
-                    pieces.append(
-                        (
-                            label + "、".join(t for t, _ in signals) + "。",
-                            [k for _, refs in signals for k in refs],
-                        )
-                    )
+            # Pack whole topics individually so omitted topics contribute no refs.
+            pieces.extend(
+                (m["text"].removeprefix("用户") + "。", m["refs"])
+                for m in interest_claims
+            )
+            pieces.extend(
+                ("近期阅读和收藏显示，可能关注" + topic + "。", refs)
+                for topic, refs, explicit in topics
+                if not explicit
+            )
         for code in model.observations:
             pieces.extend(
-                (c["text"], sorted(set(c["refs"]))) for c in results.get(code, [])
+                (c["text"], sorted(set(c["refs"])))
+                for c in results.get(code, [])
+                if not (
+                    model.generator == "interests"
+                    and c.get("topic")
+                    and c["text"].startswith("近期在")
+                )
             )
         semantic = field in SCOPES and (
             parts.get(field) or (field == "preferences" and memories)
@@ -484,7 +760,9 @@ def build(
                 if not piece or blocked(piece):
                     continue
                 combined = (text + " " + piece).strip()
-                if len(combined) > model.max_chars and text:
+                if len(combined) > model.max_chars and (
+                    text or model.generator == "interests"
+                ):
                     continue
                 text = combined[: model.max_chars]
                 refs.extend(keys)

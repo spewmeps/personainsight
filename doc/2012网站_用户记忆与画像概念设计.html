@@ -187,95 +187,44 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <section id="s1"><h2><i>03</i>画像和记忆服务</h2><h3 id="concept"><i>3.1</i>　四层概念模型</h3>
 <p>四层是本项目通过 <code>knowledge_level</code> 定义的业务分类。它们共用 Mem0 接口。原始 JSON 留在 openGauss，Fact 将单条记录整理成可检索文本。各层可直接引用原始证据，无须逐层转换。</p><div class="map"><div class="maphead">历史样例 · 张三扩展集<span>已发布 1,423 条</span></div>
 <div class="layer"><div><b>事实 · 1,392</b><em>fact</em></div><div>记录一次事件或一项资料，带来源、状态和可用的发生时间。过期事实仍可作为历史查询。</div></div>
-<div class="layer"><div><b>明确记忆 · 5</b><em>memory</em></div><div>当前构建器主要保存明确关注的主题，例如推测解码。一次浏览不会产生明确关注。</div></div>
+<div class="layer"><div><b>明确记忆 · 5</b><em>memory</em></div><div>记忆分为明确关注和长期偏好。下列历史快照的条数不代表提取上限。</div></div>
 <div class="layer"><div><b>观察 · 22</b><em>observation</em></div><div>规则或受限摘要形成的判断，例如“近 14 天曾 2 次检索负载均衡”。同一方向可以产生多条观察。</div></div>
 <div class="layer"><div><b>画像 · 4</b><em>profile</em></div><div>按用途汇总为身份与能力、兴趣与关注、当前工作与目标、个人偏好。证据不足的字段可以缺席。</div></div>
 </div><p>写入时附带来源、证据数、证据引用摘要、更新时间和版本。完整来源 ID 保存在发布清单中。<code>updated_time</code> 指加工时间，不能用来回答“这件事发生在哪天”。</p>
-<h3 id="sample-data" class="topic"><i>3.2</i>从 22 类来源到 15 个观察方向和 4 份画像</h3>
+<h3 id="sample-data" class="topic"><i>3.2</i>22 类来源、2 类记忆、8 个观察方向与 4 份画像</h3>
 <p>以下是模拟用户张三（100001）的扩展集快照，固定在 2026 年 12 月 22 日中午。页面离线可读，后续同步不会自动更新这些数字。来源表中的 1,391 条活动加上 1 条基本资料，合计 1,392 条事实。</p>
-<div class="stats"><div><b>22</b>活动类别</div><div><b>6</b>证据分组</div><div><b>14 / 15</b>有结果的方向</div><div><b>4</b>已发布画像</div></div>
+<div class="stats"><div><b>22</b>活动类别</div><div><b>4</b>证据分组</div><div><b>8</b>观察方向</div><div><b>4</b>已发布画像</div></div>
 <div class="filters"><label>按证据分组筛选　<select id="scope"><option value="">全部来源</option>
-<option value="reading">阅读兴趣</option>
-<option value="dialogue">阅读与交互偏好</option>
-<option value="expertise">专业能力</option>
-<option value="work">工作与任务</option>
-<option value="collaboration">协作关系</option>
-<option value="contribution">技术贡献</option>
-</select></label><output id="scopeCount"></output></div><div class="scroll"><table id="records"><thead><tr><th>编号</th><th>活动类别</th><th>可见</th><th>有效</th><th>默认期限</th><th>可支持的证据组</th></tr></thead><tbody>
-<tr data-groups="reading dialogue"><td>01</td><td>浏览内容</td><td>104</td><td>42</td><td>30 天</td><td>阅读兴趣、阅读与交互偏好</td></tr>
-<tr data-groups="collaboration"><td>02</td><td>评论内容</td><td>52</td><td>52</td><td>90 天</td><td>协作关系</td></tr>
-<tr data-groups="reading dialogue"><td>03</td><td>收藏内容</td><td>59</td><td>59</td><td>180 天</td><td>阅读兴趣、阅读与交互偏好</td></tr>
-<tr data-groups="reading dialogue"><td>04</td><td>点赞内容</td><td>63</td><td>41</td><td>60 天</td><td>阅读兴趣、阅读与交互偏好</td></tr>
-<tr data-groups="expertise contribution"><td>05</td><td>发布内容</td><td>57</td><td>57</td><td>365 天</td><td>专业能力、技术贡献</td></tr>
-<tr data-groups="dialogue collaboration"><td>06</td><td>分享内容</td><td>53</td><td>53</td><td>90 天</td><td>阅读与交互偏好、协作关系</td></tr>
-<tr data-groups="reading"><td>07</td><td>关注的学术领域</td><td>72</td><td>72</td><td>按状态</td><td>阅读兴趣</td></tr>
-<tr data-groups="reading collaboration"><td>08</td><td>发布评论</td><td>60</td><td>60</td><td>90 天</td><td>阅读兴趣、协作关系</td></tr>
-<tr data-groups="reading work"><td>09</td><td>搜索</td><td>80</td><td>13</td><td>14 天</td><td>阅读兴趣、工作与任务</td></tr>
-<tr data-groups="contribution"><td>10</td><td>火花奖</td><td>52</td><td>52</td><td>长期保留</td><td>技术贡献</td></tr>
-<tr data-groups="expertise work collaboration"><td>11</td><td>接口专家领域</td><td>60</td><td>12</td><td>按状态</td><td>专业能力、工作与任务、协作关系</td></tr>
-<tr data-groups="expertise"><td>12</td><td>擅长领域</td><td>60</td><td>60</td><td>365 天</td><td>专业能力</td></tr>
-<tr data-groups="reading"><td>13</td><td>关注的技术要素</td><td>73</td><td>73</td><td>按状态</td><td>阅读兴趣</td></tr>
-<tr data-groups="dialogue reading"><td>14</td><td>订阅品牌</td><td>54</td><td>54</td><td>按状态</td><td>阅读与交互偏好、阅读兴趣</td></tr>
-<tr data-groups="work collaboration"><td>15</td><td>加入的会战/突击队</td><td>72</td><td>4</td><td>按状态</td><td>工作与任务、协作关系</td></tr>
-<tr data-groups="work expertise"><td>16</td><td>技术要素Owner</td><td>60</td><td>60</td><td>按状态</td><td>工作与任务、专业能力</td></tr>
-<tr data-groups="work contribution"><td>17</td><td>难题揭榜</td><td>60</td><td>48</td><td>按状态</td><td>工作与任务、技术贡献</td></tr>
-<tr data-groups="dialogue work"><td>18</td><td>AI助手提问</td><td>68</td><td>27</td><td>30 天</td><td>阅读与交互偏好、工作与任务</td></tr>
-<tr data-groups="expertise collaboration"><td>19</td><td>根技术领军/成员</td><td>60</td><td>4</td><td>按状态</td><td>专业能力、协作关系</td></tr>
-<tr data-groups="work expertise contribution"><td>20</td><td>技术货架负责人</td><td>60</td><td>4</td><td>按状态</td><td>工作与任务、专业能力、技术贡献</td></tr>
-<tr data-groups="contribution"><td>21</td><td>创新先锋</td><td>52</td><td>52</td><td>长期保留</td><td>技术贡献</td></tr>
-<tr data-groups="expertise work collaboration"><td>22</td><td>所在部门</td><td>60</td><td>1</td><td>按状态</td><td>专业能力、工作与任务、协作关系</td></tr>
+<option value="reading">兴趣认知</option><option value="dialogue">偏好认知</option><option value="expertise">能力与身份认知</option><option value="work">工作认知</option></select></label><output id="scopeCount"></output></div><div class="scroll"><table id="records"><thead><tr><th>编号</th><th>活动类别</th><th>可见</th><th>有效</th><th>默认期限</th><th>可支持的证据组</th></tr></thead><tbody>
+<tr data-groups="reading dialogue"><td>01</td><td>浏览内容</td><td>104</td><td>42</td><td>30 天</td><td>兴趣认知、偏好认知</td></tr>
+<tr data-groups="expertise"><td>02</td><td>评论内容</td><td>52</td><td>52</td><td>90 天</td><td>能力与身份认知</td></tr>
+<tr data-groups="reading dialogue"><td>03</td><td>收藏内容</td><td>59</td><td>59</td><td>180 天</td><td>兴趣认知、偏好认知</td></tr>
+<tr data-groups="reading dialogue"><td>04</td><td>点赞内容</td><td>63</td><td>41</td><td>60 天</td><td>兴趣认知、偏好认知</td></tr>
+<tr data-groups="expertise"><td>05</td><td>发布内容</td><td>57</td><td>57</td><td>365 天</td><td>能力与身份认知</td></tr>
+<tr data-groups="reading dialogue expertise"><td>06</td><td>分享内容</td><td>53</td><td>53</td><td>90 天</td><td>兴趣认知、偏好认知、能力与身份认知</td></tr>
+<tr data-groups="reading"><td>07</td><td>关注的学术领域</td><td>72</td><td>72</td><td>按状态</td><td>兴趣认知</td></tr>
+<tr data-groups="reading expertise"><td>08</td><td>发布评论</td><td>60</td><td>60</td><td>90 天</td><td>兴趣认知、能力与身份认知</td></tr>
+<tr data-groups="reading work"><td>09</td><td>搜索</td><td>80</td><td>13</td><td>14 天</td><td>兴趣认知、工作认知</td></tr>
+<tr data-groups="expertise"><td>10</td><td>火花奖</td><td>52</td><td>52</td><td>长期保留</td><td>能力与身份认知</td></tr>
+<tr data-groups="expertise work"><td>11</td><td>接口专家领域</td><td>60</td><td>12</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
+<tr data-groups="expertise"><td>12</td><td>擅长领域</td><td>60</td><td>60</td><td>365 天</td><td>能力与身份认知</td></tr>
+<tr data-groups="reading"><td>13</td><td>关注的技术要素</td><td>73</td><td>73</td><td>按状态</td><td>兴趣认知</td></tr>
+<tr data-groups="reading dialogue"><td>14</td><td>订阅品牌</td><td>54</td><td>54</td><td>按状态</td><td>兴趣认知、偏好认知</td></tr>
+<tr data-groups="expertise work"><td>15</td><td>加入的会战/突击队</td><td>72</td><td>4</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
+<tr data-groups="expertise work"><td>16</td><td>技术要素Owner</td><td>60</td><td>60</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
+<tr data-groups="expertise work"><td>17</td><td>难题揭榜</td><td>60</td><td>48</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
+<tr data-groups="reading dialogue work"><td>18</td><td>AI助手提问</td><td>68</td><td>27</td><td>30 天</td><td>兴趣认知、偏好认知、工作认知</td></tr>
+<tr data-groups="expertise work"><td>19</td><td>根技术领军/成员</td><td>60</td><td>4</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
+<tr data-groups="expertise work"><td>20</td><td>技术货架负责人</td><td>60</td><td>4</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
+<tr data-groups="expertise"><td>21</td><td>创新先锋</td><td>52</td><td>52</td><td>长期保留</td><td>能力与身份认知</td></tr>
+<tr data-groups="expertise work"><td>22</td><td>所在部门</td><td>60</td><td>1</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
 </tbody></table></div><p class="factline">“有效”统计 active 状态，尚未应用摘要抽样。分组表示允许引用的范围，同一来源可支持多个分组。来源获准也不保证当前生成规则会采用它。</p>
-<h3 id="directions">六组证据如何产生观察</h3><p>展开各组可查看全部方向、生成条件和这次发布的结论。数字表示每条结论引用的去重来源数。</p><div class="scopes">
-<details><summary>阅读兴趣 · 3 个方向</summary>
-<h4>技术兴趣</h4><small>近 30 天内至少两天浏览且有收藏，排除已明确关注的主题。</small>
-<p>近期在 7 天浏览过排队论相关内容，收藏了 5 篇相关文章，可能关注该方向。 <b>〔12 条〕</b></p>
-<p>近期在 7 天浏览过计算机体系结构相关内容，收藏了 6 篇相关文章，可能关注该方向。 <b>〔14 条〕</b></p>
-<p>近期在 2 天浏览过自动规划相关内容，收藏了 2 篇相关文章，可能关注该方向。 <b>〔4 条〕</b></p>
-<p>近期在 4 天浏览过数据库系统相关内容，收藏了 2 篇相关文章，可能关注该方向。 <b>〔6 条〕</b></p>
-<p>近期在 3 天浏览过vLLM相关内容，收藏了 3 篇相关文章，可能关注该方向。 <b>〔6 条〕</b></p>
-<p>近期在 9 天浏览过性能工程相关内容，收藏了 4 篇相关文章，可能关注该方向。 <b>〔13 条〕</b></p>
-<h4>技术关注点</h4><small>同一主题搜索至少两次，选出现次数最多者。</small>
-<p>近 14 天曾 2 次检索负载均衡，反复查找该主题的资料。 <b>〔2 条〕</b></p>
-<h4>兴趣演变</h4><small>比较前后两个 15 天窗口，要求两边都有浏览、合计跨文章且次数不同，取变化最大的主题。</small>
-<p>排队论相关浏览从前 15 天的 1 次变为近 15 天的 6 次。 <b>〔7 条〕</b></p>
-</details>
-<details><summary>阅读与交互偏好 · 3 个方向</summary>
-<h4>阅读行为</h4><small>跨至少两天、两篇文章统计浏览。</small>
-<p>近 30 天有 28 天浏览记录，共 42 次，涉及 34 篇文章。 <b>〔42 条〕</b></p>
-<h4>内容偏好</h4><small>最常见内容形式跨至少两天、三篇文章。</small>
-<p>近 30 天反复阅读「技术综述」类内容，涉及 11 篇文章。这是行为线索。 <b>〔11 条〕</b></p>
-<h4>交互偏好</h4><small>从提问与分享中提炼明确偏好或重复习惯。</small>
-<p>用户明确偏好推荐技术文章时优先提供工程案例。 <b>〔1 条〕</b></p>
-</details>
-<details><summary>专业能力 · 3 个方向</summary>
-<h4>专业能力</h4><small>取带评审人和依据的最近三条有效技能记录。</small>
-<p>近期技能评审记录显示，推测解码（熟练）、vLLM 服务监控（熟练）、张量并行（独立实践）。 <b>〔3 条〕</b></p>
-<h4>技术经验</h4><small>取最近一次有效技能评审中的实践依据。</small>
-<p>在远帆在线推理的推测解码实践中，按版本分组回放，复核了390条样本，首字延迟 P95从889.5毫秒变为566.3毫秒。 <b>〔1 条〕</b></p>
-<h4>能力发展</h4><small>需要同一技能更早且等级不同的被替代评审。</small>
-<p>本次未产生结论。现有证据不足以支持等级变化判断。</p>
-</details>
-<details><summary>工作与任务 · 3 个方向</summary>
-<h4>技术职责</h4><small>最多选两条有效技术要素 Owner 记录。</small>
-<p>职责记录包括推测解码的回归基线、vLLM 服务监控的方案维护。 <b>〔2 条〕</b></p>
-<h4>当前任务</h4><small>合并用户明确表达的未决任务和符合状态条件的揭榜分工，分别保留证据。</small>
-<p>北辰推理网关的vLLM 服务监控处于联合攻关阶段，本人分工为评审答疑。 <b>〔1 条〕</b></p>
-<p>记忆系统选型尚未决定。 <b>〔1 条〕</b></p>
-<h4>技术难点</h4><small>以相同任务编号关联揭榜难点和咨询请求。</small>
-<p>北辰推理网关尚需处理「首字延迟掩盖网关排队时间」，该问题也出现在同一任务的技术咨询中。 <b>〔2 条〕</b></p>
-</details>
-<details><summary>协作关系 · 2 个方向</summary>
-<h4>技术协作关系</h4><small>同一请求方至少两次获得答复。</small>
-<p>针对江枫发起的 2 次咨询提供了技术答复，涉及排队论、数据库系统。 <b>〔2 条〕</b></p>
-<h4>团队参与角色</h4><small>依据会战或根技术记录保留角色与参与方式。</small>
-<p>在推理性能方向记录的角色为领军，参与交叉复测。 <b>〔1 条〕</b></p>
-<p>在远帆推理提速会战中以软件架构师身份参与阶段交接；在溪流助手体验专项中以软件架构师身份参与阶段交接。 <b>〔2 条〕</b></p>
-</details>
-<details><summary>技术贡献 · 1 个方向</summary>
-<h4>技术成果与贡献</h4><small>按奖项记录保留项目阶段和本人参与内容。</small>
-<p>创新先锋团队项目「远帆推理提速会战联合创新案例」记录为候选，本人参与技术材料撰写。 <b>〔1 条〕</b></p>
-<p>火花奖团队项目「岚山昇腾适配 · 单卡吞吐改进实践」记录为入围，本人参与技术材料撰写。 <b>〔1 条〕</b></p>
-</details>
+<p>有效事实分别支持明确关注、长期偏好和行为观察。明确关注与技术兴趣汇入兴趣画像，长期偏好与内容、交互偏好汇入个人偏好。基本资料、实践、成果、分工和相关协作说明身份与能力，职责和在办任务说明当前工作。</p>
+<h3 id="directions">四组证据与八个方向</h3><div class="scopes">
+<details><summary>兴趣认知</summary><h4>技术兴趣与关注</h4><p>按标题、摘要、技术要素、本人评论和搜索词归并同义主题。07/13 可直接说明明确关注。推测兴趣须有不同文章或独立检索等重复证据，标明“可能关注”。分享、反复提问只辅助，单次提问不算兴趣。对比两个时段才可描述变化，不推断能力。</p></details>
+<details><summary>偏好认知</summary><h4>内容偏好</h4><p>根据 format、标题、摘要、作者、品牌比较不同文章的体裁、深度和呈现方式，如工程案例、原理解析。至少两篇不同内容反复呈现同一特征，浏览或收藏为主，点赞、分享和订阅辅助。注明行为线索，不把技术主题当作体裁。</p><h4>交互偏好</h4><p>根据 action、occurred_at 和品牌识别跨内容重复的收藏、点赞、分享或订阅习惯。根据本人提问 content 提炼回答方式、推荐顺序、否定和例外。只有明确长期要求可单条成立。临时请求、文章指令和转述不算偏好。</p></details>
+<details><summary>能力与身份认知</summary><h4>专业能力与经验</h4><p>结合 skill、level、evidence、发布摘要、技术答复和维护实践，说明本人做过的方法、项目与验证结果。等级需评审证据，成长需前后评审。仅发布文章可描述撰写主题，岗位和部门不能证明技能。</p><h4>技术成果与贡献</h4><p>按发布标题、资产、participation、contribution、outcome 和验收状态说明本人交付物及结果。区分计划、提报、入围、获奖与验收，不把团队成果、目标指标或负责人头衔写成个人成果。</p><h4>协作关系</h4><p>区分收到的评论与本人发布的评论，结合 requester、response、team、role 和具体行动说明协作事项与分工。仅同部门、普通评论、转发、共同署名或同时参会不能证明协作。</p></details>
+<details><summary>工作认知</summary><h4>职责与角色</h4><p>核对 domain、team、role、element、scope、root、shelf、maintainer 和任职状态，说明负责对象与职责边界。接口专家、技术货架负责人须有明确任职记录，咨询不等于任职，成员不等于负责人，部门只作背景，排除离任角色。</p><h4>当前任务与难点</h4><p>按 project、task_id、status 和时间核对本人分工、用户原话及 challenge。提炼在做的任务、未决事项和有证据的阻塞点，保留尚未决定状态。搜索、技术咨询、部门仅辅助。排除已完成、取消、纯偏好要求和单次问答，不以任职推断在做的项目。</p></details>
 </div><h3 id="models">四份画像中实际写了什么</h3><p>以下正文取自已发布的 Profile。每份画像按固定顺序拼接候选片段，已有内容时，加入后超过 165 字符的片段会跳过。因此未进入画像的观察仍可单独检索。</p><div class="profiles">
 <article><small>identity_expertise　·　4 条证据</small><h4>身份与能力</h4><p>张三、架构部、软件架构师、AI 平台技术 Owner（工号 100001）。 近期技能评审记录显示，推测解码（熟练）、vLLM 服务监控（熟练）、张量并行（独立实践）。 在远帆在线推理的推测解码实践中，按版本分组回放，复核了390条样本，首字延迟 P95从889.5毫秒变为566.3毫秒。</p><details><summary>核对来源编号</summary><code>activity:U100001-12-058 · activity:U100001-12-059 · activity:U100001-12-060 · profile:P01:v1</code></details></article>
 <article><small>interests　·　62 条证据</small><h4>兴趣与关注</h4><p>明确关注昇腾、混合精度、并发调度、推理优化、推测解码。 近期阅读和收藏显示，可能关注计算机体系结构、性能工程、排队论、vLLM、数据库系统、自动规划。 近 14 天曾 2 次检索负载均衡，反复查找该主题的资料。 排队论相关浏览从前 15 天的 1 次变为近 15 天的 6 次。</p><details><summary>核对来源编号</summary><code>activity:R01 · activity:U100001-09-071 · activity:U100001-09-072 · activity:U100001-13-069 · activity:U100001-13-070 · activity:U100001-13-071 · activity:U100001-13-072 · event:E002 · event:E004 · event:E006 · event:E009 · event:E010 · event:E011 · event:U100001-01-064 · event:U100001-01-065 · event:U100001-01-068 · event:U100001-01-070 · event:U100001-01-071 · event:U100001-01-072 · event:U100001-01-073 · event:U100001-01-074 · event:U100001-01-075 · event:U100001-01-076 · event:U100001-01-077 · event:U100001-01-078 · event:U100001-01-079 · event:U100001-01-080 · event:U100001-01-081 · event:U100001-01-082 · event:U100001-01-083 · event:U100001-01-084 · event:U100001-01-085 · event:U100001-01-086 · event:U100001-01-087 · event:U100001-01-088 · event:U100001-01-089 · event:U100001-01-090 · event:U100001-01-091 · event:U100001-01-092 · event:U100001-01-093 · event:U100001-01-094 · event:U100001-01-095 · event:U100001-01-096 · event:U100001-03-037 · event:U100001-03-039 · event:U100001-03-040 · event:U100001-03-041 · event:U100001-03-042 · event:U100001-03-043 · event:U100001-03-044 · event:U100001-03-045 · event:U100001-03-046 · event:U100001-03-047 · event:U100001-03-048 · event:U100001-03-049 · event:U100001-03-050 · event:U100001-03-051 · event:U100001-03-052 · event:U100001-03-053 · event:U100001-03-054 · event:U100001-03-055 · event:U100001-03-056</code></details></article>
@@ -313,15 +262,15 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <details><summary>如何排查调度与手动补同步？</summary><p>在仓库根目录执行。容器已开启调度时无需再启动独立进程。持锁只说明存在调度实例，不能证明某个用户已成功发布。</p><pre>bash start_worker.sh --status
 bash compose.sh logs --tail 100 backend</pre><p>确认租户和数据库后，可执行 <code>bash start_worker.sh --once</code> 扫描并处理待同步用户。该操作会写库并可能调用付费模型。</p></details>
 <h3 class="topic" id="s3"><i>3.4</i>记忆归纳与画像更新</h3>
-<p>站点先生成带来源的结论，再写入 Mem0。<a href="../config/memory/sources.yaml">来源配置</a>定义输入，<a href="../config/memory/observations.yaml">观察配置</a>按六组证据组织 15 个方向，<a href="../config/memory/profiles.yaml">画像配置</a>指定各字段采用的观察、生成方式和长度。下表说明样例所用的归纳规则，并非工具接口限制。</p>
+<p>站点先生成带来源的结论，再写入 Mem0。<a href="../config/memory/sources.yaml">来源配置</a>定义输入，<a href="../config/memory/observations.yaml">观察配置</a>按四组证据组织 8 个方向，<a href="../config/memory/profiles.yaml">画像配置</a>指定各字段采用的观察、生成方式和长度。下表说明样例所用的归纳规则，并非工具接口限制。</p>
 <div class="scroll"><table><thead><tr><th>处理对象</th><th>使用什么证据</th><th>控制条件</th></tr></thead><tbody>
-<tr><td>明确关注</td><td>关注关系、技术要素和学术领域</td><td>最多 5 个主题。当前按收集顺序反向截取，不能解释为严格按时间选出的最新五项。</td></tr>
+<tr><td>明确关注</td><td>07、13、14、18 和有效主题关系</td><td>完整保留有效关注。订阅只代表品牌，授权消息须有本人明确意愿。05 发布概述、06 分享和 08 评论不提取记忆。</td></tr>
 <tr><td>推断兴趣</td><td>近 30 天持续浏览且有有效收藏</td><td>排除明确关注项，按浏览与收藏的衰减权重求和取前 6 项。收藏有效 180 天，兴趣计算只取近 30 天。</td></tr>
-<tr><td>当前工作摘要</td><td>AI 助手提问，排除长期偏好标记</td><td>每类先取最近 8 条有效记录，再筛选。要求引用输入编号，过滤部分已完成措辞，最多保留 160 字。</td></tr>
-<tr><td>交互偏好摘要</td><td>AI 助手提问与分享内容</td><td>各类最多 8 条，单条证据需长期标记或命中偏好措辞。最多保留 150 字。</td></tr>
+<tr><td>当前工作摘要</td><td>揭榜、提问、搜索、咨询、团队、Owner、货架与部门</td><td>排除纯偏好消息，混合表达须有实际任务证据。要求引用输入编号，过滤部分已完成措辞，最多保留 160 字。</td></tr>
+<tr><td>交互偏好摘要</td><td>提问、浏览、收藏、点赞、分享与订阅</td><td>单条证据须为明确长期偏好候选，同篇重复动作不算独立证据。最多保留 150 字。</td></tr>
 <tr><td>画像组合</td><td>身份资料、明确关注、兴趣信号和指定方向的观察</td><td>按用途选取片段，合并去重来源。同一画像类型最多一条，指纹未变时沿用版本。</td></tr>
 </tbody></table></div>
-<p>每类 8 条的限制只用于两类模型摘要。历史事实独立建索引，规则观察可以使用更多有效记录。旧技能评审仅在满足条件时参与能力变化比较。</p>
+<p>模型按四组八个方向提取观察。浏览取最近 10 条，其他来源默认各 4 条，明确偏好候选单独采样。历史事实独立建索引，规则观察可以使用更多有效记录。旧技能评审仅在满足条件时参与能力变化比较。</p>
 <h3 id="publish">更新时怎样防止旧证据继续使用？</h3>
 <div class="map"><div class="maphead">一次发布的可读状态<span>以站点清单为准</span></div>
 <div class="layer"><div>变更发生</div><div>当前版本与清单不一致时拒绝读取。同步开始后先保留旧清单用于计算差异，再把数据库中的已发布标记置空。</div></div>
@@ -427,8 +376,8 @@ bash compose.sh logs --tail 100 backend</pre><p>确认租户和数据库后，�
 <tr><td>证据与状态</td><td>分开保存历史事实和当前画像是合理的。技能要求评审证据，兴趣区分明确与推断。</td><td>保留来源回查。补充跨主题误判、同日重复点击、职责结束和技能降级的回归用例。</td></tr>
 <tr><td>优先 · 身份与外发</td><td>绑定主体可减少工具误用，但本机参数不能证明用户身份。模型服务可能收到原文、画像或偏好全文。</td><td>接入统一身份和逐条授权，按用途最小化外发。用越权测试和出站记录核对主体、字段与目标地址。</td></tr>
 <tr><td>优先 · 撤回和一致性</td><td>失效即拒读能保护隐私，但分阶段更新会产生暂时不可读的窗口。清理受管索引不能证明日志和备份均已抹除。</td><td>已记录删除任务与同步审计。上线前还需覆盖主备切换、历史备份和恢复副本的删除验证。</td></tr>
-<tr><td>偏好与任务遗漏</td><td>每类最近 8 条可能挤掉早期长期偏好。单次出现“优先”等词也可能被当作长期要求。</td><td>长期声明单独保留并处理后续否定。加入第 9 条旧偏好、单次临时要求和撤销声明样例。</td></tr>
-<tr><td>兴趣与画像偏差</td><td>近期浏览频次会放大重复点击。明确关注按收集顺序截断，画像受组合顺序和长度限制。</td><td>按主题、文章、日期去重并显式排序。用人工标注集比较兴趣命中、错误归因和重要任务遗漏。</td></tr>
+<tr><td>偏好与任务遗漏</td><td>最近 4 条提问可能挤掉早期长期偏好。单次出现“优先”等词也可能被当作长期要求。</td><td>长期声明单独保留并处理后续否定。加入第 5 条旧偏好、单次临时要求和撤销声明样例。</td></tr>
+<tr><td>兴趣与画像偏差</td><td>近期浏览频次会放大重复点击。画像受组合顺序和长度限制。</td><td>按主题、文章、日期去重并显式排序。用人工标注集比较兴趣命中、错误归因和重要任务遗漏。</td></tr>
 <tr><td>规则更新与缓存</td><td>只看画像总数，无法发现规则变化后仍沿用旧结论的情况。</td><td>固定来源和业务时间，变更一项规则后对比正文、证据引用及版本，检查未受影响的结果能否复用。</td></tr>
 <tr><td>统计完整性</td><td>精确统计来自索引聚合。只取总数时没有逐条正文可核验，索引漂移可能使统计与清单不符。</td><td>对受管索引加发布批次约束，定期比较分层计数和抽样证据，发现偏差后拒读并对账。</td></tr>
 </tbody></table></div>

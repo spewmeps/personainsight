@@ -21,6 +21,7 @@ class Definition(BaseModel):
 class Source(Definition):
     id: PositiveInt
     groups: list[Code]
+    sample_limit: PositiveInt = 4
     ttl_days: PositiveInt | None
     half_life: PositiveInt | None = None
     state_key: str | None = None
@@ -31,6 +32,7 @@ class Observation(Definition):
     group: Code
     calculator: Code
     sources: list[Code] = Field(min_length=1)
+    auxiliary: list[Code] = Field(default_factory=list)
     version: PositiveInt
     parameters: dict[str, PositiveInt | str] = Field(default_factory=dict)
 
@@ -45,31 +47,17 @@ class Profile(Definition):
     version: PositiveInt
 
 
-# Existing calculators require particular evidence shapes. active_days is generic.
-INPUTS = {
-    "technical_interest": "browse favorite follow_academic follow_tech relation",
-    "focus": "search",
-    "evolution": "browse",
-    "reading_behavior": "browse",
-    "content_preference": "browse",
-    "interaction_preference": "question share",
-    "ability": "skill",
-    "experience": "skill",
-    "growth": "skill",
-    "responsibility": "owner",
-    "task": "challenge question",
-    "difficulty": "challenge expert",
-    "cooperation": "expert",
-    "team_role": "team root",
-    "achievement": "award innovation",
-}
+INTEREST_INPUTS = {"browse", "favorite", "follow_academic", "follow_tech", "relation", "subscribe", "question"}
+PROMPT = {"prompt", "max_chars"}
 PARAMS = {
-    "technical_interest": {"window_days", "min_browse_days", "top_k"},
-    "focus": {"min_events"},
-    "reading_behavior": {"min_articles", "min_active_days"},
-    "content_preference": {"min_articles", "min_active_days"},
-    "task": {"prompt", "max_chars"},
-    "interaction_preference": {"prompt", "max_chars"},
+    "technical_interest": PROMPT | {"window_days", "min_browse_days", "top_k", "min_events"},
+    "content_preference": PROMPT | {"min_articles", "min_active_days", "min_reading_articles"},
+    "experience": PROMPT,
+    "cooperation": PROMPT,
+    "achievement": PROMPT,
+    "responsibility": PROMPT,
+    "task": PROMPT,
+    "interaction_preference": PROMPT,
     "active_days": {"window_days", "min_active_days"},
 }
 
@@ -106,10 +94,10 @@ def load(folder: Path):
             or len(set(o.sources)) != len(o.sources)
         ):
             raise ValueError(f"无效观察依赖 {o.code}")
-        if key != "active_days" and (
-            key not in INPUTS or set(o.sources) != set(INPUTS[key].split())
-        ):
-            raise ValueError(f"计算器或输入不匹配 {key}")
+        if key not in PARAMS or not set(o.auxiliary) < set(o.sources):
+            raise ValueError(f"无效计算器或辅助来源 {o.code}")
+        if "prompt" in PARAMS[key] and set(o.sources) - sources.keys():
+            raise ValueError(f"无效观察来源 {o.code}")
         if set(o.parameters) != PARAMS.get(key, set()) or any(
             (not isinstance(v, str) or not v.strip())
             if k == "prompt"
@@ -132,7 +120,7 @@ def load(folder: Path):
     for p in profiles.values():
         direct = {
             "identity": ["identity"],
-            "interests": INPUTS["technical_interest"].split(),
+            "interests": INTEREST_INPUTS,
             "compose": [],
         }
         if (

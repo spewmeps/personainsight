@@ -33,12 +33,14 @@ type Source = {
   id: number;
   name: string;
   groups: string[];
+  memory?: string;
+  directions?: string[];
   ttl: string;
   count: number;
   active: number;
 };
 type Group = { name: string; key: string; directions: string[]; rule: string };
-type Model = { name: string; key: string; rule: string };
+type Model = { inputs?: string[]; name: string; key: string; rule: string };
 type RecordItem = {
   id: string;
   body: Record<string, unknown>;
@@ -88,6 +90,8 @@ type Claim = {
     cross_article?: boolean;
     article_count?: number;
     observation_group?: string;
+    memory_sources?: string;
+    extraction?: string;
   };
 };
 type Publication = {
@@ -486,7 +490,14 @@ function Panel({
         className={styles.observation}
         onClick={() => setMid(id)}
       >
-        <span>{profileText(c.text, uid)}</span>
+        <span>
+          {profileText(c.text, uid)}
+          {c.metadata.memory_sources && (
+            <small className="block">
+              {c.metadata.memory_sources} · {c.metadata.extraction}
+            </small>
+          )}
+        </span>
         <span className={styles.meta}>
           {c.metadata.cross_article && <i>跨文章归纳</i>} {c.refs.length} 条来源{" "}
           <ChevronRight size={14} />
@@ -601,6 +612,14 @@ function Panel({
                           {groupNames[k]}
                         </Link>
                       ))}
+                      {s.memory && (
+                        <small className="block">记忆 · {s.memory}</small>
+                      )}
+                      {s.directions?.length ? (
+                        <small className="block whitespace-normal">
+                          观察 · {s.directions.join("、")}
+                        </small>
+                      ) : null}
                     </td>
                     <td>{s.ttl}</td>
                     <td>
@@ -713,6 +732,9 @@ function Panel({
                       </h3>
                       <code>{model.key}</code>
                     </div>
+                    {model.inputs && (
+                      <small>可用依据 · {model.inputs.join("、")}</small>
+                    )}
                     <p>{c?.text ? profileText(c.text, uid) : "暂无足够证据"}</p>
                     <footer>
                       {c && id ? (

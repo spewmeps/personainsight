@@ -275,7 +275,10 @@ class Site(LocalStore):
                 )
                 if v != self.version():
                     raise RuntimeError("加工期间源发生变化")
-                dates = {k: {"occurred_at": v[1]} for k, v in work.index.items()}
+                dates = {
+                    k: {"occurred_at": v[1], "source_code": v[0]}
+                    for k, v in work.index.items()
+                }
                 revisions = annotate(self, claims, plan if retry else previous, dates)
                 with self.write():
                     if work.updates:

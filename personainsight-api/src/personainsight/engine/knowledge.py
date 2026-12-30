@@ -3,7 +3,8 @@
 from datetime import UTC, datetime
 
 from personainsight.core.config import digest, timestamp
-from personainsight.models.registry import PROFILE_TYPES
+from personainsight.engine.lifecycle.policy import category
+from personainsight.models.registry import PROFILE_TYPES, SOURCES
 
 LEVELS = ("fact", "memory", "observation", "profile")
 
@@ -111,6 +112,26 @@ def annotate(site, claims, previous, docs):
         prior = old.get(digest(claim))
         if prior and (level != "profile" or prior["metadata"]["profile_type"] == typ):
             meta = prior["metadata"].copy()
+        if level == "memory":
+            names = {
+                "主题关注关系"
+                if k.startswith("relation:")
+                else (
+                    SOURCES[docs[k]["source_code"]].name
+                    if docs[k].get("source_code") in SOURCES
+                    else category(docs[k])
+                )
+                for k in refs
+            }
+            meta["memory_sources"] = "、".join(sorted(filter(None, names)))
+            model = "AI助手提问" in names
+            meta["extraction"] = (
+                "规则与模型提取"
+                if model and len(names) > 1
+                else "模型提取"
+                if model
+                else "规则提取"
+            )
         if level != "fact":
             dates = [
                 timestamp(docs[k]["occurred_at"])

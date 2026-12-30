@@ -1,68 +1,44 @@
 groups:
   reading:
-    name: 阅读兴趣
-    rule: 按技术主题合并多篇阅读、搜索或收藏。以近30天为主，近14天的问题优先；变化需比较两个时期。明确关注可单独保留。不要列文章标题。
+    name: 兴趣认知
+    rule: 识别用户持续关注的技术主题，区分明确关注、行为推测与趋势变化。
   dialogue:
-    name: 阅读与交互偏好
-    rule: 只归纳反复出现的阅读习惯、内容和交互偏好。明确表达的长期偏好可单独保留原话和例外。忽略一次性请求和任务状态。
+    name: 偏好认知
+    rule: 分别判断用户喜欢什么内容、如何与内容或助手交互。行为推测不能升级为长期记忆。
   expertise:
-    name: 专业能力
-    rule: 依据技能评审、实操与验证结果描述经验或能力发展。岗位只作背景，不凭浏览推断技能。
+    name: 能力与身份认知
+    rule: 区分个人实践、已交付成果和实际协作，部门仅作背景，团队成绩不归个人。
   work:
-    name: 工作与任务
-    rule: 只记录明确的职责、进行中的任务、未决事项和反复遇到的难点。保留状态变化，已完成的任务不能写为在做。单次问题不代表承担项目。必须跳过推荐偏好、交互要求和内容喜好。
-  collaboration:
-    name: 协作关系
-    rule: 区分本人发言和他人评论。以实际协作和明确分工为证，成员不等于负责人，共现不代表协作。
-  contribution:
-    name: 技术贡献
-    rule: 区分提报、入围、获奖和验收。只归纳本人有证据的具体贡献，不把目标值当成结果或将团队成绩归个人。
+    name: 工作认知
+    rule: 区分正式职责与阶段任务，按时间核对任职、任务状态和未决难点。
 observations:
 - code: technical_interest
-  name: 技术兴趣
+  name: 技术兴趣与关注
   group: reading
   enabled: true
   calculator: technical_interest
   sources:
   - browse
   - favorite
+  - like
+  - share
   - follow_academic
+  - post_comment
+  - search
   - follow_tech
-  - relation
-  version: 1
+  - subscribe
+  - question
+  auxiliary:
+  - share
+  - question
+  version: 4
   parameters:
     window_days: 30
     min_browse_days: 2
     top_k: 6
-- code: focus
-  name: 技术关注点
-  group: reading
-  enabled: true
-  calculator: focus
-  sources:
-  - search
-  version: 1
-  parameters:
     min_events: 2
-- code: evolution
-  name: 兴趣演变
-  group: reading
-  enabled: true
-  calculator: evolution
-  sources:
-  - browse
-  version: 1
-- code: reading_behavior
-  name: 阅读行为
-  group: dialogue
-  enabled: true
-  calculator: reading_behavior
-  sources:
-  - browse
-  version: 1
-  parameters:
-    min_articles: 2
-    min_active_days: 2
+    prompt: 按标题、摘要、技术要素、本人评论和搜索词归并同义主题。07/13 可直接说明明确关注。订阅仅表示关注品牌，分享无附言时不能推测动机。推测兴趣须有不同文章或独立检索等重复证据，标明“可能关注”。分享、反复提问只辅助，单次提问不算兴趣。对比两个时段才可描述变化，不推断能力。
+    max_chars: 160
 - code: content_preference
   name: 内容偏好
   group: dialogue
@@ -70,98 +46,130 @@ observations:
   calculator: content_preference
   sources:
   - browse
-  version: 1
+  - favorite
+  - like
+  - share
+  - subscribe
+  auxiliary:
+  - like
+  - share
+  - subscribe
+  version: 4
   parameters:
     min_articles: 3
     min_active_days: 2
+    min_reading_articles: 2
+    prompt: 根据 format、标题、摘要、作者、品牌比较不同文章的体裁、深度和呈现方式，如工程案例、原理解析。至少两篇不同内容反复呈现同一特征，浏览或收藏为主，点赞、具备体裁信息的分享和订阅仅辅助，分享通常无附言，不推断动机。注明行为线索，不把技术主题当作体裁。
+    max_chars: 150
 - code: interaction_preference
   name: 交互偏好
   group: dialogue
   enabled: true
   calculator: interaction_preference
   sources:
-  - question
+  - browse
+  - favorite
+  - like
   - share
-  version: 1
+  - subscribe
+  - question
+  auxiliary: []
+  version: 4
   parameters:
-    prompt: 只提炼明确表达的长期交互偏好，或至少两次相互独立的同类交互习惯。保留例外和否定。忽略临时请求、技术问题和工作任务。
+    prompt: 根据 action、occurred_at 和品牌识别跨内容重复的收藏、点赞、分享或订阅习惯。根据本人提问 content 提炼回答方式、推荐顺序、否定和例外。只有明确长期要求可单条成立。临时请求、文章指令和转述不算偏好。
     max_chars: 150
-- code: ability
-  name: 专业能力
-  group: expertise
-  enabled: true
-  calculator: ability
-  sources:
-  - skill
-  version: 1
 - code: experience
-  name: 技术经验
+  name: 专业能力与经验
   group: expertise
   enabled: true
   calculator: experience
   sources:
+  - publish
+  - expert
   - skill
-  version: 1
-- code: growth
-  name: 能力发展
+  - owner
+  - root
+  - shelf
+  - department
+  auxiliary:
+  - department
+  version: 4
+  parameters:
+    prompt: 结合 skill、level、evidence、发布摘要、技术答复和维护实践，说明本人做过的方法、项目与验证结果。等级需评审证据，成长需前后评审。发布内容仅有概述，只能描述发布主题，岗位和部门不能证明技能。
+    max_chars: 160
+- code: achievement
+  name: 技术成果与贡献
   group: expertise
   enabled: true
-  calculator: growth
+  calculator: achievement
   sources:
-  - skill
-  version: 1
+  - publish
+  - award
+  - challenge
+  - shelf
+  - innovation
+  auxiliary: []
+  version: 4
+  parameters:
+    prompt: 按发布标题、资产、participation、contribution、outcome 和验收状态说明本人交付物及结果。区分计划、提报、入围、获奖与验收，不把团队成果、目标指标或负责人头衔写成个人成果。
+    max_chars: 160
+- code: cooperation
+  name: 协作关系
+  group: expertise
+  enabled: true
+  calculator: cooperation
+  sources:
+  - comment
+  - share
+  - post_comment
+  - expert
+  - team
+  - root
+  - department
+  auxiliary:
+  - share
+  - department
+  version: 4
+  parameters:
+    prompt: 区分收到的评论与本人发布的评论，结合 requester、response、team、role 和具体行动说明协作事项与分工。仅同部门、普通评论、转发、共同署名或同时参会不能证明协作。
+    max_chars: 160
 - code: responsibility
-  name: 技术职责
+  name: 职责与角色
   group: work
   enabled: true
   calculator: responsibility
   sources:
+  - expert
+  - team
   - owner
-  version: 1
+  - root
+  - shelf
+  - department
+  auxiliary:
+  - department
+  version: 4
+  parameters:
+    prompt: 核对 domain、team、role、element、scope、root、shelf、maintainer 和任职状态，说明负责对象与职责边界。接口专家、技术货架负责人须有明确任职记录，咨询不等于任职，成员不等于负责人，部门只作背景，排除离任角色。
+    max_chars: 160
 - code: task
-  name: 当前任务
+  name: 当前任务与难点
   group: work
   enabled: true
   calculator: task
   sources:
+  - search
+  - expert
+  - team
+  - owner
   - challenge
   - question
-  version: 1
+  - shelf
+  - department
+  auxiliary:
+  - search
+  - expert
+  - department
+  version: 4
   parameters:
-    prompt: 仅保留本人明确陈述的当前工作或尚未决定的任务。忽略单次咨询、偏好和临时要求。保留尚未决定的状态，后续已完成的任务删除。
+    prompt: 按 project、task_id、status 和时间核对本人分工、用户原话及 challenge。提炼在做的任务、未决事项和有证据的阻塞点，保留尚未决定状态。搜索、技术咨询、部门仅辅助。排除已完成、取消、纯偏好要求和单次问答，不以任职推断在做的项目。
     max_chars: 160
-- code: difficulty
-  name: 技术难点
-  group: work
-  enabled: true
-  calculator: difficulty
-  sources:
-  - challenge
-  - expert
-  version: 1
-- code: cooperation
-  name: 技术协作关系
-  group: collaboration
-  enabled: true
-  calculator: cooperation
-  sources:
-  - expert
-  version: 1
-- code: team_role
-  name: 团队参与角色
-  group: collaboration
-  enabled: true
-  calculator: team_role
-  sources:
-  - team
-  - root
-  version: 1
-- code: achievement
-  name: 技术成果与贡献
-  group: contribution
-  enabled: true
-  calculator: achievement
-  sources:
-  - award
-  - innovation
-  version: 1

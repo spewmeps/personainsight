@@ -10,12 +10,11 @@ from personainsight.engine.lifecycle.policy import category, deadline, state_key
 from personainsight.models.registry import (
     BY_NAME,
     CONFIG_VERSION,
+    INTEREST_INPUTS,
     OBSERVATIONS,
     PROFILES,
     SOURCES,
 )
-
-INTEREST_INPUTS = {"browse", "favorite", "relation", "follow_academic", "follow_tech"}
 
 
 def definitions():
@@ -102,6 +101,7 @@ def snapshot_version(site, mark, now, edges, *, legacy=False):
             "site-time-v7",
             guard(site, legacy=legacy),
             CONFIG_VERSION,
+            sorted(INTEREST_INPUTS),
             mark,
             now.date().isoformat(),
             future,
@@ -178,7 +178,10 @@ class Work:
                     if state:
                         peers.add(state)
             if self.old.get("articles") != digest(site.articles):
-                types.update(INTEREST_INPUTS)
+                types.update(
+                    INTEREST_INPUTS
+                    | {"like", "share", "post_comment", "publish", "comment"}
+                )
             self.working.update(types & INTEREST_INPUTS)
             for rule in OBSERVATIONS.values():
                 prev = self.rows.get(("observation", rule.code))
@@ -326,8 +329,7 @@ class Work:
                 if t and timestamp(t) > self.now:
                     upcoming.append(timestamp(t))
         if (
-            getattr(rule, "calculator", None)
-            in ("evolution", "technical_interest", "active_days")
+            getattr(rule, "calculator", None) in ("technical_interest", "active_days")
             or getattr(rule, "generator", None) == "interests"
         ):
             upcoming.append(self.site.today + timedelta(days=1))

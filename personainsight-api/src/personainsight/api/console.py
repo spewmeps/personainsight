@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, ValidationError
 from personainsight.core.config import ACCOUNTS, TZ, digest, encode
 from personainsight.engine.knowledge import LEVELS, restore
 from personainsight.engine.lifecycle.policy import category, deadline
-from personainsight.engine.observations import CATEGORIES
+from personainsight.engine.observations import CATEGORIES, catalog
 from personainsight.engine.profiles import block_filter
 from personainsight.providers.memory.mem0.runtime import get_memory_instance
 from personainsight.repositories.console import (
@@ -27,7 +27,11 @@ from personainsight.repositories.console import (
 )
 from personainsight.repositories.database import owner_id, transaction
 from personainsight.security.identity import require_admin
-from personainsight.services.overview import overview_entries
+from personainsight.services.overview import (
+    detail_requested,
+    overview_entries,
+    user_totals,
+)
 from personainsight.services.site import Site
 from personainsight.services.user_summary import display_identity, summarize, user_row
 from personainsight.workers import policy, policy_store
@@ -164,6 +168,20 @@ def demo_row(match, now):
         return user_row(site, now)
 
 
+@router.get("/user-totals")
+def totals():
+    taxonomy = catalog()
+    return {
+        **user_totals(os.getenv("MEM0_TENANT", "demo")),
+        "taxonomy": {
+            "sources": len(taxonomy["sources"]),
+            "groups": len(taxonomy["groups"]),
+            "directions": sum(len(g["directions"]) for g in taxonomy["groups"]),
+            "profiles": len(taxonomy["models"]),
+        },
+    }
+
+
 @router.get("/users")
 def users(
     page: Annotated[int, Query(ge=1)] = 1,
@@ -178,6 +196,7 @@ def users(
     if invalid:
         summary["invalid"] = invalid
     if missing:
+        detail_requested.set()
         return JSONResponse(
             jsonable_encoder(
                 {
@@ -417,6 +436,9 @@ def records(
             if claims is not None:
                 p = row.pop("payload")
                 verified(row["id"], p, claims)
+                if view == "notes" and p.get("memory_sources"):
+                    row["memory_sources"] = p["memory_sources"]
+                    row["extraction"] = p.get("extraction")
                 if item:
                     row["metadata"] = {
                         k: v

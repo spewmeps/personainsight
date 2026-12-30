@@ -984,6 +984,7 @@ dependencies = [
     { name = "email-validator" },
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "langchain-openai" },
     { name = "mcp" },
     { name = "mem0ai" },
     { name = "openai" },
@@ -1000,7 +1001,6 @@ dependencies = [
 [package.optional-dependencies]
 demo = [
     { name = "langchain" },
-    { name = "langchain-openai" },
     { name = "langgraph" },
 ]
 
@@ -1012,7 +1012,7 @@ requires-dist = [
     { name = "fastapi", specifier = "==0.115.12" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "langchain", marker = "extra == 'demo'", specifier = "==1.7.1" },
-    { name = "langchain-openai", marker = "extra == 'demo'", specifier = "==1.3.4" },
+    { name = "langchain-openai", specifier = "==1.3.4" },
     { name = "langgraph", marker = "extra == 'demo'", specifier = "==1.3.6" },
     { name = "mcp", specifier = "==1.25.0" },
     { name = "mem0ai", specifier = "==2.2.1" },
