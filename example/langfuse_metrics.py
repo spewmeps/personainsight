@@ -1,10 +1,11 @@
-"""对比 OpenAI SDK 解码后的响应和 LangChain 回调，不记录对话或请求头。"""
+"""在 LangChain 转换响应前，将服务端 metrics 写入当前 Langfuse Generation。"""
 
 import json
 import sys
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_openai import ChatOpenAI as BaseChatOpenAI
+from langfuse import get_client
 from pydantic import Field
 
 
@@ -15,6 +16,8 @@ class MetricsCallback(BaseCallbackHandler):
         self.run_id = str(run_id)
         self.parts = 0
         self.found = False
+        self.metrics = {}
+        self.generation_id = None
         self.response_id = None
         self.keys = set()
 
@@ -33,9 +36,18 @@ class MetricsCallback(BaseCallbackHandler):
         self.keys.update(data)
         if "metrics" in data:
             self.found = True
+            # 官方 CallbackHandler 在模型执行期间保持当前 Generation 上下文。
+            # 到 on_llm_end 时它可能已经结束，因此在解析分片时直接更新。
+            if isinstance(data["metrics"], dict) and data["metrics"]:
+                self.metrics.update(data["metrics"])
+                client = get_client()
+                self.generation_id = client.get_current_observation_id()
+                if self.generation_id:
+                    client.update_current_generation(metadata={"metrics": self.metrics})
             self.log(
                 stage="openai_sdk",
                 response_id=self.response_id,
+                generation_id=self.generation_id,
                 part=self.parts,
                 metrics=data["metrics"],
             )
@@ -61,7 +73,9 @@ class MetricsCallback(BaseCallbackHandler):
             sdk_keys=sorted(self.keys),
             sdk_has_metrics=self.found,
             langchain_has_metrics=bool(metrics),
-            metrics=metrics,
+            generation_id=self.generation_id,
+            metrics=self.metrics,
+            langchain_metrics=metrics,
             usage=message.usage_metadata,
             finish_reason=message.response_metadata.get("finish_reason"),
         )
