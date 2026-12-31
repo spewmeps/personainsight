@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from personainsight.api.v1.tools import router
 from personainsight.mcp.auth import ScopedAccess, identities
 from personainsight.mcp.server import create_server
+from personainsight.observability.mcp_calls import monitoring
 
 
 def install(app, *, extra_router=None):
@@ -19,7 +20,8 @@ def install(app, *, extra_router=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        async with previous(app), mcp.session_manager.run():
-            yield
+        with monitoring():
+            async with previous(app), mcp.session_manager.run():
+                yield
 
     app.router.lifespan_context = lifespan

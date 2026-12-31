@@ -3,6 +3,7 @@
 import hmac
 import json
 import os
+import re
 
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
@@ -10,6 +11,7 @@ from starlette.datastructures import Headers
 from personainsight.core.config import ACCOUNTS, valid_subject
 from personainsight.core.credentials import secret
 from personainsight.core.resources import flag
+from personainsight.observability.mcp_calls import context
 from personainsight.tools.registry import READ, TOOLS, allowed, principal
 
 
@@ -17,7 +19,9 @@ def identities():
     # A token never accepts a user or dataset override from the caller.
     raw = os.getenv("MCP_CLIENTS")
     if not raw:
-        return [(secret("mcp.key"), "zhang", "extended", READ)] if ACCOUNTS else []
+        return (
+            [(secret("mcp.key"), "zhang", "extended", READ, "demo")] if ACCOUNTS else []
+        )
     try:
         records = json.loads(raw)
         if not isinstance(records, list):
@@ -38,7 +42,12 @@ def identities():
             names = record.get("tools", list(READ))
             if not isinstance(names, list) or not set(names) <= TOOLS.keys():
                 raise TypeError
-            result.append((token, user, data, frozenset(names)))
+            client = record.get("client_id", "scoped_client")
+            if not isinstance(client, str) or not re.fullmatch(
+                r"[a-zA-Z0-9_.@-]{1,64}", client
+            ):
+                raise TypeError
+            result.append((token, user, data, frozenset(names), client))
         return result
     except (KeyError, TypeError, ValueError):
         raise ValueError("MCP_CLIENTS 需要唯一的长令牌和有效用户、数据集") from None
@@ -50,6 +59,17 @@ class ScopedAccess:
         self.app = app
         self.clients = clients
         self.uid_enabled = flag("MCP_UID_ENABLED", False)
+        # Only explicitly configured, trusted service aliases can select a UID.
+        self.aliases = (
+            json.loads(os.getenv("MCP_W3ID_MAP") or "{}") if self.uid_enabled else {}
+        )
+        if not isinstance(self.aliases, dict) or any(
+            not re.fullmatch(r"[a-zA-Z0-9_.@-]{1,96}", key)
+            or not isinstance(value, str)
+            or not re.fullmatch(r"[0-9]{1,19}", value)
+            for key, value in self.aliases.items()
+        ):
+            raise ValueError("MCP_W3ID_MAP 需要 W3ID 到数字 UID 字符串的映射")
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not (
@@ -61,6 +81,15 @@ class ScopedAccess:
             return await self.app(scope, receive, send)
         headers = Headers(scope=scope)
         uids = headers.getlist("x-persona-uid")
+        w3ids = headers.getlist("x-persona-w3id")
+        if (
+            not uids
+            and len(w3ids) == 1
+            and scope["path"] == "/mcp"
+            and "authorization" not in headers
+            and w3ids[0] in self.aliases
+        ):
+            uids = [self.aliases[w3ids[0]]]
         if uids:
             if (
                 not self.uid_enabled
@@ -79,13 +108,13 @@ class ScopedAccess:
                     scope, receive, send
                 )
             grants = READ if scope["path"] == "/mcp" else frozenset(TOOLS)
-            match = (uid, "extended", grants)
+            match = (uid, "extended", grants, "service_uid")
         else:
             header = headers.get("authorization", "").encode("latin-1")
             match = next(
                 (
-                    (u, d, names)
-                    for key, u, d, names in self.clients
+                    (u, d, names, client)
+                    for key, u, d, names, client in self.clients
                     if hmac.compare_digest(header, ("Bearer " + key).encode())
                 ),
                 None,
@@ -94,6 +123,18 @@ class ScopedAccess:
             return await JSONResponse(
                 {"error": "unauthorized"}, 401, headers={"WWW-Authenticate": "Bearer"}
             )(scope, receive, send)
+
+        def metadata(key):
+            value = headers.get(key, "")
+            return value if re.fullmatch(r"[a-zA-Z0-9_.@-]{1,96}", value) else None
+
+        marker = context.set(
+            (
+                match[3],
+                metadata("x-persona-w3id"),
+                scope.get("state", {}).get("trace") or metadata("x-request-id"),
+            )
+        )
         token = principal.set(match[:2])
         permissions = allowed.set(match[2])
         try:
@@ -102,5 +143,6 @@ class ScopedAccess:
             )
             await self.app(scope, receive, send)
         finally:
+            context.reset(marker)
             allowed.reset(permissions)
             principal.reset(token)

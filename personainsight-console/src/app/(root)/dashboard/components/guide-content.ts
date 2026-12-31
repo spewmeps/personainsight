@@ -1,6 +1,6 @@
 import type { groups } from "./main-nav";
 
-type Topic = (typeof groups)[number][1][number][1];
+type Topic = "memories" | (typeof groups)[number][1][number][1];
 type Fields = Record<string, string>;
 type Article = {
   purpose: string;
@@ -236,6 +236,20 @@ export const articles: Record<Topic, Article> = {
       "数据状态 / 更新时间":
         "未确认的变更为「待处理」，确认后为「已同步」，更新时间对应确认时间。",
       ...filters,
+    },
+  },
+  mcp: {
+    purpose: "核对 MCP 工具的使用量、执行结果和响应速度。",
+    steps: [
+      "选择北京时间范围，输入 UID、W3ID 或姓名后查询。",
+      "查看调用趋势和工具分布，点击明细查看请求 ID 与返回数量。",
+      "点击右上角「记忆索引」追溯已发布的内容。",
+    ],
+    fields: {
+      调用用户: "按认证后的 UID 去重。",
+      "P95 耗时": "按耗时分桶估算的第 95 百分位上界，包含工具执行及排队时间。",
+      调用方: "来自服务端配置的客户端标识，未命名时显示认证方式。",
+      采集状态: "队列积压和丢弃数仅代表响应本次查询的进程。",
     },
   },
   memories: {

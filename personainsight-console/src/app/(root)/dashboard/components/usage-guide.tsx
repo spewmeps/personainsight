@@ -19,7 +19,10 @@ function GuideArticle({ current }: { current: string }) {
   const topics = groups.flatMap(([, items]) =>
     items.map(([label, path]) => ({ label, path })),
   );
-  const { label, path } = topics.find((t) => t.path === selected) ?? topics[0];
+  const { label, path } =
+    selected === "memories"
+      ? { label: "记忆索引", path: "memories" as const }
+      : (topics.find((t) => t.path === selected) ?? topics[0]);
   const { purpose, steps, fields } = articles[path];
   const src = "/images/guide/" + path.replace("/", "-") + ".png";
   return (
@@ -42,6 +45,9 @@ function GuideArticle({ current }: { current: string }) {
                   {title}
                 </option>
               ))}
+              {name === "系统管理" && (
+                <option value="memories">记忆索引</option>
+              )}
             </optgroup>
           ))}
         </select>

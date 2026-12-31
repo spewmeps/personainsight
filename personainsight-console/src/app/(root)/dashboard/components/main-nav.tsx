@@ -16,7 +16,7 @@ import {
   BookOpen,
   ScanEye,
   Database,
-  GalleryVerticalEnd,
+  Activity,
   Settings,
 } from "lucide-react";
 import { useSelector } from "react-redux";
@@ -66,7 +66,7 @@ export const groups = [
   [
     "系统管理",
     [
-      ["记忆索引", "memories", GalleryVerticalEnd],
+      ["MCP 调用监控", "mcp", Activity],
       ["系统设置", "settings", Settings],
     ],
   ],

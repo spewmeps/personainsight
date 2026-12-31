@@ -16,11 +16,15 @@ python scripts/database/build_init_sql.py --source > .runtime/spark.sql
 
 若 `last_login_time` 仍为 `bigint`，由 DBA 在维护窗口单独执行 [migrate_last_login_time.sql](external/migrate_last_login_time.sql)。自定义来源模式需先将脚本中的 `spark.` 替换为实际模式名。脚本会独占锁表，将原时间戳按十进制文本保存为 `varchar(255)`，保留 NULL，并恢复原有的 `portrait_changed` 触发器。已改为 `varchar(255)` 的库无需执行。首次建表脚本不会升级已有表。
 
+## MCP 调用监控升级
+
+已有 v5 库运行 `bash scripts/database/update_mcp_monitor.sh`，再加 `--check` 校验。脚本复用 [08_mcp.sql](core/08_mcp.sql)，仅补建监控表和索引。详见[部署与验证](../docs/deployment/mcp-monitor.md)。
+
 ## 记忆检索统计
 
 API 启动时会为已有的版本 5 应用库补建 `spark_persona_core_memory_retrieval_daily`。该表按租户和北京时间自然日累计成功的站内检索次数，包含精确查询和语义检索，空结果也计一次。上线前的历史次数无法回填。
 
-## 一份 SQL 创建全部 31 张表
+## 一份 SQL 创建全部 33 张表
 
 只需复制 [init_all.sql](init_all.sql)。在目标 openGauss 数据库中用有建模式、转移属主和授权权限的 DBA 账号整份执行。数据库及 `mem0app`、`spark` 角色需预先存在，脚本不创建账号或设置密码。需要 DataVec、BM25 和 PL/pgSQL，默认模型为 `text-embedding-v4`，向量维度为 1024。
 

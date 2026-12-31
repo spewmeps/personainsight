@@ -1,0 +1,68 @@
+.cards,
+.charts {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  margin: 16px 0;
+}
+.cards > div,
+.charts section {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--paper);
+  min-width: 0;
+}
+.cards strong {
+  display: block;
+  font-size: 21px;
+  margin-top: 4px;
+}
+.cards > div:first-child {
+  background: var(--soft);
+  color: var(--accent);
+}
+.charts {
+  grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr);
+}
+.charts h2 {
+  font-weight: 600;
+  font-size: 16px;
+  margin-bottom: 14px !important;
+}
+.tool {
+  font-size: 13px;
+  margin-top: 10px;
+}
+.tool b {
+  float: right;
+  font-weight: 500;
+}
+.tool div {
+  height: 5px;
+  background: var(--soft);
+  border-radius: 5px;
+  margin-top: 4px;
+}
+.tool div div {
+  background: var(--accent);
+}
+.ok,
+.bad {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-weight: 550;
+}
+.ok {
+  color: var(--accent);
+  background: var(--soft);
+}
+.bad {
+  color: #a23916;
+  background: #fff1e7;
+}
+@media (max-width: 850px) {
+  .charts {
+    grid-template-columns: 1fr;
+  }
+}

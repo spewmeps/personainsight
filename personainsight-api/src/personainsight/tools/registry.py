@@ -5,9 +5,11 @@ import inspect
 from collections import Counter
 from contextlib import closing
 from contextvars import ContextVar
+from time import monotonic, time
 
 from pydantic import ConfigDict, ValidationError, create_model
 
+from personainsight.observability import mcp_calls
 from personainsight.repositories.local import UserNotOnboarded
 from personainsight.services.site import Site
 from personainsight.tools import memory, profile, retrieval
@@ -80,7 +82,10 @@ def execute(name, args, site):
         return TOOLS[name](bound, **args)
 
 
-async def invoke(name, arguments, site=None, *, catalog=HTTP_TOOLS):
+async def invoke(name, arguments, site=None, *, catalog=HTTP_TOOLS, mcp=False):
+    if mcp:
+        started, clock = time(), monotonic()
+    args = result = error = None
     outcome = "denied"
     try:
         if name not in catalog or name not in (
@@ -96,6 +101,7 @@ async def invoke(name, arguments, site=None, *, catalog=HTTP_TOOLS):
         try:
             result = await asyncio.to_thread(execute, name, args, site)
         except UserNotOnboarded:
+            error = "not_onboarded"
             outcome = "invalid"
             raise
         except ValueError:
@@ -105,6 +111,24 @@ async def invoke(name, arguments, site=None, *, catalog=HTTP_TOOLS):
             raise RuntimeError("调用失败，请检查参数、来源版本及画像发布状态") from None
         outcome = "ok"
         return result
+    except asyncio.CancelledError:
+        outcome = "cancelled"
+        raise
     finally:
         label = name if name in TOOLS else "unknown"
         counts[label, outcome] += 1
+        if mcp:
+            try:
+                user = site.uid if site is not None else principal.get(("", None))[0]
+                mcp_calls.record(
+                    label if label in MCP_TOOLS else "unknown",
+                    user,
+                    started,
+                    monotonic() - clock,
+                    outcome,
+                    args,
+                    result,
+                    error or (outcome if outcome != "ok" else None),
+                )
+            except Exception:  # noqa: BLE001 - telemetry cannot replace a tool response
+                mcp_calls.metrics["errors"] += 1

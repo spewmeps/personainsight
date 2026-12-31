@@ -31,6 +31,7 @@ class Telemetry:
         started = monotonic()
         status = 500
         trace = uuid4().hex
+        scope.setdefault("state", {})["trace"] = trace
 
         async def respond(message):
             nonlocal status, trace
@@ -95,6 +96,16 @@ def install(app):
         for (name, result), total in calls.copy().items():
             lines.append(
                 f'persona_tool_calls_total{{tool="{name}",result="{result}"}} {total}'
+            )
+        from personainsight.observability import mcp_calls
+
+        for (name, result), total in mcp_calls.outcomes.copy().items():
+            lines.append(
+                f'persona_mcp_calls_total{{tool="{name}",result="{result}"}} {total}'
+            )
+        for name, value in mcp_calls.snapshot().items():
+            lines.append(
+                f"persona_mcp_monitor_{name} {int(value) if isinstance(value, bool) else value}"
             )
         for state in ("running", "queued", "failed"):
             lines.append(

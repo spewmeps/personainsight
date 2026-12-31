@@ -13,6 +13,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
+from personainsight.api import mcp_monitor
 from personainsight.core.config import ACCOUNTS, TZ, digest, encode, timestamp
 from personainsight.engine.compute import snapshot_version
 from personainsight.engine.knowledge import LEVELS, restore
@@ -42,6 +43,7 @@ from personainsight.services.user_summary import display_identity, summarize, us
 from personainsight.workers import policy, policy_store
 
 router = APIRouter(prefix="/site/console", dependencies=[Depends(require_admin)])
+router.include_router(mcp_monitor.router)
 Dataset = Literal["baseline", "extended"]
 VIEWS = {
     "sources",

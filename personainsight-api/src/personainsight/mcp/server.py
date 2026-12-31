@@ -7,6 +7,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import Tool
 
 from personainsight.core.config import configure
+from personainsight.observability.mcp_calls import monitoring
 from personainsight.services.site import Site
 from personainsight.tools import registry
 
@@ -24,7 +25,9 @@ class ToolServer(FastMCP):
         ]
 
     async def call_tool(self, name, arguments):
-        return await registry.invoke(name, arguments, self.site, catalog=MCP_CATALOG)
+        return await registry.invoke(
+            name, arguments, self.site, catalog=MCP_CATALOG, mcp=True
+        )
 
 
 def create_server(site: Site | None) -> FastMCP:
@@ -49,7 +52,8 @@ def run():
     configure()
     site = Site(os.environ["SITE_USER"], os.environ["SITE_DATASET"])
     try:
-        create_server(site).run(transport="stdio")
+        with monitoring():
+            create_server(site).run(transport="stdio")
     finally:
         site.engine.close()
         site.db.close()

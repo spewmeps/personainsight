@@ -208,6 +208,22 @@ CREATE TABLE IF NOT EXISTS spark_persona_core_auth_api_key (
 );
 CREATE INDEX IF NOT EXISTS spark_persona_core_auth_api_key_prefix_idx ON spark_persona_core_auth_api_key(key_prefix);
 
+-- core/08_mcp.sql
+CREATE TABLE IF NOT EXISTS spark_persona_core_mcp_call_log (
+    id uuid PRIMARY KEY, tenant_id text NOT NULL, called_at timestamptz NOT NULL,
+    uid text NOT NULL, w3id text, client_id text NOT NULL, tool_name text NOT NULL,
+    status text NOT NULL, duration_ms integer NOT NULL, result_count integer,
+    requested_fields integer, returned_fields integer, error_code text, request_id text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mcp_calls_time ON spark_persona_core_mcp_call_log(tenant_id,called_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS mcp_calls_user ON spark_persona_core_mcp_call_log(tenant_id,uid,called_at DESC);
+CREATE TABLE IF NOT EXISTS spark_persona_core_mcp_hourly (
+    tenant_id text NOT NULL, hour_at timestamptz NOT NULL, uid text NOT NULL, w3id text NOT NULL,
+    client_id text NOT NULL, tool_name text NOT NULL, status text NOT NULL,
+    bucket_ms integer NOT NULL, calls bigint NOT NULL, total_ms bigint NOT NULL,
+    PRIMARY KEY(tenant_id,hour_at,uid,w3id,client_id,tool_name,status,bucket_ms)
+);
+
 -- core/09_vector.sql
 CREATE TABLE spark_persona_core_memory_vector_4945b24d5de5 (
     id varchar(128) PRIMARY KEY, subject text, day_key integer,
@@ -246,6 +262,8 @@ ALTER TABLE mem0app.spark_persona_core_schedule_policy_revision OWNER TO mem0app
 ALTER TABLE mem0app.spark_persona_core_schedule_policy_runtime OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_schedule_lease OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_auth_api_key OWNER TO mem0app;
+ALTER TABLE mem0app.spark_persona_core_mcp_call_log OWNER TO mem0app;
+ALTER TABLE mem0app.spark_persona_core_mcp_hourly OWNER TO mem0app;
 ALTER TABLE mem0app.spark_persona_core_memory_vector_4945b24d5de5 OWNER TO mem0app;
 
 -- 两张来源表均已存在时跳过整个来源模块，包括权限、索引和触发器。

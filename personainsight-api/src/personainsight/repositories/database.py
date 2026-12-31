@@ -25,6 +25,7 @@ APP_MODULES = (
     "05_profile.sql",
     "06_schedule.sql",
     "07_auth.sql",
+    "08_mcp.sql",
 )
 
 
@@ -127,6 +128,11 @@ def initialize(*, fresh_only=False):
         if version > SCHEMA_VERSION:
             raise RuntimeError("数据库版本较新，拒绝降级")
         if version == SCHEMA_VERSION:
+            cur.execute(
+                "SELECT count(*) FROM pg_tables WHERE schemaname=current_schema() AND tablename IN ('spark_persona_core_mcp_call_log','spark_persona_core_mcp_hourly')"
+            )
+            if cur.fetchone()[0] != 2:
+                cur.execute(ddl("08_mcp.sql"))
             cur.execute(
                 """SELECT 1 FROM pg_tables WHERE schemaname=current_schema()
                    AND tablename='spark_persona_core_memory_retrieval_daily'"""

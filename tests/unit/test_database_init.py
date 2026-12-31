@@ -49,8 +49,8 @@ class DatabaseInitTests(TestCase):
         self.assertNotRegex(
             bundle, r"(?m)^\\|:(collection|dimensions|scope_index|bm_index)\b"
         )
-        self.assertEqual(bundle.count("CREATE TABLE "), 31)
-        self.assertEqual(bundle.count(" OWNER TO mem0app;"), 29)
+        self.assertEqual(bundle.count("CREATE TABLE "), 33)
+        self.assertEqual(bundle.count(" OWNER TO mem0app;"), 31)
         self.assertNotIn("DROP TRIGGER", bundle)
         self.assertNotIn("CREATE OR REPLACE", bundle)
         self.assertEqual(bundle.count("COMMIT;"), 1)
@@ -60,7 +60,7 @@ class DatabaseInitTests(TestCase):
 
         bundle = build('"app_data"', '"app_role"', '"upstream"')
         self.assertIn('SET LOCAL search_path TO "app_data";', bundle)
-        self.assertEqual(bundle.count(' OWNER TO "app_role";'), 29)
+        self.assertEqual(bundle.count(' OWNER TO "app_role";'), 31)
         self.assertIn("WHERE schemaname='upstream'", bundle)
         self.assertIn(
             'CREATE SCHEMA IF NOT EXISTS "upstream" AUTHORIZATION spark;', bundle
@@ -98,6 +98,11 @@ class DatabaseInitTests(TestCase):
         self.assertEqual(
             tables,
             {v for k, v in V4_NAMES.items() if not k.startswith("spark_legacy_")}
-            | {"spark_persona_core_source_overview", "spark_persona_core_memory_retrieval_daily"},
+            | {
+                "spark_persona_core_mcp_call_log",
+                "spark_persona_core_mcp_hourly",
+                "spark_persona_core_source_overview",
+                "spark_persona_core_memory_retrieval_daily",
+            },
         )
         self.assertIn("jti uuid PRIMARY KEY", ddl("01_auth.sql"))
