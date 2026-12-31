@@ -36,6 +36,28 @@ Compose 管理两个应用服务，数据库独立运行。应用表按 `spark_p
 | 端口和任务 | `MEM0_API_PORT=28888`、`MEM0_DASHBOARD_PORT=28999`。`MEM0_AUTO_WORKER=0` 可暂停后台任务。核对 `MEM0_TENANT` 和 `MEM0_SOURCE_TENANT`，相同会启用当前租户的 Spark 来源 |
 | 外部工具 | 在 `MCP_CLIENTS` 绑定调用方令牌和已同步的数字用户 ID，留空或 `[]` 时生产工具拒绝访问。详见[授权配置](docs/deployment/compose.md#外部-mcp-和-http-工具) |
 
+## 一键构建 Docker 镜像并部署 Console
+
+在控制台主机安装 Docker，准备好可访问的后端。在仓库根目录的 `.env` 中配置以下四项即可。示例中后端内网地址为 `192.168.1.101:8000`，控制台主机为 `192.168.1.102`。
+
+```dotenv
+API_INTERNAL_URL=http://192.168.1.101:8000
+MEM0_DASHBOARD_HOST=0.0.0.0
+MEM0_DASHBOARD_PORT=28999
+DASHBOARD_URL=http://192.168.1.102:28999
+```
+
+在后端配置相同的 `DASHBOARD_URL`。如果通过 HTTPS 反向代理访问，两端都填写浏览器使用的 HTTPS 来源。后端与控制台分开部署时，`API_INTERNAL_URL` 应使用控制台容器能访问的地址，不能用指向容器自身的 `127.0.0.1`。
+
+```bash
+./deploy_console_docker.sh           # 构建镜像，后台启动并等待控制台就绪
+./deploy_console_docker.sh --status
+./deploy_console_docker.sh --logs
+./deploy_console_docker.sh --stop    # 停止并删除脚本管理的容器
+```
+
+每次执行 [deploy_console_docker.sh](deploy_console_docker.sh) 都用 [Console Dockerfile](personainsight-console/Dockerfile) 构建镜像，构建和地址校验通过后替换本脚本管理的同名容器。无需 Compose、Node.js 或 Python。脚本只向容器传入 `API_INTERNAL_URL` 和 `DASHBOARD_URL`。可用 `CONSOLE_ENV_FILE` 指定独立配置文件，同名环境变量优先。控制台健康检查只检查前端，另用 `curl -fsS http://192.168.1.102:28999/mem0-api/ready` 验证后端连通性。
+
 ## 仅安装 Python 依赖
 
 项目默认使用 Python 3.12.10，同时兼容 3.13。在项目根目录执行以下命令，安装后端包和本地 Agent 示例依赖。已有对应版本的虚拟环境时，激活后直接运行 `python -m pip install -r requirements.txt`。

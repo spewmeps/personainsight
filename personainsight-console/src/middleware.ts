@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AUTH_ENDPOINTS } from "@/utils/api-endpoints";
-import { getServerApiUrl } from "@/lib/server-api-url";
+import { getServerApiUrl, proxyTarget } from "@/lib/server-api-url.mjs";
 
 const PUBLIC_PATHS = [
-  "/mem0-api/",
   "/_next",
   "/api/auth",
   "/api/health",
@@ -13,6 +12,9 @@ const PUBLIC_PATHS = [
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  const target = proxyTarget(pathname, request.nextUrl.search);
+  if (target) return NextResponse.rewrite(target);
 
   if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
     return NextResponse.next();

@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import config from "../next.config.mjs";
+import { getServerApiUrl, proxyTarget } from "../src/lib/server-api-url.mjs";
 
-test("tool requests use the same private API origin as the dashboard", async () => {
-  process.env.API_INTERNAL_URL = "http://backend:8000";
-  const rules = await config.rewrites();
-  const proxy = rules.find((rule) => rule.source === "/mem0-api/:path*");
-  assert.equal(proxy.destination, "http://backend:8000/:path*");
+test("console proxy uses the runtime API origin and preserves the query", () => {
+  process.env.API_INTERNAL_URL = "http://api.internal:8000/";
+  assert.equal(getServerApiUrl(), "http://api.internal:8000");
+  assert.equal(
+    proxyTarget("/mem0-api/api/v1/tools", "?q=a%20b&id=1&id=2").href,
+    "http://api.internal:8000/api/v1/tools?q=a%20b&id=1&id=2",
+  );
+  assert.equal(
+    proxyTarget("/mem0-api//other.host", "").host,
+    "api.internal:8000",
+  );
+  assert.equal(proxyTarget("/mem0-api-other", ""), null);
 });

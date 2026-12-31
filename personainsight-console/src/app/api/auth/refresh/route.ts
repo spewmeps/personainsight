@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { AUTH_ENDPOINTS } from "@/utils/api-endpoints";
-import { getServerApiUrl } from "@/lib/server-api-url";
+import { getServerApiUrl } from "@/lib/server-api-url.mjs";
 
 const COOKIE_NAME = "mem0_refresh_token";
 
