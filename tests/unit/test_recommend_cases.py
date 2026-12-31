@@ -16,7 +16,52 @@ import httpx
 from example.run_recommend_cases import DEFAULT_DATA, execute_cases, load_cases, main
 
 
+class RecommendationPromptTests(TestCase):
+    def test_home_exploration_quota(self):
+        from example.question_recommend_agent import build_system_prompt
+
+        profile = {"current_focus": "推理优化"}
+        mixed = build_system_prompt("home", profile, [{"title": "推理实测"}])
+        self.assertIn("前4条每条用一篇", mixed)
+        self.assertIn("最后1条为仅画像探索", mixed)
+        exploration = build_system_prompt("home", profile, [], count=3)
+        self.assertIn("最后3条为仅画像探索", exploration)
+        self.assertNotIn("title_groups", exploration)
+
+    def test_missing_article_metadata(self):
+        from example.question_recommend_agent import build_system_prompt
+
+        sources = [{"title": "部署实践"}]
+        column = build_system_prompt("column", None, sources)
+        self.assertIn("文章本身 100%（约5条）", column)
+        self.assertIn("禁止推断部门", column)
+        detail = build_system_prompt("detail", None, sources)
+        self.assertIn("实践复用：", detail)
+        self.assertNotIn("作者追踪：", detail)
+
+    def test_retry_keeps_scene_and_reading_style(self):
+        from example.question_recommend_agent import build_retry_prompt
+
+        detail = build_retry_prompt("detail", has_profile=False, has_articles=True)
+        self.assertIn("详情读者已经点开", detail)
+        self.assertIn("《完整原题》", detail)
+        exploration = build_retry_prompt("home", has_profile=True, has_articles=False)
+        self.assertIn("仅画像探索，没有文章", exploration)
+        self.assertNotIn("《完整原题》", exploration)
+
+
 class RecommendationCasesTests(TestCase):
+    def test_invitation_phrases(self):
+        from example.question_recommend_agent import INVITE_WORDS
+
+        for phrase in (
+            "想了解", "要不要看看", "不妨看看", "你可能感兴趣", "值得关注",
+            "推荐你阅读", "有哪些值得借鉴", "有哪些新进展", "有哪些启发",
+            "帮你梳理", "带你了解", "结合你的工作", "帮你对比",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertRegex(phrase, INVITE_WORDS)
+
     def test_all_cases_through_agent(self):
         articles, users, cases = load_cases(DEFAULT_DATA)
         self.assertEqual((len(articles), len(users), len(cases)), (10, 5, 30))
@@ -46,8 +91,33 @@ class RecommendationCasesTests(TestCase):
         async def post(client, url, *, headers, json):
             messages = json["messages"]
             payload = decode(messages[1]["content"])
+            self.assertIn("含书名共20～40字", messages[0]["content"])
+            self.assertIn("帮你对比", messages[0]["content"])
+            if "待修改" in payload:
+                self.assertFalse(payload["原始输入"]["profile"])
+                self.assertEqual(len(payload["已选推荐语"]), 2)
+                self.assertEqual(len(payload["待修改"]), 3)
+                edits = []
+                for item in payload["待修改"]:
+                    self.assertIn("陈述式分享", item["问题"])
+                    card = item["原稿"]
+                    edits.append({**card, "recommend": card["recommend"].replace("？", "。")})
+                return httpx.Response(200, request=httpx.Request("POST", url),
+                                      json={"choices": [{"message": {"content": encode(edits)}}]})
+            prompt = messages[0]["content"]
+            self.assertEqual("以陈述和邀请为主" in prompt, not payload["profile"])
+            if not payload["profile"]:
+                self.assertNotIn("直接问具体技术问题", prompt)
+                self.assertIn("每条最多一问", prompt)
+                self.assertIn({
+                    "home": "首页优先挑不同文章",
+                    "column": "栏目从共同话题出发",
+                    "detail": "读者已打开文章",
+                }[payload["scene_type"]], prompt)
             requests.append(payload)
             keys = {"scene_type", "profile", "content"}
+            if payload["content"]:
+                keys.add("title_groups")
             if payload["scene_type"] == "column":
                 keys.add("column_name")
                 self.assertTrue(payload["column_name"])
@@ -63,11 +133,15 @@ class RecommendationCasesTests(TestCase):
                         payload["content"][0]["technical_elements"],
                     )
             self.assertEqual(set(payload), keys)
-            prefix = "[1|推理实践]" if payload["content"] else ""
+            title = payload["content"][0]["title"] if payload["content"] else ""
+            words = re.findall(r"[A-Za-z0-9]+(?:[.'][A-Za-z0-9]+)*|[^\W_]", title)
+            prefix = "《" + " ".join(words[:5]) + "...》" if title else ""
+            ref = f"《{title}》" if title else ""
+            leads = ["要不要看看", "想了解", "我来帮你梳理", "不妨了解", "一起读读"]
             rows = [
                 {
-                    "recommend": f"{prefix}问题{num}",
-                    "question": f"如何分析第{num}个瓶颈？",
+                    "recommend": f"{leads[num]}{prefix}第{num}组测试里怎样兼顾推理吞吐与延迟？",
+                    "question": f"请分析{ref}第{num}组测试的瓶颈。",
                 }
                 for num in range(5)
             ]
@@ -100,6 +174,16 @@ class RecommendationCasesTests(TestCase):
         for payload, case, result in zip(requests, cases, results, strict=True):
             self.assertEqual(result["status"], "complete")
             self.assertEqual(len(result["recommendations"]), 5)
+            for card in result["recommendations"]:
+                self.assertNotIn("https://", card["recommend"])
+                if not case["articles"]:
+                    self.assertNotIn("https://", card["question"])
+                else:
+                    title = payload["content"][0]["title"]
+                    url = articles[result["cited"][0]]["url"]
+                    self.assertIn(f"[《{title}》]({url})", card["question"])
+            if not case["profile"]:
+                self.assertEqual(sum("？" in card["recommend"] for card in result["recommendations"]), 2)
             expected = users.get(case["profile"], {}).get("profile", {}).copy()
             if expected:
                 for index, names in payload["followed_authors"].items():

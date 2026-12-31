@@ -153,17 +153,17 @@ class RemoteDemoTests(TestCase):
             self.assertIn("能否兑现 recommend 的承诺", prompt)
             self.assertIn("不要写成文章摘要", prompt)
             self.assertIn("沿用 recommend 的核心问句", prompt)
-            self.assertIn("点击后才解答", prompt)
+            self.assertIn("主动邀请同事", prompt)
             self.assertEqual(
                 "重新选题" in prompt,
                 bool(payload["profile"]) and payload["scene_type"] == "home",
             )
             self.assertEqual("最近关注" in prompt, bool(payload["profile"]))
-            self.assertEqual("[标题](URL)" in prompt, bool(payload["content"]))
+            self.assertIn("禁止网址", prompt)
             if not payload["content"]:
                 self.assertIn("仅画像探索 100%", prompt)
                 self.assertIn("不能只列技术名词", prompt)
-                self.assertIn("建议25～50字", prompt)
+                self.assertIn("含书名共20～40字", prompt)
                 self.assertNotIn("[1]", prompt)
                 self.assertNotIn("混排", prompt)
             elif payload["scene_type"] == "home":
@@ -184,19 +184,18 @@ class RemoteDemoTests(TestCase):
                 for intent in ("总结", "精读", "作者追踪", "相似阅读", "技术追踪"):
                     self.assertIn(intent, prompt)
                 self.assertNotIn("反而更卡", prompt)
-            text = (
-                "联读[1]与[2]，怎样加速推理？" if payload["content"] else "探索推理技术"
-            )
-            content = {
-                "column_pick": {"id": 2, "topic": "调度"},
-                "recommendations": [
-                    {
-                        "recommend": text,
-                        "question": "哪些方法能加速推理？",
-                        "reason": "比较不同方案。",
-                    }
-                ],
-            }
+            ref = "《A》和《B》" if payload["content"] else ""
+            rows = [
+                {"recommend": f"建议联读{ref}第{i}组实验，了解高并发下怎样兼顾吞吐与长尾时延。",
+                 "question": f"请结合{ref}分析第{i}组实验。"}
+                for i in range(5)
+            ]
+            if payload["scene_type"] == "column" and ref:
+                rows[0] = {
+                    "recommend": "推理引擎栏目本周有哪些新的调度案例？不妨从《B》出发看高并发下的吞吐优化。",
+                    "question": "概括《B》，再检索本周调度案例。",
+                }
+            content = {"recommendations":rows}
             return httpx.Response(
                 200, json={"choices": [{"message": {"content": json.dumps(content)}}]}
             )
@@ -243,15 +242,14 @@ class RemoteDemoTests(TestCase):
                         weekly = emitted.pop(0)
                         self.assertIn("推理引擎栏目本周", weekly["recommend"])
                         self.assertIn("调度", weekly["question"])
-                        self.assertIn("[B](https://example.org/B)", weekly["question"])
-                    self.assertEqual(len(emitted), 1)
+                        self.assertIn("[《B》](https://example.org/B)", weekly["question"])
+                    self.assertEqual(len(emitted), 4 if scene == "column" and supplied else 5)
                     self.assertEqual(inputs[-1]["scene_type"], scene)
                     self.assertEqual(bool(inputs[-1]["profile"]), enabled)
                     self.assertEqual(set(emitted[0]), {"recommend", "question"})
                     for key in ("question", "recommend"):
-                        self.assertEqual(
-                            emitted[0][key].count("https://"), 2 if supplied else 0
-                        )
+                        self.assertEqual(emitted[0][key].count("https://"), 2 if supplied and key == "question" else 0)
+                        self.assertEqual(emitted[0][key].count("《"), 2 if supplied else 0)
 
         with (
             patch.dict(
@@ -271,7 +269,7 @@ class RemoteDemoTests(TestCase):
         self.assertEqual(len(inputs), 5)
         self.assertEqual(self.site.profiles.call_count, 4)
 
-    def test_personalized_recommendation_keeps_author_title_and_link_together(self):
+    def test_personalized_recommendation_uses_model_titles(self):
         from example.question_recommend_agent import run_question_recommend_agent
 
         def respond(request):
@@ -280,10 +278,10 @@ class RemoteDemoTests(TestCase):
             self.assertNotIn("李老师", str(data["profile"]))
             self.assertEqual(data["content"][0]["title"], "多轮问答缓存实测")
             rows = [
-                {"recommend": "你关注的陈老师分享了[1]。", "question": "请总结[1]。"},
+                {"recommend": "你关注的陈老师分享了《多轮问答缓...》，不妨看看怎样减少重复计算，降低多轮对话的响应时延。", "question": "请总结《多轮问答缓存实测》。"},
                 {
-                    "recommend": "你的问答助手如何减少重复计算？",
-                    "question": "请结合[1]分析缓存复用。",
+                    "recommend": "你的问答助手如何减少重复计算？建议读读《多轮问答缓...》中缓存命中率与内存占用的取舍。",
+                    "question": "请结合《多轮问答缓存实测》分析缓存复用。",
                 },
             ]
             return httpx.Response(
@@ -329,51 +327,34 @@ class RemoteDemoTests(TestCase):
             )
         self.assertEqual(len(cards), 2)
         for card in cards:
-            self.assertIn(
-                "《**[多轮问答缓存实测](https://example.org/b)**》", card["recommend"]
-            )
-            self.assertEqual(card["question"].count("https://example.org/b"), 1)
+            self.assertIn("《多轮问答缓...》", card["recommend"])
+            self.assertIn("[《多轮问答缓存实测》](https://example.org/b)", card["question"])
 
-    def test_standalone_detail_links_preserve_long_recommendations(self):
+    def test_standalone_retries_only_invalid_model_copy(self):
         from example.question_recommend_agent import run_question_recommend_agent
 
-        title = "多副本部署场景下的推理路由和负载均衡实践"
-        rows = [
-            {
-                "title": title,
-                "summary": "缓存与路由",
-                "url": "https://example.org/1",
-                "technical_elements": ["路由"],
-            },
-            {
-                "title": "调度策略",
-                "summary": "任务调度",
-                "url": "https://example.org/2",
-            },
-        ]
-        response = [
-            {"recommend": "[2]如何分配任务？", "question": "如何分配任务？"},
-            {"recommend": "[1]如何选择路由？", "question": "请阅读[2]，如何选择路由？"},
-            {"recommend": "[1]" + "长" * 60, "question": "长" * 60 + "？"},
-            {"recommend": "[1|路由评测]" + "长" * 60, "question": "怎样评估路由？"},
-            {
-                "recommend": "[1|推理路由]如何兼顾缓存与负载？",
-                "question": f"阅读{title}，如何兼顾缓存与负载？",
-            },
-            {"recommend": "[1]如何避免热点？", "question": "如何避免热点？"},
-            {
-                "recommend": "[1|缓存复用]如何计算命中率？",
-                "question": "请结合[1]分析缓存复用率。",
-            },
-            {"recommend": "[1]" + "vLLM、SGLang 和 GPUWorks " * 10 + "如何选型？", "question": "如何验证英文标题？"},
+        title = "超越 PD 分离，基于 TEPD 分离架构扩展多模态大模型推理"
+        rows = [{"title": title, "summary": "缓存与路由", "url": "https://example.org/a(b)"}]
+        good = {
+            "recommend": "想了解怎样降低长尾时延？一起看看《超越 PD 分离...》里的缓存调度。",
+            "question": f"请分析《{title}》的时延表现。",
+        }
+        fixed = {
+            "recommend": "如果你在优化多模态服务，不妨细看《超越 PD 分离...》里平衡吞吐和响应速度的方法。",
+            "question": f"请分析《{title}》的吞吐表现。",
+        }
+        responses = [
+            [good, dict(fixed, recommend="https://example.org")],
+            [dict(fixed, recommend="看《超越 PD 分离...》。")],
+            [fixed],
         ]
 
         def respond(request):
             prompt = json.loads(request.content)["messages"][0]["content"]
-            self.assertIn("文章本身 40%（约3条）", prompt)
-            self.assertIn("作者、部门、技术要素 60%（约4条）", prompt)
+            self.assertIn("前5个", prompt)
+            self.assertIn("以陈述和邀请为主", prompt)
             return httpx.Response(
-                200, json={"choices": [{"message": {"content": json.dumps(response)}}]}
+                200, json={"choices": [{"message": {"content": json.dumps(responses.pop(0))}}]}
             )
 
         with (
@@ -392,21 +373,15 @@ class RemoteDemoTests(TestCase):
         ):
             cards = asyncio.run(
                 run_question_recommend_agent(
-                    None, rows, "detail", count=7, use_profile=False
+                    None, rows, "detail", count=2, use_profile=False
                 )
             )
-        self.assertEqual(len(cards), 6)
-        link = f"[{title}](https://example.org/1)"
-        self.assertEqual(cards[0]["recommend"], link + "长" * 60)
-        self.assertTrue(cards[0]["question"].endswith("长" * 60 + "？"))
-        self.assertEqual(cards[1]["recommend"], "[路由评测](https://example.org/1)" + "长" * 60)
-        self.assertIn("[推理路由](https://example.org/1)", cards[2]["recommend"])
-        self.assertIn(link, cards[3]["recommend"])
-        self.assertEqual(cards[4]["question"], f"请结合{link}分析缓存复用率。")
-        self.assertEqual(cards[5]["recommend"], response[-1]["recommend"].replace("[1]", link))
-        for card in cards:
-            self.assertIn(f"[{title}](https://example.org/1)", card["question"])
-            self.assertNotIn("…", card["question"])
+        for card, model_row in zip(cards, [good, fixed], strict=True):
+            self.assertEqual(card["recommend"], model_row["recommend"])
+            self.assertEqual(card["question"], model_row["question"].replace(
+                f"《{title}》", f"[《{title}》](<https://example.org/a(b)>)"
+            ))
+        self.assertFalse(responses)
 
     def test_standalone_content_validation(self):
         from example.question_recommend_agent import run_question_recommend_agent
@@ -415,6 +390,9 @@ class RemoteDemoTests(TestCase):
             asyncio.run(run_question_recommend_agent(None, [], count=11, use_profile=False))
         for content, error in [
             ("旧版文本", TypeError),
+            ([{"title":"标题", "summary":"摘要"}], ValueError),
+            ([{"title":"标题", "summary":"摘要", "url":"http://example.org"}], ValueError),
+            ([{"title":"标题", "summary":"摘要", "url":"https://example.org/a) [bad](x"}], ValueError),
             ([], ValueError),
             (
                 [{"title": "标题", "summary": "摘要", "technical_elements": 123}],
@@ -438,8 +416,8 @@ class RemoteDemoTests(TestCase):
             content = {
                 "recommendations": [
                     {
-                        "recommend": "[2]怎样提高推理效率？",
-                        "question": "怎样提高推理效率？",
+                        "recommend": "推理服务要怎样提高效率？推荐阅读《动态推测解...》如何通过提前停止无效预测来降低开销。",
+                        "question": "请结合《动态推测解码》分析推理效率。",
                     }
                 ]
             }
@@ -468,7 +446,7 @@ class RemoteDemoTests(TestCase):
             self.assertEqual(main(), 0)
         card = json.loads(output.getvalue())[0]
         self.assertEqual(set(card), {"recommend", "question"})
-        self.assertIn("[动态推测解码](", card["question"])
+        self.assertIn("[《动态推测解码》](https://huggingface.co/blog/dynamic_speculation_lookahead)", card["question"])
         self.site.profiles.assert_not_called()
 
     def guide_requests(self, replies):

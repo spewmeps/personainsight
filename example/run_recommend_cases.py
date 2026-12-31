@@ -7,7 +7,6 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
 
 DEFAULT_DATA = Path(__file__).resolve().parent / "datasets/deepseek"
 REPORT_DIR = Path(__file__).resolve().parents[1] / ".runtime/recommendations"
@@ -25,24 +24,20 @@ def load_cases(directory):
         or not isinstance(cases, list)
     ):
         raise TypeError("articles 和 profiles 须为对象，cases 须为列表")
-    urls = set()
+    titles = set()
     for key, article in articles.items():
-        for field in ("title", "url", "summary", "author", "department"):
+        for field in ("title", "summary", "author", "department"):
             if not isinstance(article.get(field), str) or (
-                field in ("title", "url", "summary") and not article[field].strip()
+                field in ("title", "summary") and not article[field].strip()
             ):
                 raise ValueError(f"{key} 文章字段 {field} 无效")
         tags = article.get("technical_elements")
         if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
             raise ValueError(f"{key} 技术要素应为字符串列表")
-        url = urlsplit(article["url"])
-        if (
-            url.scheme not in ("http", "https")
-            or not url.hostname
-            or article["url"] in urls
-        ):
-            raise ValueError(f"{key} 文章链接无效或重复")
-        urls.add(article["url"])
+        title = " ".join(article["title"].split())
+        if title in titles:
+            raise ValueError(f"{key} 文章标题重复")
+        titles.add(title)
     for key, user in users.items():
         fields = user["profile"]
         if set(fields) != set(DIMENSIONS) or not all(
@@ -234,8 +229,8 @@ async def execute_cases(articles, users, cases, *, report=None):
                 key
                 for key in ids
                 if any(
-                    f"]({articles[key]['url']})" in card["question"]
-                    or f"](<{articles[key]['url']}>)" in card["question"]
+                    "《" + " ".join(articles[key]["title"].split()) + "》"
+                    in card["question"]
                     for card in cards
                 )
             ]
