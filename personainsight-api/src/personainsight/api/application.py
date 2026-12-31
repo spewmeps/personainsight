@@ -11,6 +11,7 @@ from mem0.exceptions import ValidationError as MemoryValidationError
 from pydantic import BaseModel, ConfigDict, Field
 
 from personainsight.api import accounts, console, site_data, site_index
+from personainsight.api.v1 import insights
 from personainsight.core.config import DEFAULT_USER
 from personainsight.core.resources import DASHBOARD_URL
 from personainsight.engine.retrieval.temporal import SearchTime
@@ -49,6 +50,7 @@ def build_app():
     )
     for routes in (
         accounts.router,
+        insights.router,
         router,
         site_data.router,
         console.router,

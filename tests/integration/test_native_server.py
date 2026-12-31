@@ -33,6 +33,7 @@ class NativeServerTests(TestCase):
             conn.commit()
             return conn
 
+        self.enterContext(patch("personainsight.repositories.local.connect", connect))
         pool = QueuePool(connect)
         self.addCleanup(pool.dispose)
         self.enterContext(patch.object(database, "pool", return_value=pool))
@@ -75,6 +76,109 @@ class NativeServerTests(TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.tokens = response.json()
         self.auth = {"Authorization": "Bearer " + self.tokens["access_token"]}
+
+    def test_user_insights(self):
+        from personainsight.core.config import digest, encode
+        from personainsight.engine.knowledge import annotate, manifest_entry
+        from personainsight.repositories.local import LocalStore
+        from personainsight.services.site import Site
+
+        tenant = uuid4().hex
+        self.enterContext(
+            patch.dict(os.environ, MEM0_TENANT=tenant, INSIGHTS_GRANTS="{}")
+        )
+        scope = digest([tenant, "extended", None])
+        uid = "1789"
+        store = LocalStore(scope, uid, extended=True, staging=True)
+        with closing(store.db):
+            store.set("instance", uuid4().hex)
+            store.set("spark_articles", {})
+            store.set("spark_keys", [store.identity_id, "activity:a"])
+            store.put(store.identity_id, {"w3id": "account17", "name": "测试用户"})
+            store.put(
+                "activity:a", {"activity_type": "关注的技术要素", "topic": "计算"}
+            )
+        site = Site(uid, "extended")
+        with closing(site.db), closing(site.engine):
+            claims = [
+                {"kind": "memory", "field": "interests", "text": "明确关注计算"},
+                {
+                    "kind": "observation",
+                    "field": "technical_interest",
+                    "group": "reading",
+                    "article_count": 1,
+                    "text": "观察到计算兴趣",
+                },
+                {"kind": "profile", "field": "interests", "text": "兴趣画像"},
+            ]
+            for claim in claims:
+                claim["refs"] = ["activity:a"]
+            annotate(site, claims, None, site.visible())
+            entries = {site.engine.write(c): manifest_entry(c) for c in claims}
+            site.set(
+                "published",
+                {
+                    "version": site.version(),
+                    "summary_inputs": {"profiles": {}},
+                    "as_of": site.now.isoformat(),
+                    "memories": entries,
+                },
+            )
+            url = "/api/v1/users/insights"
+            sections = ["raw_data", "panorama", "memories", "observations", "profiles"]
+
+            def query(headers, **kwargs):
+                return self.client.post(url, headers=headers, json=kwargs)
+
+            result = (
+                query(self.auth, uid=uid, include=sections).raise_for_status().json()
+            )
+            self.assertEqual(result["status"], "success")
+            self.assertEqual(
+                result["data"],
+                query(self.auth, w3id="account17", include=sections).json()["data"],
+            )
+            for section in sections[2:]:
+                self.assertEqual(result["data"][section]["total"], 1)
+            self.assertEqual(query(self.auth, w3id="account").status_code, 404)
+            key = (
+                self.client.post(
+                    "/api-keys", headers=self.auth, json={"label": "insights"}
+                )
+                .raise_for_status()
+                .json()
+            )
+            headers = {"X-API-Key": key["key"]}
+            self.assertEqual(
+                query(headers, uid=uid, include=["profiles"]).status_code, 403
+            )
+            grant = {
+                "tenant": tenant,
+                "uids": [uid],
+                "scopes": ["insights:profile:read"],
+            }
+            with patch.dict(os.environ, INSIGHTS_GRANTS=encode({key["id"]: grant})):
+                self.assertEqual(
+                    query(headers, w3id="account17", include=["profiles"]).status_code,
+                    200,
+                )
+                self.assertEqual(
+                    query(headers, uid=uid, include=["raw_data"]).status_code, 403
+                )
+                grant["uids"] = ["999"]
+                with patch.dict(os.environ, INSIGHTS_GRANTS=encode({key["id"]: grant})):
+                    self.assertEqual(
+                        query(
+                            headers, w3id="account17", include=["profiles"]
+                        ).status_code,
+                        404,
+                    )
+            site.set("blocked", ["计算"])
+            data = query(self.auth, uid=uid).json()["data"]
+            self.assertEqual(data["profiles"]["status"], "stale")
+            self.assertEqual(data["panorama"]["dimensions"], [])
+            site.set("spark_deleted", True)
+            self.assertEqual(query(self.auth, uid=uid).status_code, 404)
 
     def test_repeat_bootstrap_preserves_account(self):
         messages = []

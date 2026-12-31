@@ -2,7 +2,7 @@
 
 [23 类来源、2 类记忆、4 组 8 个方向与画像映射](docs/design/memory-profile-design.md)
 
-[安装指南](docs/deployment/install.md) · [GaussDB 驱动验证](docs/deployment/gaussdb-driver.md) · [首次建表 SQL](db/init.sql) · [统一配置模板](.env.example) · [双服务部署](docs/deployment/compose.md) · [工具清单](docs/api/tools.md) · [本地 Agent 调试](example/README.md)
+[安装指南](docs/deployment/install.md) · [GaussDB 驱动验证](docs/deployment/gaussdb-driver.md) · [首次建表 SQL](db/init.sql) · [统一配置模板](.env.example) · [双服务部署](docs/deployment/compose.md) · [用户洞察 API](docs/api/insights.md) · [工具清单](docs/api/tools.md) · [本地 Agent 调试](example/README.md)
 
 PersonaInsight 把用户行为和站内内容整理成可追溯的记忆与画像。外部应用通过 MCP 或 HTTP 调用工具。Docker Compose 只启动两个应用服务。
 

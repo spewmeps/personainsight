@@ -24,6 +24,7 @@ class Identity:
     role: str
     kind: str
     email: str = ""
+    key_id: str = ""
 
     @property
     def publisher(self):
@@ -133,7 +134,7 @@ def verify_auth(request: Request):
                     (kid,),
                 )
                 if cur.rowcount == 1:
-                    return Identity(uid, "user", "key")
+                    return Identity(uid, "user", "key", key_id=kid)
     raise denied()
 
 
