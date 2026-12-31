@@ -76,7 +76,6 @@ function Timeline({
   const windows = valid ? schedule(c, plan, day) : [];
   const detail = windows.find((r) => minute >= r.a && minute < r.b);
   const dayName = week[day - 1];
-  const limited = windows.filter((r) => r.requested > r.cap).length;
   return (
     <div className={p.planPreview}>
       <div className={s.row}>
@@ -94,27 +93,10 @@ function Timeline({
           ))}
         </div>
       </div>
-      {!inline && (
-        <div className={p.summary}>
-          <span>全局并发上限 {c.model.max_concurrency} 条</span>
-          <span>模型每分钟最多 {c.model.minute_limit} 次</span>
-          <span>
-            {c.model.hourly_limit === null
-              ? "每小时不限次数"
-              : `每小时最多 ${c.model.hourly_limit} 次`}
-          </span>
-        </div>
-      )}
       <small className={p.legend}>
         色块显示 Worker 数 × 单个 Worker 并发数，“停”表示暂停派发。点击色块
         {update ? "修改" : "查看"}配置。{!inline && "时区 " + c.timezone}
       </small>
-      {limited > 0 && (
-        <div className={p.limitNote}>
-          {dayName}有 {limited} 个时段受全局上限限制，斜纹时段最多同时处理{" "}
-          {c.model.max_concurrency} 条更新。
-        </div>
-      )}
       {detail ? (
         <>
           {" "}
@@ -146,7 +128,6 @@ function Timeline({
                     aria-pressed={r.a === detail.a}
                     onClick={() => setMinute(r.a)}
                     style={{ width: (r.b - r.a) / 14.4 + "%" }}
-                    data-limited={r.requested > r.cap}
                     data-paused={!r.cap}
                   >
                     <span>
@@ -173,10 +154,10 @@ function Timeline({
               <>
                 <span>
                   {detail.workers} 个 Worker × 每个并发 {detail.concurrency} ={" "}
-                  {detail.requested} 条
+                  {detail.cap} 条
                 </span>
                 <strong>
-                  最多同时处理 {detail.cap} 条
+                  时段并发 {detail.cap}
                   {detail.urgent && " · 仅紧急与补偿"}
                 </strong>
               </>
@@ -277,11 +258,9 @@ function ModePreview({ c, editing }: { c: Config; editing: boolean }) {
 }
 
 function Windows({
-  limit,
   rows,
   update,
 }: {
-  limit: number;
   rows: Slot[];
   update: (r: Slot[]) => void;
 }) {
@@ -349,13 +328,9 @@ function Windows({
             ) : Number.isInteger(w.workers * w.concurrency) &&
               w.workers > 0 &&
               w.concurrency > 0 &&
-              w.workers * w.concurrency <= 64 &&
-              limit > 0 ? (
+              w.workers * w.concurrency <= 64 ? (
               <>
                 {w.workers} × {w.concurrency} = {w.workers * w.concurrency} 条
-                {w.workers * w.concurrency > limit && (
-                  <small>全局限至 {limit} 条</small>
-                )}
               </>
             ) : (
               "请检查参数"
@@ -379,7 +354,7 @@ function Windows({
                 start: "00:00",
                 end: "07:00",
                 workers: 1,
-                concurrency: Math.min(5, limit) || 1,
+                concurrency: 5,
                 enabled: true,
               },
             ])
@@ -442,7 +417,6 @@ function ModeDrawer({
   submit: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const lastLimit = useRef<number | undefined>(undefined);
   const changed = diff(initial, config).length > 0;
   const [confirm, setConfirm] = useState(false);
   const error = validate(config);
@@ -486,7 +460,7 @@ function ModeDrawer({
           </h2>
           <small>
             {id === "launch" && initial.daily.mode !== "custom" && !readOnly
-              ? "已预填新的默认计划和全局上限 50，保存后生效。"
+              ? "已预填新的默认计划，保存后生效。"
               : stopping
                 ? "停止范围"
                 : active
@@ -513,12 +487,7 @@ function ModeDrawer({
           </>
         ) : (
           <>
-            <Parameters
-              c={config}
-              edit={edit}
-              locked={readOnly || busy}
-              lastLimit={lastLimit}
-            />
+            <Parameters c={config} edit={edit} locked={readOnly || busy} />
           </>
         )}
       </div>
@@ -585,19 +554,15 @@ function Parameters({
   c,
   edit,
   locked,
-  lastLimit,
 }: {
   c: Config;
   edit: (next: Config) => void;
   locked: boolean;
-  lastLimit: React.RefObject<number | undefined>;
 }) {
-  const { daily: d, model: m } = c;
+  const { daily: d } = c;
   const launch = currentMode(c) === "launch";
   const daily = (patch: Partial<Config["daily"]>) =>
     edit({ ...c, daily: { ...d, ...patch } });
-  const model = (patch: Partial<Config["model"]>) =>
-    edit({ ...c, model: { ...m, ...patch } });
   function number(
     name: string,
     v: number,
@@ -724,7 +689,6 @@ function Parameters({
             <summary>编辑全部时段与星期</summary>
             <fieldset disabled={locked}>
               <Windows
-                limit={m.max_concurrency}
                 rows={plan.custom}
                 update={(custom) => daily({ custom })}
               />
@@ -740,7 +704,6 @@ function Parameters({
           )}
           {!launch && plan.mode === "custom" && (
             <Windows
-              limit={m.max_concurrency}
               rows={plan.custom}
               update={(custom) => edit({ ...c, [k]: { ...plan, custom } })}
             />
@@ -842,97 +805,9 @@ function Parameters({
       </small>
       <div className={s.strip}>
         <b>时段并发上限 = Worker 数 × 单个 Worker 并发数</b>
-        <small>
-          所有时段共用全局上限，同时最多处理 {m.max_concurrency || "—"} 条更新。
-        </small>
       </div>
 
       {planFields()}
-      <details className={p.fold}>
-        <summary>
-          全局资源限制{" "}
-          <small>
-            全局并发 {Number.isNaN(m.max_concurrency) ? "—" : m.max_concurrency}{" "}
-            个任务
-          </small>
-        </summary>
-        <fieldset disabled={locked}>
-          {number(
-            "全局并发上限",
-            m.max_concurrency,
-            (max_concurrency) => model({ max_concurrency }),
-            "最多同时运行的任务总数（1–64）。同一用户在不同数据集的任务分别占用名额。",
-          )}
-          {number(
-            "每 10 分钟模型任务用户上限",
-            m.uid_limit_10m,
-            (uid_limit_10m) => model({ uid_limit_10m }),
-            "限制过去 10 分钟启动画像与记忆任务的不同用户数，避免模型过载。原始数据读取单独计数。",
-          )}
-          {number(
-            "每分钟调用上限",
-            m.minute_limit,
-            (minute_limit) => model({ minute_limit }),
-            "每分钟允许的模型请求次数。一次任务可能发起多次请求，重试也计入额度。",
-          )}
-          <div className={p.rule}>
-            <span>每小时模型调用上限</span>
-            <div>
-              <input
-                aria-label="每小时模型调用上限"
-                type="number"
-                placeholder="不限"
-                disabled={m.hourly_limit === null}
-                value={
-                  m.hourly_limit === null || Number.isNaN(m.hourly_limit)
-                    ? ""
-                    : m.hourly_limit
-                }
-                onChange={(e) =>
-                  model({ hourly_limit: e.target.valueAsNumber })
-                }
-              />
-              <label>
-                <input
-                  type="checkbox"
-                  checked={m.hourly_limit === null}
-                  onChange={(e) => {
-                    if (e.target.checked && m.hourly_limit)
-                      lastLimit.current = m.hourly_limit;
-                    model({
-                      hourly_limit: e.target.checked
-                        ? null
-                        : (lastLimit.current ?? 240),
-                    });
-                  }}
-                />{" "}
-                不限次数
-              </label>
-            </div>
-            <small>
-              每小时可发起的模型请求总数。取消此限制后，每分钟的限制仍然生效。
-            </small>
-          </div>
-          {number(
-            "每分钟 Token 预算",
-            m.token_budget_per_minute,
-            (token_budget_per_minute) => model({ token_budget_per_minute }),
-            "按估算的文本用量控制请求。Token 是模型处理文本时使用的计量单位。",
-          )}
-          {number(
-            "P0 等待触发（分钟）",
-            m.p0_wait_trigger_minutes,
-            (p0_wait_trigger_minutes) => model({ p0_wait_trigger_minutes }),
-            "最高优先级任务等待达到此时长时，可在开放时段内临时提高并发上限。",
-          )}
-          {number(
-            "紧急并发上限",
-            m.peak_emergency_cap,
-            (peak_emergency_cap) => model({ peak_emergency_cap }),
-            "仅内置策略可紧急扩容，仍受全局上限限制。设为 0 可关闭，自定义时段始终按 Worker 配置执行。",
-          )}
-        </fieldset>
-      </details>
       <details className={p.fold}>
         <summary>
           优先级规则 <small>各优先级的时效目标</small>
@@ -973,7 +848,7 @@ function Rules({ c }: { c: Config }) {
   return (
     <div className={p.group}>
       <small>
-        以下规则由系统配置，仅供查看。时效目标从任务首次待处理或触发查询时算起。实际耗时受时段和可用额度影响。“按需处理”没有固定期限。
+        以下规则由系统配置，仅供查看。时效目标从任务首次待处理或触发查询时算起。实际耗时受时段和排队情况影响。“按需处理”没有固定期限。
       </small>
       <dl>
         {rows.map(([label, value, hint]) => (

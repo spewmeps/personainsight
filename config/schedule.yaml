@@ -1,14 +1,6 @@
 # 内置模式和自定义窗口，星期一至星期日为 1 至 7。
 timezone: Asia/Shanghai
 active_mode: launch
-model:
-  max_concurrency: 50
-  minute_limit: 6
-  token_budget_per_minute: 120000
-  uid_limit_10m: 300  # 每租户滚动 10 分钟内可启动的不同 UID 数，初始化与日常共用
-  hourly_limit: 240  # 压测后可提高，明确无小时限额时设为 null
-  peak_emergency_cap: 5
-  p0_wait_trigger_minutes: 2
 initialization:
   mode: bootstrap
   batch_id: launch-01

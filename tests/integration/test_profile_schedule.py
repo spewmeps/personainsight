@@ -29,7 +29,6 @@ class PolicyTests(TestCase):
                 p, datetime.fromisoformat(f"2026-12-{day}T{h}:00+08:00").timestamp()
             )
 
-        self.assertEqual(p.model.max_concurrency, 50)
         for day, hour, cap in [
             (21, "08:59", 30),
             (21, "09:00", 10),
@@ -67,18 +66,20 @@ class PolicyTests(TestCase):
             with self.assertRaises(ValueError):
                 policy.Window.model_validate({**legacy, "workers": workers})
 
-    def test_uid_limit_legacy_policy_and_override(self):
+    def test_old_limits_ignored_in_active_and_saved_modes(self):
         raw = policy.file_policy().model_dump()
-        del raw["model"]["uid_limit_10m"]
-        p = policy.Policy.model_validate(raw)
-        self.assertEqual(p.model.uid_limit_10m, 300)
-        with patch.dict(os.environ, SYNC_UID_LIMIT_10M="12"):
-            self.assertEqual(policy.effective(p).model.uid_limit_10m, 12)
-        with (
-            patch.dict(os.environ, SYNC_UID_LIMIT_10M="0"),
-            self.assertRaises(ValueError),
-        ):
-            policy.effective(p)
+        raw["model"] = {"max_concurrency": 2, "uid_limit_10m": 1, "minute_limit": 1}
+        raw["mode_settings"]["launch"] = {
+            k: raw[k] for k in ("initialization", "daily", "model")
+        }
+        with patch.dict(os.environ, MODEL_MAX_CONCURRENCY="1", SYNC_UID_LIMIT_10M="1"):
+            p = policy.effective(policy.Policy.model_validate(raw))
+            self.assertEqual(
+                p.window(False, datetime.fromisoformat("2026-12-26T09:00+08:00")),
+                (50, False),
+            )
+            self.assertNotIn("model", p.model_dump())
+            self.assertNotIn("model", p.mode_settings["launch"].model_dump())
 
     def test_weights(self):
         credit = Counter()
@@ -95,7 +96,6 @@ class DatabaseTests(TestCase):
         tenant = uuid4().hex
         p = policy.file_policy()
         p.daily.mode = "custom"
-        p.model.max_concurrency = 8
         window = p.daily.custom[0]
         window.workers, window.concurrency = 3, 2
         p.daily.custom[1].concurrency = 1
@@ -125,44 +125,44 @@ class DatabaseTests(TestCase):
             finally:
                 c.execute("ROLLBACK TO worker_window")
 
-    def test_rolling_uid_limit(self):
+    def test_shared_weekend_capacity_and_withdrawals(self):
         tenant = uuid4().hex
         p = policy.file_policy()
-        p.model.uid_limit_10m = 1
         now = datetime.fromisoformat("2026-12-26T09:00+08:00").timestamp()
         with transaction() as c, Resources() as resources:
-            c.execute("SAVEPOINT uid_window")
+            c.execute("SAVEPOINT worker_capacity")
             try:
                 backlog.install(c)
 
-                def push(uid, data="baseline", rank=0):
-                    owner = backlog.prefix(tenant, data) + uid
+                def push(uid, rank=0):
+                    owner = backlog.prefix(tenant, "baseline") + uid
                     backlog.enqueue(
-                        c, tenant, p, [(owner, data, rank, "local", now, now, uid)], now
+                        c,
+                        tenant,
+                        p,
+                        [(owner, "baseline", rank, "local", now, now, uid)],
+                        now,
                     )
 
-                push("1")
-                push("2")
-                push("3", "extended", 5)
+                for uid in range(52):
+                    push(str(uid))
                 d = Dispatcher(tenant, p, resources)
                 self.addCleanup(d.pool.shutdown)
-                (first,) = d.claim(c, now)
-                d.finish(first, {"state": "error"}, now)
+                claimed = d.claim(c, now)
+                self.assertEqual(
+                    Counter(w.worker_index for w in claimed), {i: 10 for i in range(5)}
+                )
                 other = Dispatcher(tenant, p, resources)
                 self.addCleanup(other.pool.shutdown)
                 self.assertFalse(other.claim(c, now + 1))
-                push("4", rank=-1)
-                (safe,) = other.claim(c, now + 2)
-                self.assertEqual(safe.uid, "4")
-                other.finish(safe, {"state": "succeeded"}, now + 3)
-                (retry,) = other.claim(c, now + 61)
-                self.assertEqual(retry.uid, first.uid)
-                other.finish(retry, {"state": "succeeded"}, now + 62)
-                self.assertFalse(other.claim(c, now + 660))
-                (next_user,) = other.claim(c, now + 661)
-                self.assertNotEqual(next_user.uid, first.uid)
+                d.finish(claimed[0], {"state": "succeeded"}, now + 2)
+                self.assertEqual(len(other.claim(c, now + 3)), 1)
+                p.active_mode = "stop"
+                push("withdraw", -1)
+                (safe,) = other.claim(c, now + 4)
+                self.assertEqual(safe.uid, "withdraw")
             finally:
-                c.execute("ROLLBACK TO uid_window")
+                c.execute("ROLLBACK TO worker_capacity")
 
     def test_pipeline(self):
         tenant = uuid4().hex
@@ -201,10 +201,12 @@ class DatabaseTests(TestCase):
                 backlog.signals(c, tenant, p, now)
                 (w,) = d.claim(c, now)
                 self.assertEqual(w.rank, 0)
-                p.model.hourly_limit = 1
                 d.reserve(w)
+                d.reserve(w)
+                p.daily.enabled = False
                 with self.assertRaises(DeferredCall):
                     d.reserve(w)
+                p.daily.enabled = True
                 d.finish(w, {"state": "error", "error": "Example"}, now)
                 self.assertFalse(d.claim(c, now + 1))
                 (w,) = d.claim(c, now + 61)
@@ -220,7 +222,7 @@ class DatabaseTests(TestCase):
                     backlog.history(tenant, before=page["next_before"])["items"][0][
                         "calls"
                     ],
-                    1,
+                    2,
                 )
                 self.assertFalse(backlog.history(tenant + "2")["items"])
                 d.pool.shutdown()

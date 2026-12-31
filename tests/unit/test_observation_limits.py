@@ -104,17 +104,15 @@ class ObservationLimits(TestCase):
     @patch.object(dispatch, "limits", return_value=(1, 1, False))
     @patch.object(dispatch, "admission")
     @patch.object(dispatch, "transaction")
-    def test_rolling_call_and_token_budget(self, transaction, admission, limits):
+    def test_calls_recorded_until_lease_expires(self, transaction, admission, limits):
         p = policy.file_policy()
         dispatcher = dispatch.Dispatcher("test", p, None)
         self.addCleanup(dispatcher.pool.shutdown)
         job = SimpleNamespace(rank=3, init=False, run=1, calls=0)
         cursor = transaction.return_value.__enter__.return_value
-        cursor.fetchone.side_effect = [(1,), (0, 0), (1,), (1, 1), (1,), (6, 6)]
-        dispatcher.reserve(job, p.model.token_budget_per_minute)
+        cursor.fetchone.side_effect = [(1,)] * 8 + [None]
+        for _ in range(8):
+            dispatcher.reserve(job)
         with self.assertRaises(dispatch.DeferredCall):
-            dispatcher.reserve(job, 1)
-        dispatcher.token_reservations.clear()
-        with self.assertRaises(dispatch.DeferredCall):
-            dispatcher.reserve(job, 1)
-        self.assertEqual(job.calls, 1)
+            dispatcher.reserve(job)
+        self.assertEqual(job.calls, 8)

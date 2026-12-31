@@ -29,15 +29,6 @@ export type Config = {
       weekday_urgent_only: string[];
     }
   >;
-  model: {
-    max_concurrency: number;
-    uid_limit_10m: number;
-    hourly_limit: number | null;
-    minute_limit: number;
-    token_budget_per_minute: number;
-    peak_emergency_cap: number;
-    p0_wait_trigger_minutes: number;
-  };
   initialization: Plan & {
     batch_id: string;
     lookback_days: number;
@@ -115,7 +106,6 @@ export const week = ["周一", "周二", "周三", "周四", "周五", "周六",
 export const sections = {
   initialization: "用户范围",
   daily: "同步设置",
-  model: "全局资源",
 };
 export const minutes = (t: string) =>
   /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/.test(t)
@@ -166,7 +156,6 @@ export function schedule(c: Config, p: Plan, day: number) {
     cap: number;
     workers: number;
     concurrency: number;
-    requested: number;
     urgent: boolean;
   }[] = [];
   let tail = 0;
@@ -184,7 +173,6 @@ export function schedule(c: Config, p: Plan, day: number) {
           cap: 0,
           workers: 0,
           concurrency: 0,
-          requested: 0,
           urgent: false,
         });
       out.push({
@@ -192,8 +180,7 @@ export function schedule(c: Config, p: Plan, day: number) {
         b,
         workers: w.workers,
         concurrency: w.concurrency,
-        requested: w.workers * w.concurrency,
-        cap: Math.min(w.workers * w.concurrency, c.model.max_concurrency),
+        cap: w.workers * w.concurrency,
         urgent:
           day <= 5 &&
           urgent.some((range) => {
@@ -210,7 +197,6 @@ export function schedule(c: Config, p: Plan, day: number) {
       cap: 0,
       workers: 0,
       concurrency: 0,
-      requested: 0,
       urgent: false,
     });
   return out;
@@ -231,11 +217,6 @@ export function validate(c: Config) {
   )
     return "同步间隔须为正整数，Worker 数为 1–64，每个 Worker 处理 1–10000 人。";
   if (
-    !int(c.model.max_concurrency, 1, 64) ||
-    !int(c.model.peak_emergency_cap, 0, 64)
-  )
-    return "全局并发应为 1–64，紧急并发应为 0–64。";
-  if (
     !c.initialization.batch_id.trim() ||
     c.initialization.batch_id.length > 100
   )
@@ -247,14 +228,9 @@ export function validate(c: Config) {
       c.daily.recent_agent_hours,
       c.daily.custom_merge_minutes,
       c.daily.max_merge_minutes,
-      c.model.p0_wait_trigger_minutes,
-      c.model.hourly_limit ?? 1,
-      c.model.minute_limit,
-      c.model.token_budget_per_minute,
-      c.model.uid_limit_10m,
     ].some((v) => !int(v))
   )
-    return "时间和调用额度须为正整数。";
+    return "时间须为正整数。";
   for (const k of ["initialization", "daily"] as const) {
     const rows = c[k].custom;
     if (rows.length > 100) return "每个计划最多 100 个时段。";
@@ -294,13 +270,6 @@ const labels: Record<string, string> = {
   custom_merge_minutes: "自定义合并（分钟）",
   max_merge_minutes: "最长合并（分钟）",
   recent_agent_hours: "近期活跃（小时）",
-  max_concurrency: "全局并发",
-  uid_limit_10m: "每 10 分钟 UID 上限",
-  hourly_limit: "每小时调用",
-  minute_limit: "每分钟调用",
-  token_budget_per_minute: "每分钟 Token 预算",
-  peak_emergency_cap: "紧急并发",
-  p0_wait_trigger_minutes: "P0 触发时间（分钟）",
 };
 const show = (v: unknown) =>
   v === null
@@ -376,7 +345,7 @@ export const modeNames = {
   custom: "自定义",
 } as const;
 export type RunMode = keyof typeof modeNames;
-type Settings = Pick<Config, "daily" | "initialization" | "model">;
+type Settings = Pick<Config, "daily" | "initialization">;
 export function currentMode(c: Config): RunMode {
   if (!c.daily.enabled && !c.initialization.enabled) return "stop";
   if (c.active_mode) return c.active_mode;
@@ -385,7 +354,7 @@ export function currentMode(c: Config): RunMode {
   return c.initialization.mode === "bootstrap" ? "launch" : "custom";
 }
 export function settings(c: Config): Settings {
-  return { daily: c.daily, initialization: c.initialization, model: c.model };
+  return { daily: c.daily, initialization: c.initialization };
 }
 export function launchDefaults(c: Config): Config {
   const weekdays = [1, 2, 3, 4, 5];
@@ -397,7 +366,6 @@ export function launchDefaults(c: Config): Config {
   ): Slot => ({ days, start, end, workers: 5, concurrency, enabled: true });
   return {
     ...c,
-    model: { ...c.model, max_concurrency: 50 },
     daily: {
       ...c.daily,
       mode: "custom",
@@ -443,11 +411,5 @@ export function selectMode(c: Config, mode: RunMode): Config {
     },
   };
   if (mode === "launch") return launchDefaults(result);
-  if (
-    mode === "stable" &&
-    (from === "launch" || (from === "stop" && bank.launch))
-  ) {
-    result.model = { ...result.model, max_concurrency: 2 };
-  }
   return result;
 }

@@ -82,16 +82,6 @@ class Daily(Plan):
     max_merge_minutes: PositiveInt
 
 
-class Model(Strict):
-    uid_limit_10m: PositiveInt = 300
-    max_concurrency: Annotated[int, Field(ge=1, le=64)]
-    hourly_limit: PositiveInt | None
-    minute_limit: PositiveInt = 6
-    token_budget_per_minute: PositiveInt = 120000
-    peak_emergency_cap: Cap
-    p0_wait_trigger_minutes: PositiveInt
-
-
 class Preset(Strict):
     caps: list[Cap]
     weekend: Cap
@@ -112,9 +102,16 @@ RunMode = Literal["launch", "stable", "stop", "custom"]
 
 
 class Settings(Strict):
-    model: Model
     initialization: Init
     daily: Daily
+
+    @model_validator(mode="before")
+    @classmethod
+    def discard_legacy_limits(cls, data):
+        # Old files, revisions and inactive modes carry a retired model block.
+        if isinstance(data, dict) and "model" in data:
+            return {key: value for key, value in data.items() if key != "model"}
+        return data
 
     @model_validator(mode="after")
     def check_plans(self):
@@ -234,11 +231,6 @@ def file_policy():
 
 
 ENV_FIELDS = [
-    ("SYNC_UID_LIMIT_10M", "model", "uid_limit_10m"),
-    ("MODEL_MAX_CONCURRENCY", "model", "max_concurrency"),
-    ("MODEL_MINUTE_LIMIT", "model", "minute_limit"),
-    ("MODEL_TOKEN_BUDGET_PER_MINUTE", "model", "token_budget_per_minute"),
-    ("MODEL_HOURLY_LIMIT", "model", "hourly_limit"),
     ("INIT_SCHEDULE_MODE", "initialization", "mode"),
     ("INIT_ENABLED", "initialization", "enabled"),
     ("INIT_BATCH", "initialization", "batch_id"),

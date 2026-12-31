@@ -453,14 +453,6 @@
   margin: 12px 0;
   container-type: inline-size;
 }
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  font-size: 13px;
-  color: var(--muted);
-  margin: 6px 0 12px;
-}
 @container (max-width:560px) {
   .sourcePreview {
     display: grid;
@@ -481,13 +473,6 @@
 .legend {
   display: block;
   margin: 8px 0;
-}
-.limitNote {
-  background: var(--soft);
-  color: var(--green);
-  font-size: 13px;
-  padding: 7px 10px;
-  border-radius: 6px;
 }
 .scheduleRow {
   display: grid;
@@ -521,13 +506,6 @@
 }
 .page .track button + button[data-paused] {
   border-left: 1px solid var(--paper);
-}
-.page .track button[data-limited="true"] {
-  background-image: repeating-linear-gradient(
-    135deg,
-    transparent 0 6px,
-    #ffffff24 6px 10px
-  );
 }
 .page .track button[data-paused="true"] {
   background: var(--soft);

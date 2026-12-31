@@ -28,7 +28,7 @@ from personainsight.engine.observation_prompt import (
 from personainsight.engine.observations import observations
 from personainsight.models.registry import BY_NAME, OBSERVATIONS, PROFILES, SOURCES
 from personainsight.providers.langfuse import Generation, configured
-from personainsight.providers.llm import ModelOutputError, output_limit
+from personainsight.providers.llm import ModelOutputError
 
 LIMITS = {field: rule.parameters["max_chars"] for field, rule in SCOPES.items()}
 
@@ -622,7 +622,7 @@ def build(
             + encode(template)
         )
 
-        # Resubmit through the same meter so correction consumes the normal quota.
+        # Resubmit through the same meter so corrections count as separate calls.
         def run(prompt, attempt):
             task = "行为观察提取" if "tasks" in payload else "用户画像生成"
             trace = Generation(site.uid, w3id, task, sorted(fields), attempt)
@@ -645,12 +645,8 @@ def build(
             return result
 
         def submit(prompt, attempt=1):
-            # Conservative UTF-8 byte estimate plus the maximum generated tokens.
-            estimate = len((prompt + encode(payload)).encode("utf-8")) + output_limit(
-                payload
-            )
             return resources.llm.submit(
-                priority * 100 + rank, run, prompt, attempt, estimated_tokens=estimate
+                priority * 100 + rank, run, prompt, attempt
             ).result()
 
         try:

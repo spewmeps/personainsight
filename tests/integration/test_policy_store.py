@@ -34,7 +34,7 @@ class PolicyStoreTests(TestCase):
 
         def save(cap):
             p = policy.Policy.model_validate(s["config"])
-            p.model.max_concurrency = cap
+            p.daily.scan_minutes = cap
             barrier.wait()
             try:
                 return store.publish(self.tenant, "test", 0, s["fingerprint"], p)
@@ -57,12 +57,12 @@ class PolicyStoreTests(TestCase):
                 store.publish(tenant, "other", 0, s["fingerprint"], p)
             d = Dispatcher(tenant, p, None)
             self.addCleanup(d.pool.shutdown)
-            with patch.dict(os.environ, MODEL_MAX_CONCURRENCY="12"):
+            with patch.dict(os.environ, SCAN_INTERVAL_MINUTES="12"):
                 d.tick()
             status = store.snapshot(tenant)["runtime"]
             self.assertEqual(status["revision"], 1)
-            self.assertEqual(status["config"]["model"]["max_concurrency"], 12)
-            self.assertIn("model.max_concurrency", status["overrides"])
+            self.assertEqual(status["config"]["daily"]["scan_minutes"], 12)
+            self.assertIn("daily.scan_minutes", status["overrides"])
             self.assertTrue(status["fresh"])
             self.assertEqual(
                 store.publish(tenant, "test", 1, record["fingerprint"], restore=0), 2
@@ -85,7 +85,7 @@ class PolicyStoreTests(TestCase):
         current = store.snapshot(tenant)
         paused = saved.model_copy(deep=True)
         paused.mode_settings["stable"] = policy.Settings(
-            daily=saved.daily, initialization=saved.initialization, model=saved.model
+            daily=saved.daily, initialization=saved.initialization
         )
         paused.active_mode = "stop"
         paused.daily.enabled = False
@@ -98,7 +98,9 @@ class PolicyStoreTests(TestCase):
         with patch.object(backlog, "scan") as scan:
             d.maintenance()
             scan.assert_not_called()
-        store.publish(tenant, "test", 2, store.snapshot(tenant)["fingerprint"], restore=1)
+        store.publish(
+            tenant, "test", 2, store.snapshot(tenant)["fingerprint"], restore=1
+        )
         d.reload_policy()
         self.assertFalse(d.p.stopped)
         self.assertEqual(d.p.daily.users_per_worker, 70)

@@ -43,7 +43,7 @@ class PriorityPool:
         self.queue = PriorityQueue()
         self.sequence = count()
 
-    def submit(self, priority, fn, *args, estimated_tokens=0):
+    def submit(self, priority, fn, *args):
         future = Future()
         self.queue.put((monotonic() + priority, next(self.sequence), future, fn, args))
         self.pool.submit(self._run)
@@ -67,9 +67,6 @@ class PriorityPool:
 class Resources(ExitStack):
     def __init__(self, limits=None):
         super().__init__()
-        self.default_subjects = (
-            limits is None and "MEM0_SYNC_SUBJECTS" not in os.environ
-        )
         self.limits = limits or Limits.load()
         self.llm = PriorityPool(self.limits.llm)
         self.callback(self.llm.close)

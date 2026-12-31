@@ -3,7 +3,7 @@
 import logging
 import os
 import signal
-from collections import Counter, deque
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass
@@ -56,10 +56,10 @@ class Meter:
         self.d = dispatcher
         self.w = work
 
-    def submit(self, priority, fn, *args, estimated_tokens=0):
+    def submit(self, priority, fn, *args):
         result = Future()
         try:
-            self.d.reserve(self.w, estimated_tokens)
+            self.d.reserve(self.w)
             result.set_result(fn(*args))
         except Exception as exc:  # noqa: BLE001 - transfer the callable failure to its Future
             result.set_exception(exc)
@@ -112,7 +112,6 @@ class Dispatcher:
         self.tenant, self.p, self.resources = tenant, p, resources
         self.credit = Counter()
         self.guard = Lock()
-        self.token_reservations = deque()
         self.ttl = max(30, number("MEM0_LEASE_SECONDS", 120))
         self.active = {}
         self.on_scan = None
@@ -120,9 +119,8 @@ class Dispatcher:
         self.next_reload = self.next_scan = 0
         self.pool = ThreadPoolExecutor(64, thread_name_prefix="profile")
         self.stop = Event()
-        self.burst_until = 0
 
-    def reserve(self, w, tokens=0):
+    def reserve(self, w):
         with self.guard, transaction() as c:
             now = time()
             p = self.p
@@ -137,25 +135,6 @@ class Dispatcher:
             if not c.fetchone():
                 raise DeferredCall()
             c.execute(
-                """SELECT count(*),count(CASE WHEN started_at>%s THEN 1 END)
-                FROM spark_persona_core_schedule_model_call WHERE tenant_id=%s AND started_at>%s""",
-                (now - 60, self.tenant, now - 3600),
-            )
-            hourly, minute = c.fetchone()
-            if minute >= p.model.minute_limit or (
-                p.model.hourly_limit and hourly >= p.model.hourly_limit
-            ):
-                raise DeferredCall()
-            while self.token_reservations and self.token_reservations[0][0] <= now - 60:
-                self.token_reservations.popleft()
-            # A single large request gets its own window to avoid permanent starvation.
-            if (
-                self.token_reservations
-                and tokens + sum(n for _, n in self.token_reservations)
-                > p.model.token_budget_per_minute
-            ):
-                raise DeferredCall()
-            c.execute(
                 "INSERT INTO spark_persona_core_schedule_model_call VALUES(%s,%s,%s)",
                 (self.tenant, w.run, now),
             )
@@ -165,7 +144,6 @@ class Dispatcher:
             )
             if not c.rowcount:
                 raise DeferredCall()
-            self.token_reservations.append((now, tokens))
         w.calls += 1
 
     def execute(self, w):
@@ -301,7 +279,7 @@ class Dispatcher:
                 self.credit[w.lane] -= 100 * (w.calls - 1)
             del self.active[key]
 
-    def candidates(self, c, now, *, allowed_uids=None):
+    def candidates(self, c, now):
         daily, init, urgent = limits(self.p, now)
         soon = self.p.scheduler.compensation_at_percent / 100
         conditions = {
@@ -326,19 +304,14 @@ class Dispatcher:
             if spark.enabled(self.tenant):
                 stage_filter = """AND (dataset<>'extended' OR priority_level<2
                   OR source_kind NOT IN ('spark','bootstrap') OR signal_key='raw-ready')"""
-            quota_filter = ""
-            quota_args = ()
-            if allowed_uids is not None and lane != "safety":
-                quota_filter = "AND user_id IN %s"
-                quota_args = (allowed_uids,)
             args = (now, soon) if lane in ("normal", "compensation") else ()
             c.execute(
                 f"""SELECT owner_id,user_id,dataset,priority_level,batch_id,first_seen_at,due_at,failure_count,source_kind
-                FROM spark_persona_core_schedule_queue WHERE tenant_id=%s AND state='queued' AND ready_at<=%s AND retry_at<=%s AND {condition} {stage_filter} {quota_filter}
+                FROM spark_persona_core_schedule_queue WHERE tenant_id=%s AND state='queued' AND ready_at<=%s AND retry_at<=%s AND {condition} {stage_filter}
                 AND NOT EXISTS (SELECT 1 FROM spark_persona_core_schedule_lease l
                     WHERE l.owner_id=spark_persona_core_schedule_queue.owner_id)
                 ORDER BY due_at NULLS LAST,group_no,activity DESC,first_seen_at,owner_id LIMIT 64""",
-                (self.tenant, now, now, *args, *quota_args),
+                (self.tenant, now, now, *args),
             )
             rows[lane] = [Work(*r, lane) for r in c]
         return rows
@@ -354,35 +327,10 @@ class Dispatcher:
             (self.tenant,),
         )
         used = sum(1 for row in c if row[0] is not None)
-        # Under the tenant admission lock, count starts even after failure or restart.
-        # Manual executions have NULL priority and withdrawals have negative priority.
-        c.execute(
-            """SELECT DISTINCT user_id FROM spark_persona_core_schedule_execution
-            WHERE tenant_id=%s AND started_at>%s AND priority_level>=0""",
-            (self.tenant, now - 600),
-        )
-        recent = {row[0] for row in c}
-        limit = p.model.uid_limit_10m
-        rows = self.candidates(
-            c, now, allowed_uids=tuple(recent) if len(recent) >= limit else None
-        )
+        rows = self.candidates(c, now)
         weights = p.scheduler.share_percent[
             "bootstrap" if rows.get("initialization") else "daily"
         ]
-        if (
-            concurrency
-            and (
-                self.burst_until > now
-                or any(
-                    w.rank == 0
-                    and now - w.first >= p.model.p0_wait_trigger_minutes * 60
-                    for w in rows.get("realtime", ())
-                )
-            )
-            and rows.get("realtime")
-            and p.model_plan.mode != "custom"
-        ):
-            concurrency = max(concurrency, p.model.peak_emergency_cap)
         # Logical workers share the executor. Count unfinished work across
         # time boundaries, without interrupting tasks when capacity shrinks.
         busy = Counter(w.worker_index for w, _ in self.active.values() if w.rank >= 0)
@@ -393,20 +341,9 @@ class Dispatcher:
             if busy[i] <= depth
         ]
         capacity = workers * concurrency
-        process_limit = self.resources.limits.subjects if self.resources else 64
-        if (
-            p.active_mode == "launch"
-            and self.resources
-            and self.resources.default_subjects
-        ):
-            process_limit = p.model.max_concurrency
         claimed = []
-        for _ in range(
-            min(
-                process_limit - len(self.active),
-                p.model.max_concurrency - used,
-            )
-        ):
+        # Safety withdrawals must still run during closed windows.
+        for _ in range(64 - len(self.active)):
             allowed = [
                 k
                 for k, v in rows.items()
@@ -417,8 +354,6 @@ class Dispatcher:
             lane = choose_lane(allowed, weights, self.credit)
             w = rows[lane].pop(0)
             if w.owner in self.active:
-                continue
-            if w.rank >= 0 and w.uid not in recent and len(recent) >= limit:
                 continue
             with schedule_step("领取用户任务并登记执行记录", uid=w.uid, dataset=w.data):
                 c.execute(
@@ -455,8 +390,6 @@ class Dispatcher:
             if w.rank >= 0:
                 w.worker_index = available.pop(0)
             used += 1
-            if w.rank >= 0:
-                recent.add(w.uid)
             claimed.append(w)
         return claimed
 
@@ -511,11 +444,7 @@ class Dispatcher:
                 if not self.p.stopped:
                     backlog.signals(c, self.tenant, self.p, time())
             with schedule_step("按优先级选择待执行任务"):
-                work = (
-                    self.claim(c, time())
-                    if len(self.active) < self.p.model.max_concurrency
-                    else []
-                )
+                work = self.claim(c, time()) if len(self.active) < 64 else []
         for w in work:
             with schedule_step("启动用户同步", uid=w.uid, dataset=w.data, run=w.run):
                 self.active[w.owner] = (w, self.pool.submit(self.execute, w))
@@ -576,7 +505,6 @@ class Dispatcher:
                 capacity = int(60 * slots / max(0.01, elapsed))
                 summary["p0_estimated_capacity"] = capacity
                 if urgent > capacity:
-                    self.burst_until = now + 60
                     log.warning(
                         "P0 capacity risk: %s waiting, estimated %s slots",
                         urgent,
@@ -600,7 +528,6 @@ class Dispatcher:
                 (now - 60, self.tenant, now - 600),
             )
             summary["uids_last_10m"], summary["dispatched_last_minute"] = c.fetchone()
-            summary["uid_limit_10m"] = self.p.model.uid_limit_10m
             c.execute(
                 """INSERT INTO spark_persona_core_schedule_execution(tenant_id,source_kind,state,started_at,finished_at,details)
             VALUES(%s,%s,'succeeded',%s,%s,%s)""",
@@ -608,13 +535,11 @@ class Dispatcher:
             )
         progress.log(
             logging.WARNING if summary["overdue"] else logging.INFO,
-            "同步进度 租户=%s %s 近1分钟常规派发=%s 近10分钟UID已用=%s/%s 剩余UID额度=%s 近1小时模型调用=%s",
+            "同步进度 租户=%s %s 近1分钟常规派发=%s 近10分钟不同UID=%s 近1小时模型调用=%s",
             self.tenant,
             backlog.queue_message(summary),
             summary["dispatched_last_minute"],
             summary["uids_last_10m"],
-            summary["uid_limit_10m"],
-            max(0, summary["uid_limit_10m"] - summary["uids_last_10m"]),
             summary["calls_last_hour"],
         )
 
