@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ArrowRight,
   BriefcaseBusiness,
@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { api } from "@/utils/api";
+import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { tabs } from "./knowledge-tabs";
@@ -212,6 +213,9 @@ export default function KnowledgeView({
   const level = dimension.level;
   const pathname = usePathname();
   const router = useRouter();
+  const { user } = useAuth();
+  const storageKey =
+    overview && user?.id ? `insights:last-uid:${user.id}` : null;
   const [selected, setSelected] = useState<Account>();
   const [lookup, setLookup] = useState<{
     key: string;
@@ -223,6 +227,35 @@ export default function KnowledgeView({
   const chosen = selected?.uid === key ? selected : undefined;
   const current = lookup?.key === key ? lookup : undefined;
   const account = chosen ?? current?.account;
+  const analysisUrl = useCallback(
+    (uid: string) => {
+      const next = new URLSearchParams(params.toString());
+      next.delete("user");
+      next.set("uid", uid);
+      return pathname + "?" + next;
+    },
+    [params, pathname],
+  );
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      if (account) {
+        localStorage.setItem(storageKey, account.uid);
+      } else if (!key) {
+        const uid = localStorage.getItem(storageKey);
+        if (!uid) return;
+        router.replace(analysisUrl(uid), { scroll: false });
+      } else if (
+        current &&
+        !current.failed &&
+        localStorage.getItem(storageKey) === key
+      ) {
+        localStorage.removeItem(storageKey);
+      }
+    } catch {
+      // 用户禁用本地存储时仍可通过链接或搜索选择用户。
+    }
+  }, [storageKey, account, key, current, analysisUrl, router]);
   useEffect(() => {
     if (!key || chosen) return;
     const controller = new AbortController();
@@ -235,12 +268,6 @@ export default function KnowledgeView({
       });
     return () => controller.abort();
   }, [key, chosen, retry]);
-  const analysisUrl = (uid: string) => {
-    const next = new URLSearchParams(params.toString());
-    next.delete("user");
-    next.set("uid", uid);
-    return pathname + "?" + next;
-  };
   const canonical =
     account && params.has("user") ? analysisUrl(account.uid) : null;
   useEffect(() => {
