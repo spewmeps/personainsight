@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 base=${OFFLINE_BASE:-profile-python:cp312}
 docker image inspect "$base" >/dev/null
 expected=$(cat .python-version)
-actual=$(docker run --rm --network=none --entrypoint python "$base" -c 'import platform; print(platform.python_version())')
+actual=$(docker run --rm --pull=never --network=none --entrypoint python "$base" -c 'import platform; print(platform.python_version())')
 [[ "$actual" == "$expected" ]] || { echo "Expected Python $expected in $base, found $actual" >&2; exit 1; }
 uv pip check --python .venv/bin/python
 make check-lock
@@ -31,8 +31,8 @@ RUN python -c "from mem0 import Memory; from personainsight.api.application impo
 EXPOSE 8000
 CMD ["python","-m","personainsight"]
 EOF
-version=$(.venv/bin/python -c 'from personainsight.core.config import os; print(os.getenv("PERSONA_VERSION","local"))')
-docker build --network=none --build-arg BASE="$base" --build-arg PERSONA_VERSION="$version" -t "personainsight-backend:$version" "$work/backend"
+version=${PERSONA_VERSION:-$(.venv/bin/python -c 'from personainsight.core.config import os; print(os.getenv("PERSONA_VERSION","local"))')}
+docker build --pull=false --network=none --build-arg BASE="$base" --build-arg PERSONA_VERSION="$version" -t "personainsight-backend:$version" "$work/backend"
 [[ ${1:-} == backend ]] && exit 0
 tar -C personainsight-console --exclude=node_modules --exclude=.next --exclude='.env*' -cf - . | tar -C "$work/ui" -xf -
 cp -a personainsight-console/node_modules "$work/ui/"
