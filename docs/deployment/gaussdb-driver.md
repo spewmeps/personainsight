@@ -14,6 +14,25 @@ uv pip install --python .venv/bin/python gaussdb==1.0.4
 
 两个命令任选一个。重新执行 `uv sync` 后可能需要重装可选包。应用直接导入环境中的 gaussdb。旧部署可移除 `MEM0_GAUSSDB_MODE`、`MEM0_GAUSSDB_DRIVER_DIR` 和 `PERSONA_GAUSSDB_TMPDIR`，不再需要驱动压缩包或本地 wheel。
 
+## 从项目旧版离线包一键修复
+
+在 Linux x86_64 上，已有项目 505.2.1.SPC1000 离线包时，保留 `MEM0_DB_DRIVER=gaussdb`、DSN、Schema 和以下两项配置。分布式实例将模式改为 `Distributed`。
+
+```dotenv
+MEM0_GAUSSDB_MODE=Centralized
+MEM0_GAUSSDB_DRIVER_DIR=.runtime/gaussdb-check
+```
+
+将对应的 `Centralized.tar.gz` 或 `Distributed.tar.gz` 和 `gaussdb-1.0.4-py3-none-any.whl` 放在上述目录。在项目根目录运行以下命令。
+
+```bash
+bash example/check_gaussdb.sh --fix
+```
+
+脚本使用后端的解释器，按项目原校验值检查需要用到的离线文件，缺少 Python 包时在该环境离线安装。它在 `.runtime/` 中解压客户端并验证加载路径和连接参数解析。如果系统无法定位 libpq，脚本会从校验过的 wheel 创建专用副本，指定库的绝对路径。请保留生成的客户端目录。
+
+本地检查通过后，脚本将原配置备份到 `.runtime/gaussdb.env.*`，更新 `.env` 中的 `MEM0_GAUSSDB_LIB_DIR`，然后检查认证、Schema 和 `SELECT 1`。即使连接失败也会保留已验证的本地配置。重复运行会复用可用的客户端。仅需检查时使用 `--connect`，不连接数据库时使用 `--load-only`。修复后通过项目启动脚本运行 API 和 Worker。
+
 ## 可选的 Linux 动态库目录
 
 默认由系统查找 libpq。如果需要使用特定客户端库，在 `.env` 中设置下列变量，指向已解压、直接包含 `libpq.so.5` 和配套依赖的可信目录。相对路径按项目根目录解析。

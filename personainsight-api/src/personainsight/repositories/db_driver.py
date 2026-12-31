@@ -1,5 +1,6 @@
 """DB-API selection and compatibility for the project's two client libraries."""
 
+import ctypes
 import os
 import sys
 from functools import lru_cache
@@ -31,6 +32,13 @@ def gaussdb_lib_dir():
 
 @lru_cache(maxsize=1)
 def _load_gaussdb():
+    directory = gaussdb_lib_dir()
+    offline = directory and (directory / ".persona-gaussdb-kit").is_file()
+    if offline:
+        # Conda's RPATH may pick its own unversioned OpenSSL before LD_LIBRARY_PATH.
+        # Preload the verified kit in dependency order, local to this process.
+        for name in ("libcrypto.so", "libssl.so", "libpq.so.5"):
+            client = ctypes.CDLL(str(directory / name), mode=ctypes.RTLD_LOCAL)
     try:
         import gaussdb
     except ModuleNotFoundError as exc:
@@ -39,6 +47,11 @@ def _load_gaussdb():
         raise RuntimeError(
             "请在当前 Python 环境安装 gaussdb，参阅 docs/deployment/gaussdb-driver.md"
         ) from exc
+    if offline:
+        from gaussdb.pq._pq_ctypes import pq
+
+        if gaussdb.pq.__impl__ != "python" or pq._handle != client._handle:
+            raise RuntimeError("gaussdb 未使用离线包中的 libpq，已停止连接")
     from gaussdb.types.composite import TupleDumper
 
     class InList(TupleDumper):

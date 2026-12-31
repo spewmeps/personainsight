@@ -4,17 +4,18 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 usage() {
   cat <<'HELP'
-用法：bash example/check_gaussdb.sh [--load-only|--connect]
+用法：bash example/check_gaussdb.sh [--load-only|--connect|--fix]
   默认或 --load-only  检查解释器、配置、驱动和 libpq，不连接数据库
   --connect           额外使用应用连接检查认证、Schema 和 SELECT 1
-可设置 PYTHON=/绝对路径/python。不会安装依赖、解压文件、建表或启动服务。
+  --fix               用本地离线包修复驱动，备份并更新 .env，然后执行 --connect
+仅 --fix 会修改环境。可设置 PYTHON=/绝对路径/python。不会建表或启动服务。
 退出码：0 通过，1 本地检查失败，2 参数错误，3 连接或查询失败。
 HELP
 }
 if (( $# > 1 )); then usage >&2; exit 2; fi
 case ${1:-} in
   -h|--help) usage; exit 0 ;;
-  ''|--load-only|--connect) ;;
+  ''|--load-only|--connect|--fix) ;;
   *) usage >&2; exit 2 ;;
 esac
 
@@ -52,6 +53,12 @@ if [[ -z $python_bin ]] || ! "$python_bin" -V >/dev/null 2>&1; then
   exit 1
 fi
 
+ulimit -c 0
+if [[ ${1:-} == --fix ]]; then
+  "$python_bin" -u scripts/database/gaussdb/repair.py
+  set -- --connect
+fi
+
 echo "== 2. 有效配置与驱动文件 =="
 "$python_bin" - <<'PY'
 import os
@@ -82,11 +89,11 @@ for key in ("MEM0_DB_DSN", "MEM0_DB_SCHEMA", "MEM0_GAUSSDB_LIB_DIR",
     print(key, "已设置" if env.get(key) else "未设置",
           "（进程环境优先）" if key in inherited else "")
 if direct and (env.get("MEM0_GAUSSDB_MODE") or env.get("MEM0_GAUSSDB_DRIVER_DIR")):
-    print("[提示] 此版本不使用 MODE 和 DRIVER_DIR，压缩包不能替代 Python 包。")
+    print("[提示] MODE 和 DRIVER_DIR 仅用于 --fix 选择离线包，应用启动时读取 LIB_DIR。")
 old = ROOT / (env.get("MEM0_GAUSSDB_DRIVER_DIR") or ".runtime/gaussdb-check")
 if old.is_dir():
     for path in sorted(old.glob("*.tar*")):
-        print("发现归档:", path.name, "（未解压）")
+        print("发现归档:", path.name)
 elif env.get("MEM0_GAUSSDB_DRIVER_DIR"):
     print("[提示] 旧驱动目录不存在。")
 if driver != "gaussdb":
@@ -109,7 +116,6 @@ else
 fi
 # Native client failures bypass Python exception handling. Preserve stage output
 # and avoid writing a core file containing database credentials.
-ulimit -c 0
 rc=0
 run_driver_check() { "$python_bin" -u - "$@"; }
 run_driver_check "${1:-}" "${gauss_lib_dir:-}" <<'PY' || rc=$?
@@ -127,7 +133,9 @@ try:
     print("libpq 版本:", db.pq.version())
 except Exception as exc:
     cause = exc.__cause__ or exc
-    if isinstance(cause, ModuleNotFoundError):
+    if "libpq library not found" in str(exc):
+        print("[失败] Python 找不到 libpq。已有项目离线包时可运行 bash example/check_gaussdb.sh --fix")
+    elif isinstance(cause, ModuleNotFoundError):
         print("[失败] 缺少模块:", cause.name)
         if cause.name == "gaussdb":
             py = shlex.quote(sys.executable)

@@ -8,6 +8,9 @@ if [[ -n $gauss_lib_dir ]]; then
     echo "MEM0_GAUSSDB_LIB_DIR 必须指向单个有效目录" >&2
     exit 1
   fi
+  if [[ -f $gauss_lib_dir/.persona-gaussdb-kit && -d $gauss_lib_dir/adapter ]]; then
+    export PYTHONPATH="$gauss_lib_dir/adapter${PYTHONPATH:+:$PYTHONPATH}"
+  fi
   if [[ ${LD_LIBRARY_PATH:-} != "$gauss_lib_dir" && ${LD_LIBRARY_PATH:-} != "$gauss_lib_dir":* ]]; then
     export LD_LIBRARY_PATH="$gauss_lib_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   fi
