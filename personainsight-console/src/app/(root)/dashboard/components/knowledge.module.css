@@ -607,6 +607,17 @@
   align-items: flex-end;
   gap: 12px 24px;
 }
+.pickerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.emptyUser {
+  color: #c2410c;
+  font-size: 14px;
+  font-weight: 600;
+}
 .personPicker {
   display: flex;
   align-items: center;
@@ -629,7 +640,19 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.personPicker:hover span {
+.personPicker .selectUser {
+  gap: 8px;
+  padding: 8px 18px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: 18px;
+}
+.personPicker:hover .selectUser {
+  background: var(--accent);
+  color: white;
+}
+.personPicker:hover span:not(.selectUser) {
   text-decoration: underline;
 }
 @media (min-width: 1152px) and (max-width: 1200px) {

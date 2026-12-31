@@ -142,6 +142,7 @@ export default function AccountSearch({
       )}
     </div>
   );
+  const empty = !account && !loading;
   const action = account ? "切换用户" : "选择用户";
   return (
     <Dialog
@@ -151,25 +152,28 @@ export default function AccountSearch({
         setOpen(v);
       }}
     >
-      <DialogTrigger asChild>
-        <button
-          type="button"
-          className={styles.personPicker}
-          aria-label={action}
-        >
-          <strong>
-            {account
-              ? account.name || account.w3id || account.uid
-              : loading
-                ? "正在读取用户…"
-                : "未选中用户"}
-          </strong>
-          <span>
-            <Search size={15} />
-            {action}
-          </span>
-        </button>
-      </DialogTrigger>
+      <div className={styles.pickerRow}>
+        <DialogTrigger asChild>
+          <button
+            type="button"
+            className={styles.personPicker}
+            aria-label={action}
+          >
+            {!empty && (
+              <strong>
+                {account
+                  ? account.name || account.w3id || account.uid
+                  : "正在读取用户…"}
+              </strong>
+            )}
+            <span className={empty ? styles.selectUser : undefined}>
+              <Search size={empty ? 20 : 15} />
+              {action}
+            </span>
+          </button>
+        </DialogTrigger>
+        {empty && <span className={styles.emptyUser}>未选中用户</span>}
+      </div>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{action}</DialogTitle>
