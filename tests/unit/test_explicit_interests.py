@@ -100,12 +100,12 @@ class InterestTests(TestCase):
     def test_all_sources_have_destinations(self):
         data = catalog()
         self.assertEqual(
-            [len(data[k]) for k in ("sources", "groups", "models")], [23, 4, 4]
+            [len(data[k]) for k in ("sources", "groups", "models")], [21, 4, 4]
         )
         self.assertEqual(sum(len(g["directions"]) for g in data["groups"]), 8)
         self.assertTrue(all(x["directions"] for x in data["sources"]))
         self.assertEqual(
-            [x["id"] for x in data["sources"] if x["memory"]], [7, 13, 14, 18]
+            [x["id"] for x in data["sources"] if x["memory"]], [7, 14, 18]
         )
 
     def test_full_memory_and_bounded_profile(self):

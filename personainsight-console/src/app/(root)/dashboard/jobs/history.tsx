@@ -20,7 +20,8 @@ export const states: Record<string, string> = {
   error: "异常",
 };
 export const kinds: Record<string, string> = {
-  bootstrap: "首次初始化",
+  bootstrap: "首次批量生成",
+  source_sync: "原始数据同步",
   spark: "来源增量",
   manual_spark: "手动同步",
   local: "本地变更",
@@ -40,12 +41,13 @@ type UserTask = {
 };
 
 const syncTasks: Record<string, string> = {
-  bootstrap: "用户画像初始化",
-  spark: "用户画像增量同步",
+  bootstrap: "首次批量生成",
+  source_sync: "原始数据同步",
+  spark: "增量更新（来源增量）",
   manual_spark: "用户画像手动同步",
-  local: "用户画像更新（本地变更）",
-  agent: "用户画像更新（Agent 检索）",
-  safety: "用户画像更新（权限与撤回）",
+  local: "增量更新（本地变更）",
+  agent: "增量更新（Agent 检索）",
+  safety: "增量更新（权限与撤回）",
   reconcile: "用户画像对账",
 };
 
@@ -164,7 +166,7 @@ export const levelName = (level: number) =>
         "近期活跃",
         "重要互动",
         "普通浏览",
-        "活跃用户初始化",
+        "活跃用户首次生成",
         "历史补齐",
       ][level] || "其他");
 const dateFormatter = new Intl.DateTimeFormat("zh-CN", {

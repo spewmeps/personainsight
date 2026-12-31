@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>2012 网站｜用户记忆与画像概念设计 · Mem0</title>
+<title>2012 网站｜用户记忆与画像概念设计 · PersonaInsight</title>
 <style>
 *{box-sizing:border-box}html{scroll-padding-top:30px}body{margin:0;color:#243d53;background:white;font:16px/1.8 system-ui,"Microsoft YaHei",sans-serif;--teal:#006e66;--ink:#142f48;--line:#dce6ed}a{color:#1063a6;text-decoration:none}a:hover{text-decoration:underline}#bar{height:3px;position:fixed;top:0;left:0;background:#03938b;z-index:10}aside{position:fixed;inset:0 auto 0 0;width:258px;padding:42px 22px;background:#f4f7fa;border-right:1px solid var(--line);overflow:auto}.brand{font-size:19px;font-weight:700;color:var(--ink);margin-left:10px}.brand span{font:bold 22px Georgia;color:var(--teal);margin-right:5px}.sub,footer,small,.muted,em{color:#546c80;font-size:14px;font-style:normal}.sub,footer,nav small{margin:3px 10px}nav small{display:block;margin-top:30px;margin-bottom:6px;font-size:12px;letter-spacing:1px}nav a{display:block;padding:8px 11px;border-radius:6px;color:#40586c;font-size:15px}nav a.active,nav a:hover{background:#dcefeb;color:#005f57;text-decoration:none;font-weight:650}footer{border-top:1px solid var(--line);padding-top:18px;margin-top:36px}footer a{display:block;margin-top:16px}
 main{max-width:1120px;margin-left:max(258px,calc(50vw - 431px));padding:52px clamp(28px,5vw,76px) 100px}header{padding-bottom:38px}.eyebrow,article small,.demotop span,time{color:var(--teal);font-weight:600;font-size:14px}.eyebrow{letter-spacing:1px}h1,h2,h3,h4{line-height:1.42;color:var(--ink);margin:0}h1{font-size:clamp(32px,4vw,49px);margin:12px 0}header p{font-size:18px;max-width:870px;color:#40596f}p{margin:14px 0}.jump{display:flex;gap:12px;flex-wrap:wrap;margin-top:23px}.jump a{font-size:15px;padding:8px 17px;font-weight:600;background:var(--teal);color:white;border-radius:7px}.jump a+a{background:#edf5f6;color:var(--teal)}section{border-top:1px solid var(--line);padding:38px 0 46px}h2{font-size:clamp(22px,2.5vw,29px);display:flex;gap:14px;align-items:baseline}i{font:600 18px ui-monospace,monospace;color:var(--teal)}h3{font-size:21px;margin:28px 0 12px}h4{font-size:18px;margin:7px 0}.map,.demo,.timeline,details,.profiles article,.routes article{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:20px 0}.maphead,.demotop,.filters,.timeline label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}.maphead,.demotop{background:var(--ink);color:white;padding:13px 22px}.maphead span,.demotop span{color:#ccdee9;font-size:14px}.layer{display:grid;grid-template-columns:28% 1fr;align-items:stretch;border-bottom:1px solid var(--line);font-size:15px}.layer:last-child{border:0}.layer div{padding:17px 22px}.layer div:first-child{background:#edf5ff;color:#1a598e;display:flex;flex-direction:column;justify-content:center;font-size:18px}.layer:nth-child(3) div:first-child{background:#e4f5ef;color:#076956}.layer:nth-child(4) div:first-child{background:#f1edfc;color:#6442a3}em,.layer strong,time{display:block}.layer em{color:inherit;font-size:13px}.request{padding:16px 22px;border-left:4px solid #ce8626;background:#fff6e7;border-radius:5px}.stats,.flow,.evidence,.profiles,.routes,.scopes{display:grid;gap:14px;grid-template-columns:1fr 1fr;margin:22px 0}.stats,.flow{grid-template-columns:repeat(4,1fr)}.stats{background:#eff7f6;border-radius:12px;padding:20px;color:#496272;font-size:14px;text-align:center}.stats b{display:block;font-size:29px;color:var(--teal);line-height:1.3;font-variant-numeric:tabular-nums}.evidence div{border-left:3px solid #68bbae;padding:12px 18px;background:#f6fafb}time,em{margin:4px 0}.flow{counter-reset:step;list-style:none;padding:0}.flow li{font-size:15px;padding:12px 10px 0 0;border-top:2px solid #60a79e}.flow li:before{counter-increment:step;content:"0" counter(step);color:var(--teal);font:600 14px monospace}.flow b{display:block;font-size:17px;margin:5px 0}.profiles article,.routes article,.scopes details{margin:0}.profiles article,.routes article,.timeline{padding:20px 23px}.profiles p,.routes li,.scopes p{font-size:15px}.routes ol{padding-left:19px}.routes li{margin:12px 0}.routes li::marker{color:var(--teal);font-weight:bold}.routes article{border-top:4px solid #4992c6}.routes article+article{border-top-color:#1c9b89}.scopes{align-items:start}
@@ -38,15 +38,15 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 @media(max-width:740px){.timeline .weight{grid-template-columns:85px 1fr 55px}.weight em{display:none}.stats,.flow{grid-template-columns:repeat(2,1fr)}.profiles,.routes,.scopes,.evidence{grid-template-columns:1fr}.timeline{padding:15px}.card{padding-left:50px}.card>b{left:13px}nav{align-items:center}.stats b{font-size:24px}.profiles article{padding:16px}.expanded{padding:10px}.expanded button{top:4vh}}
 @media print{.conceptFig svg,.scroll table,#records{min-width:0}.scroll,.imapscroll{overflow:visible}.conceptFig,.timeline{break-inside:avoid}details{break-inside:avoid}}
 </style></head><body><div id="bar"></div>
-<aside><div class="brand"><span>2012</span> 技术网站</div><div class="sub">Mem0 Demo · 概念设计</div><nav>
+<aside><div class="brand"><span>2012</span> 技术网站</div><div class="sub">PersonaInsight · 概念设计</div><nav>
 <a class="part" href="#s2">01　流程图</a>
 <a class="part" href="#deploy">02　部署架构</a>
-<a class="child" href="#s7">2.1　进程与存储</a>
+<a class="child" href="#s7">2.1　双服务与存储</a>
 <a class="child" href="#scale">2.2　容量与边界</a>
 <a class="part" href="#s1">03　画像和记忆服务</a>
 <a class="child" href="#concept">3.1　四层概念模型</a>
 <a class="child" href="#sample-data">3.2　来源、观察与画像</a>
-<a class="child" href="#flow">3.3　同步与重试</a>
+<a class="child" href="#flow">3.3　源表同步与恢复</a>
 <a class="child" href="#s3">3.4　归纳与发布</a>
 <a class="child" href="#s6">3.5　有效期与时间排序</a>
 <a class="part" href="#s4">04　Agent 与个性化问题</a>
@@ -54,17 +54,17 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <a class="child" href="#fast">4.2　问题推荐全过程</a>
 <a class="part" href="#review">05　实现评估与验证</a>
 <a class="part" href="#refs">附录　设计与实现资料</a>
-</nav><footer>可信单机演示 · 模拟数据<br>业务时钟 2026-12-22 12:00<br>北京时间<a href="#top">返回文首 ↑</a></footer></aside>
-<main id="top"><header><div class="eyebrow">2012 网站　/　个性化阅读　/　Mem0 OSS 2.2.1</div>
+</nav><footer>PersonaInsight · 设计说明<br>样例快照 2026-12-22 12:00<br>北京时间<a href="#top">返回文首 ↑</a></footer></aside>
+<main id="top"><header><div class="eyebrow">2012 网站　/　个性化阅读　/　PersonaInsight</div>
 <h1>用户记忆与画像</h1><p>张三收藏了一篇 vLLM 文章。助手能据此回答“我收藏过什么”，但要判断“我最近关注什么”，还需要跨天阅读记录。要说明“我擅长什么”，则要另查技能评审和实践证据。</p>
 <div class="jump"><a href="#memory-flow">查看完整流程图 ↓</a><a href="#sample-data">筛选活动来源</a><a href="#trace">追溯画像依据</a><a href="#s6">试算时间权重</a><a href="#review">查看评估结论</a></div></header>
 <section id="s2"><h2><i>01</i>流程图</h2>
-<p>站点程序决定哪些材料可以使用、如何归纳、何时失效。Mem0 保存站点发布的四层记忆，并通过 openGauss 检索。Agent 只能通过绑定当前用户和数据集的 MCP 工具查询站内记忆。</p>
+<p>2012 网站把用户资料和行为写入 Spark 来源表。Worker 按用户加工记忆，核对 Mem0 索引后发布。应用通过 MCP 或 HTTP 读取已发布的证据，示例 Agent 在客户端组织检索和回答。</p>
 <figure class="conceptFig" id="memory-flow"><figcaption class="imaptools"><b>图 1　从站点记录到有依据的回答</b><button aria-expanded="false">放大图表 ↗</button></figcaption><div class="imapscroll">
 <svg viewBox="0 0 960 604" role="group" aria-label="上半部分为同步发布，下半部分为按需读取。点击模块查看对应章节。"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#59788c"/></marker></defs>
 <text x="106" y="32" class="hd">写入 · 同步与发布</text>
-<a href="#sample-data"><rect x="20" y="52" width="270" height="104" rx="11" fill="#edf5ff" stroke="#aac9e4"/><text x="155.0" y="83" class="hd">站点演示输入</text>
-<text class="hint" x="155.0" y="110">基本资料、关注与行为</text>
+<a href="#sample-data"><rect x="20" y="52" width="270" height="104" rx="11" fill="#edf5ff" stroke="#aac9e4"/><text x="155.0" y="83" class="hd">Spark 来源表</text>
+<text class="hint" x="155.0" y="110">画像快照与行为增量</text>
 <text class="hint" x="155.0" y="133">已同意写入的用户消息</text>
 </a>
 <a href="#s7"><rect x="345" y="52" width="270" height="104" rx="11" fill="#edf5ff" stroke="#aac9e4"/><text x="480.0" y="83" class="hd">openGauss · 站点原文</text>
@@ -75,7 +75,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <text class="hint" x="805.0" y="110">有效性判断、规则与模型归纳</text>
 <text class="hint" x="805.0" y="133">按主体加锁、差异写入</text>
 </a>
-<a href="#concept"><rect x="670" y="203" width="270" height="104" rx="11" fill="#e7f6f1" stroke="#8fcaba"/><text x="805.0" y="234" class="hd">PersonaInsight API</text>
+<a href="#concept"><rect x="670" y="203" width="270" height="104" rx="11" fill="#e7f6f1" stroke="#8fcaba"/><text x="805.0" y="234" class="hd">后端 · Mem0</text>
 <text class="hint" x="805.0" y="261">Fact · Memory</text>
 <text class="hint" x="805.0" y="284">Observation · Profile</text>
 </a>
@@ -93,12 +93,12 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <path class="link" d="M670 255H615"/>
 <path class="link" d="M670 135H640V180H155V203"/>
 <text class="hint" x="400" y="174">远端对账成功后提交清单</text><path d="M20 337H940" stroke="#cfdee7"/><text class="hd" x="106" y="373">读取 · 问答与导读</text>
-<a href="#agents"><rect x="20" y="395" width="270" height="93" rx="11" fill="#edf5ff" stroke="#aac9e4"/><text x="155.0" y="426" class="hd">MCP · 两个只读工具</text>
+<a href="#agents"><rect x="20" y="395" width="270" height="93" rx="11" fill="#edf5ff" stroke="#aac9e4"/><text x="155.0" y="426" class="hd">MCP / HTTP · 读取</text>
 <text class="hint" x="155.0" y="453">校验发布清单与原文可见性</text>
 <text class="hint" x="155.0" y="476">精确查询或语义检索</text>
 </a>
 <a href="#agents"><rect x="345" y="395" width="270" height="93" rx="11" fill="#f3effc" stroke="#c7b7e4"/><text x="480.0" y="426" class="hd">Context Agent</text>
-<text class="hint" x="480.0" y="453">识别意图，按授权取证</text>
+<text class="hint" x="480.0" y="453">识别意图，并行取证</text>
 <text class="hint" x="480.0" y="476">筛选结果并标明资料缺口</text>
 </a>
 <a href="#agents"><rect x="670" y="395" width="270" height="93" rx="11" fill="#f3effc" stroke="#c7b7e4"/><text x="805.0" y="426" class="hd">Answer Agent</text>
@@ -114,34 +114,84 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <path class="link" d="M615 441H670"/>
 <path class="link" d="M480 488V521"/>
 <text x="485" y="346" class="hint">向 Mem0 请求候选</text><text x="151" y="555" class="hint">点击模块跳转到实现说明</text></svg></div></figure>
-<p class="factline">箭头表示主要操作方向。MCP 收到候选后还要核对 openGauss 中的发布清单。Dashboard 由管理员独立访问，未经过对话 Agent。</p>
+<p class="factline">图中只画出工具的读取路径。MCP 提供四个只读工具，HTTP 另有授权写入接口。管理员通过独立控制台查看来源、任务与发布结果。</p>
 <div class="routes"><article><h4>查一次行为</h4><p>“我收藏过哪篇分块预填充文章？”按收藏类型检索 Fact，命中后可核对记录 <code>event:E009</code> 和当时的标题《vLLM 分块预填充对首字延迟的影响》。</p></article><article><h4>判断近期兴趣</h4><p>同一份扩展集中，张三有 3 天浏览 vLLM 内容，收藏了 3 篇相关文章。系统把它表述为“可能关注”。岗位和项目分工另有来源。</p></article></div></section>
 <section id="deploy"><h2><i>02</i>部署架构</h2>
-<h3 id="s7"><i>2.1</i>　单机进程与存储</h3><p><code>./scripts/run_demo.sh ui</code> 通过启动脚本依次检查或启动三个本机服务。命令行、Worker 和 MCP 有各自的生命周期。项目没有要求把它们打包成三个容器。</p>
-<div class="scroll"><table><thead><tr><th>组件</th><th>入口或端口</th><th>承担的工作</th></tr></thead><tbody>
-<tr><td>站点与同步</td><td>python -m backend.demo · sync / worker</td><td>导入模拟源，写 openGauss，计算主体与版本，组织生成和发布。整套服务默认启动 worker-all。</td></tr>
-<tr><td>MCP</td><td>python -m backend.server · stdio</td><td>由 Agent 拉起子进程。用户与数据集由父进程设置，工具参数不允许改选主体。</td></tr>
-<tr><td>PersonaInsight API</td><td>127.0.0.1:28888</td><td>项目使用自研 FastAPI 路由，openGauss 由项目适配。校验凭据，处理记忆读写、批量事实索引和业务分页，管理记忆历史。</td></tr>
-<tr><td>openGauss Lite 8.0.0-RC1</td><td>本地套接字 · 25432</td><td>按嵌入配置建表。使用 DataVec 精确余弦检索和原生 BM25 索引，按主体、元数据和日期过滤。</td></tr>
-<tr><td>Dashboard</td><td>127.0.0.1:28999</td><td><a href="http://127.0.0.1:28999/dashboard/overview">用户总览</a>按业务 ID 查询，页面统一展示扩展集。用户中心、记忆管理、同步与治理、系统管理分别展示档案、来源与知识、异步任务和请求追踪。</td></tr>
-<tr><td>外部模型与搜索</td><td>按本地环境配置</td><td>大模型处理归纳、意图和回答，嵌入服务生成向量。获准联网时 Tavily 接收受限公开检索词。</td></tr>
+<h3 id="s7"><i>2.1</i>　双服务与存储</h3>
+<p>标准 Compose 部署只启动后端和控制台。数据库独立运行，调度器可随后端启动。示例 Agent 是调用方，不是部署这两个服务的前提。</p>
+<figure class="conceptFig" id="deployment-map">
+<figcaption class="imaptools"><b>图 2　双服务部署与外部依赖</b><button aria-expanded="false">放大图表 ↗</button></figcaption>
+<div class="imapscroll">
+<svg viewBox="0 0 960 542" role="group" aria-labelledby="deploy-title deploy-desc">
+<title id="deploy-title">PersonaInsight 标准 Compose 部署</title>
+<desc id="deploy-desc">管理员经控制台访问后端，业务应用直接调用后端工具。后端连接独立的 openGauss 和模型服务。2012 网站向同一数据库的 Spark 来源表写入数据。</desc>
+<rect x="20" y="130" width="920" height="204" rx="16" fill="#f5f9fc" stroke="#91aabd" stroke-dasharray="6 4"/>
+<text x="158" y="159" class="hint">Docker Compose · 两个应用服务</text>
+<a href="#deploy-services">
+<rect x="44" y="20" width="270" height="65" rx="11" fill="#edf5ff" stroke="#aac9e4"/>
+<text x="179" y="47" class="hd">管理员浏览器</text><text x="179" y="70">控制台登录</text>
+</a>
+<a href="#agents">
+<rect x="462" y="20" width="454" height="65" rx="11" fill="#f3effc" stroke="#c7b7e4"/>
+<text x="689" y="47" class="hd">业务应用 / 示例 Agent</text><text x="689" y="70">MCP · /mcp　或　HTTP · /api/v1/tools</text>
+</a>
+<path class="link" d="M179 85V174"/><text x="250" y="113" class="hint">28999 → 3000</text>
+<path class="link" d="M689 85V174"/><text x="760" y="113" class="hint">28888 → 8000</text>
+<a href="#deploy-services">
+<rect x="44" y="178" width="270" height="132" rx="11" fill="#edf5ff" stroke="#aac9e4"/>
+<text x="179" y="211" class="hd">dashboard · 控制台</text>
+<text x="179" y="246">Next.js · 管理界面</text><text x="179" y="276">用户、记忆、任务与审计</text>
+</a>
+<path class="link" d="M314 244H458"/><text x="388" y="231" class="hint">backend:8000</text><text x="388" y="269" class="hint">容器内网</text>
+<a href="#scale">
+<rect x="462" y="178" width="454" height="132" rx="11" fill="#e7f6f1" stroke="#8fcaba"/>
+<text x="689" y="211" class="hd">backend · 后端</text>
+<text x="689" y="246">FastAPI · 鉴权、工具接口与 Mem0</text>
+<text x="689" y="276">调度器与 Worker · 同步、归纳、发布</text>
+</a>
+<path class="link" d="M535 310V393"/><text x="477" y="369" class="hint">读写与对账</text>
+<path class="link" d="M813 310V393"/><text x="754" y="369" class="hint">模型调用</text>
+<a href="#flow">
+<rect x="20" y="397" width="220" height="125" rx="11" fill="#edf5ff" stroke="#aac9e4"/>
+<text x="130" y="430" class="hd">2012 网站</text>
+<text x="130" y="464">用户画像快照</text><text x="130" y="493">行为增量与撤回</text>
+</a>
+<path class="link" d="M240 460H332"/><text x="288" y="446" class="hint">写源表</text>
+<a href="#flow">
+<rect x="336" y="397" width="306" height="125" rx="11" fill="#fff6e7" stroke="#dfbf86"/>
+<text x="489" y="430" class="hd">openGauss · 独立数据库</text>
+<text x="489" y="464">spark · 画像表与行为表</text><text x="489" y="493">mem0app · 记忆、索引与任务</text>
+</a>
+<a href="#s3">
+<rect x="686" y="397" width="254" height="125" rx="11" fill="#f3effc" stroke="#c7b7e4"/>
+<text x="813" y="430" class="hd">模型服务</text>
+<text x="813" y="464">大语言模型 · 摘要归纳</text><text x="813" y="493">嵌入模型 · 向量生成</text>
+</a>
+</svg></div>
+<p class="factline">虚线框内是 Compose 管理的服务。箭头表示请求或写入方向，端口按「宿主机 → 容器」标注，模式名采用默认配置。点击模块可跳转到对应说明。</p>
+</figure>
+<h4 id="deploy-services">组件与默认入口</h4>
+<div class="scroll"><table><thead><tr><th>组件</th><th>默认入口</th><th>职责</th></tr></thead><tbody>
+<tr><td>backend</td><td>28888 · /docs</td><td>托管 Mem0、任务调度、画像加工和工具接口。设置 <code>MEM0_AUTO_WORKER=0</code> 可关闭随服务启动的后台任务。</td></tr>
+<tr><td>dashboard</td><td><a href="http://127.0.0.1:28999/">28999 · 控制台</a></td><td>按用户核查记忆与证据，查看任务执行历史、审计与工具调试。侧栏「使用指导」提供操作步骤和字段解释，演示环境会隐藏部分管理菜单。</td></tr>
+<tr><td>openGauss</td><td>本机测试库 25432</td><td>同一库中分模式存放业务来源和应用数据。本机默认库名为 mem0；使用外部库时由 <code>MEM0_DB_DSN</code> 指定连接。</td></tr>
+<tr><td>示例 Agent</td><td>example/mcp.toml</td><td>支持 local、direct 和 mcp 模式。远程问答读取现有发布结果，不自动导入或同步样本。</td></tr>
 </tbody></table></div>
-<p>openGauss 的 <code>mem0</code> 库统一保存业务数据、历史、索引与管理数据。业务表按租户、数据集和用户隔离，主体 ID 还纳入实例标识。同一主体通过数据库会话锁串行同步，<code>.runtime/</code> 保存服务凭据和数据库目录。正文可能同时出现在原文、索引、历史和终端输出中。</p>
+<p>应用模式由 <code>MEM0_DB_SCHEMA</code> 指定（默认 mem0app），来源模式由 <code>MEM0_SPARK_SCHEMA</code> 指定（默认 spark）。API 和 Worker 应使用相同的库、模式、租户和向量维度。接入 Spark 时须让 <code>MEM0_TENANT</code> 与 <code>MEM0_SOURCE_TENANT</code> 一致。</p>
 <h3 class="topic" id="scale"><i>2.2</i>容量与安全边界</h3>
-<h3>按用户审查记忆与同步情况</h3>
-<p>页面使用业务用户 ID，内部主体标识继续隔离租户、数据集和实例。录入时间、业务发生时间和更新时间可独立筛选。旧记录回填时间单独标识，历史请求缺失的用户信息保留为未知。</p>
-<p>以 100001 扩展集为例，1,391 条网站记录和一份基本资料对应 1,392 条事实索引。加上 5 条用户记忆、22 条行为观察和 4 条画像，记忆索引共 1,423 条。点击画像可展开证据，打开原文后可反查共享来源的记忆。任务详情可按版本查看关联请求。<a href="dashboard.md">控制台查询与统计口径</a></p>
-<div class="request"><b>适用范围为可信单机。</b> openGauss 仅通过受限的本地 Unix 套接字接受应用连接。Dashboard 和服务 API Key 具有跨主体管理员权限。模拟用户选择器不能替代登录鉴权。请勿对外转发这些端口或分享运行目录。</div>
-<p>当前 Worker 每轮计算主体快照，发布时读取远端记录对账。检索也会读取可见原文和复核版本。差异写入节省了重复嵌入费用，但快照扫描仍随用户历史增长。扩容前应先测每主体记录量、同步耗时、在线查询尾延迟和外部模型配额。</p>
-<p><b>生产化建议</b>　由服务端从登录凭据派生主体，隔离管理接口和搜索网络。多机并行前引入带租约的持久队列、共享事务库和版本化索引。在线与后台模型分别限制并发。这些能力尚未在 Demo 中部署。</p></section>
+<div class="routes"><article><h4>MCP · 只读</h4><p><code>/mcp</code> 使用 Streamable HTTP。通过 <code>get_agent_state</code> 确认用户、业务时间、个性化开关和版本；用 <code>get_profile</code> 读取画像。另两个工具负责精确查询和语义搜索。</p></article>
+<article><h4>HTTP · 按权限读写</h4><p>用 <code>GET /api/v1/tools</code> 查看可用定义，向 <code>POST /api/v1/tools/{name}</code> 提交参数。写入工具包括 add_memory、update_memory、delete_memory 和 submit_feedback。消息写入后仍需异步加工。</p></article></div>
+<p><b>令牌模式：</b>通过 <code>MCP_CLIENTS</code> 将 Bearer 令牌绑定到用户和工具权限。工具参数不能切换用户。管理登录与业务工具凭据分开，不能把后台密钥交给客户端。</p>
+<div class="request"><b>工号不证明身份。</b> 本地 Compose 默认开启工号模式。仅在可信隔离网络中使用 <code>X-Persona-UID</code>，不同时传 Authorization。仅支持已接入的数字工号和 extended 数据集。此模式下调用方可指定其他用户，HTTP 还可写入；不需要时设置 <code>MCP_UID_ENABLED=0</code>。</div>
+<p>容量评估应分别记录来源积压时间、每用户加工耗时、模型配额和在线检索尾延迟。调度器的摘要额度不包含手动同步和前台问答；不能用后台并发数推算整个系统的模型负载。</p></section>
 <section id="s1"><h2><i>03</i>画像和记忆服务</h2><h3 id="concept"><i>3.1</i>　四层概念模型</h3>
-<p>四层是本项目通过 <code>knowledge_level</code> 定义的业务分类。它们共用 Mem0 接口。原始 JSON 留在 openGauss，Fact 将单条记录整理成可检索文本。各层可直接引用原始证据，无须逐层转换。</p><div class="map"><div class="maphead">张三 · 扩展集<span>已发布 1,423 条</span></div>
+<p>四层是本项目通过 <code>knowledge_level</code> 定义的业务分类。它们共用 Mem0 接口。原始 JSON 留在 openGauss，Fact 将单条记录整理成可检索文本。各层可直接引用原始证据，无须逐层转换。</p><div class="map"><div class="maphead">历史样例 · 张三扩展集<span>已发布 1,423 条</span></div>
 <div class="layer"><div><b>事实 · 1,392</b><em>fact</em></div><div>记录一次事件或一项资料，带来源、状态和可用的发生时间。过期事实仍可作为历史查询。</div></div>
 <div class="layer"><div><b>明确记忆 · 5</b><em>memory</em></div><div>记忆分为明确关注和长期偏好。下列历史快照的条数不代表提取上限。</div></div>
 <div class="layer"><div><b>观察 · 22</b><em>observation</em></div><div>规则或受限摘要形成的判断，例如“近 14 天曾 2 次检索负载均衡”。同一方向可以产生多条观察。</div></div>
 <div class="layer"><div><b>画像 · 4</b><em>profile</em></div><div>按用途汇总为身份与能力、兴趣与关注、当前工作与目标、个人偏好。证据不足的字段可以缺席。</div></div>
 </div><p>写入时附带来源、证据数、证据引用摘要、更新时间和版本。完整来源 ID 保存在发布清单中。<code>updated_time</code> 指加工时间，不能用来回答“这件事发生在哪天”。</p>
-<h3 id="sample-data" class="topic"><i>3.2</i>23 类来源、2 类记忆、8 个观察方向与 4 份画像</h3>
+<h3 id="sample-data" class="topic"><i>3.2</i>22 类来源、2 类记忆、8 个观察方向与 4 份画像</h3>
 <p>以下是模拟用户张三（100001）的扩展集快照，固定在 2026 年 12 月 22 日中午。页面离线可读，后续同步不会自动更新这些数字。来源表中的 1,391 条活动加上 1 条基本资料，合计 1,392 条事实。</p>
 <div class="stats"><div><b>22</b>活动类别</div><div><b>4</b>证据分组</div><div><b>8</b>观察方向</div><div><b>4</b>已发布画像</div></div>
 <div class="filters"><label>按证据分组筛选　<select id="scope"><option value="">全部来源</option>
@@ -159,7 +209,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <tr data-groups="expertise work"><td>11</td><td>接口专家领域</td><td>60</td><td>12</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
 <tr data-groups="expertise"><td>12</td><td>擅长领域</td><td>60</td><td>60</td><td>365 天</td><td>能力与身份认知</td></tr>
 <tr data-groups="reading"><td>13</td><td>关注的技术要素</td><td>73</td><td>73</td><td>按状态</td><td>兴趣认知</td></tr>
-<tr data-groups="reading dialogue"><td>14</td><td>订阅品牌/技术方向</td><td>54</td><td>54</td><td>按状态</td><td>兴趣认知、偏好认知</td></tr>
+<tr data-groups="reading dialogue"><td>14</td><td>订阅品牌</td><td>54</td><td>54</td><td>按状态</td><td>兴趣认知、偏好认知</td></tr>
 <tr data-groups="expertise work"><td>15</td><td>加入的会战/突击队</td><td>72</td><td>4</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
 <tr data-groups="expertise work"><td>16</td><td>技术要素Owner</td><td>60</td><td>60</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
 <tr data-groups="expertise work"><td>17</td><td>难题揭榜</td><td>60</td><td>48</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
@@ -168,7 +218,6 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <tr data-groups="expertise work"><td>20</td><td>技术货架负责人</td><td>60</td><td>4</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
 <tr data-groups="expertise"><td>21</td><td>创新先锋</td><td>52</td><td>52</td><td>长期保留</td><td>能力与身份认知</td></tr>
 <tr data-groups="expertise work"><td>22</td><td>所在部门</td><td>60</td><td>1</td><td>按状态</td><td>能力与身份认知、工作认知</td></tr>
-<tr data-groups="reading"><td>23</td><td>报名</td><td>0</td><td>0</td><td>30 天</td><td>兴趣认知</td></tr>
 </tbody></table></div><p class="factline">“有效”统计 active 状态，尚未应用摘要抽样。分组表示允许引用的范围，同一来源可支持多个分组。来源获准也不保证当前生成规则会采用它。</p>
 <p>有效事实分别支持明确关注、长期偏好和行为观察。明确关注与技术兴趣汇入兴趣画像，长期偏好与内容、交互偏好汇入个人偏好。基本资料、实践、成果、分工和相关协作说明身份与能力，职责和在办任务说明当前工作。</p>
 <h3 id="directions">四组证据与八个方向</h3><div class="scopes">
@@ -176,7 +225,7 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <details><summary>偏好认知</summary><h4>内容偏好</h4><p>根据 format、标题、摘要、作者、品牌比较不同文章的体裁、深度和呈现方式，如工程案例、原理解析。至少两篇不同内容反复呈现同一特征，浏览或收藏为主，点赞、分享和订阅辅助。注明行为线索，不把技术主题当作体裁。</p><h4>交互偏好</h4><p>根据 action、occurred_at 和品牌识别跨内容重复的收藏、点赞、分享或订阅习惯。根据本人提问 content 提炼回答方式、推荐顺序、否定和例外。只有明确长期要求可单条成立。临时请求、文章指令和转述不算偏好。</p></details>
 <details><summary>能力与身份认知</summary><h4>专业能力与经验</h4><p>结合 skill、level、evidence、发布摘要、技术答复和维护实践，说明本人做过的方法、项目与验证结果。等级需评审证据，成长需前后评审。仅发布文章可描述撰写主题，岗位和部门不能证明技能。</p><h4>技术成果与贡献</h4><p>按发布标题、资产、participation、contribution、outcome 和验收状态说明本人交付物及结果。区分计划、提报、入围、获奖与验收，不把团队成果、目标指标或负责人头衔写成个人成果。</p><h4>协作关系</h4><p>区分收到的评论与本人发布的评论，结合 requester、response、team、role 和具体行动说明协作事项与分工。仅同部门、普通评论、转发、共同署名或同时参会不能证明协作。</p></details>
 <details><summary>工作认知</summary><h4>职责与角色</h4><p>核对 domain、team、role、element、scope、root、shelf、maintainer 和任职状态，说明负责对象与职责边界。接口专家、技术货架负责人须有明确任职记录，咨询不等于任职，成员不等于负责人，部门只作背景，排除离任角色。</p><h4>当前任务与难点</h4><p>按 project、task_id、status 和时间核对本人分工、用户原话及 challenge。提炼在做的任务、未决事项和有证据的阻塞点，保留尚未决定状态。搜索、技术咨询、部门仅辅助。排除已完成、取消、纯偏好要求和单次问答，不以任职推断在做的项目。</p></details>
-</div><h3 id="models">四份画像中实际写了什么</h3><p>以下正文取自已发布的 Profile。这些示例沿用当时的拼接规则。当前版本按四份画像各自的提示词和篇幅合成，未进入画像的观察仍可单独检索。</p><div class="profiles">
+</div><h3 id="models">四份画像中实际写了什么</h3><p>以下正文取自已发布的 Profile。每份画像按固定顺序拼接候选片段，已有内容时，加入后超过 165 字符的片段会跳过。因此未进入画像的观察仍可单独检索。</p><div class="profiles">
 <article><small>identity_expertise　·　4 条证据</small><h4>身份与能力</h4><p>张三、架构部、软件架构师、AI 平台技术 Owner（工号 100001）。 近期技能评审记录显示，推测解码（熟练）、vLLM 服务监控（熟练）、张量并行（独立实践）。 在远帆在线推理的推测解码实践中，按版本分组回放，复核了390条样本，首字延迟 P95从889.5毫秒变为566.3毫秒。</p><details><summary>核对来源编号</summary><code>activity:U100001-12-058 · activity:U100001-12-059 · activity:U100001-12-060 · profile:P01:v1</code></details></article>
 <article><small>interests　·　62 条证据</small><h4>兴趣与关注</h4><p>明确关注昇腾、混合精度、并发调度、推理优化、推测解码。 近期阅读和收藏显示，可能关注计算机体系结构、性能工程、排队论、vLLM、数据库系统、自动规划。 近 14 天曾 2 次检索负载均衡，反复查找该主题的资料。 排队论相关浏览从前 15 天的 1 次变为近 15 天的 6 次。</p><details><summary>核对来源编号</summary><code>activity:R01 · activity:U100001-09-071 · activity:U100001-09-072 · activity:U100001-13-069 · activity:U100001-13-070 · activity:U100001-13-071 · activity:U100001-13-072 · event:E002 · event:E004 · event:E006 · event:E009 · event:E010 · event:E011 · event:U100001-01-064 · event:U100001-01-065 · event:U100001-01-068 · event:U100001-01-070 · event:U100001-01-071 · event:U100001-01-072 · event:U100001-01-073 · event:U100001-01-074 · event:U100001-01-075 · event:U100001-01-076 · event:U100001-01-077 · event:U100001-01-078 · event:U100001-01-079 · event:U100001-01-080 · event:U100001-01-081 · event:U100001-01-082 · event:U100001-01-083 · event:U100001-01-084 · event:U100001-01-085 · event:U100001-01-086 · event:U100001-01-087 · event:U100001-01-088 · event:U100001-01-089 · event:U100001-01-090 · event:U100001-01-091 · event:U100001-01-092 · event:U100001-01-093 · event:U100001-01-094 · event:U100001-01-095 · event:U100001-01-096 · event:U100001-03-037 · event:U100001-03-039 · event:U100001-03-040 · event:U100001-03-041 · event:U100001-03-042 · event:U100001-03-043 · event:U100001-03-044 · event:U100001-03-045 · event:U100001-03-046 · event:U100001-03-047 · event:U100001-03-048 · event:U100001-03-049 · event:U100001-03-050 · event:U100001-03-051 · event:U100001-03-052 · event:U100001-03-053 · event:U100001-03-054 · event:U100001-03-055 · event:U100001-03-056</code></details></article>
 <article><small>current_focus　·　5 条证据</small><h4>当前工作与目标</h4><p>记忆系统选型尚未决定。 北辰推理网关的vLLM 服务监控处于联合攻关阶段，本人分工为评审答疑。 北辰推理网关尚需处理「首字延迟掩盖网关排队时间」，该问题也出现在同一任务的技术咨询中。 职责记录包括推测解码的回归基线、vLLM 服务监控的方案维护。</p><details><summary>核对来源编号</summary><code>activity:U100001-11-059 · activity:U100001-16-059 · activity:U100001-16-060 · activity:U100001-17-059 · chat:S01:C02</code></details></article>
@@ -194,26 +243,28 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <p><b>12 月 21 日 09:31</b>　记录 <code>event:E009</code> 指向文章 A06《vLLM 分块预填充对首字延迟的影响》。它与另外的阅读和收藏共同支撑一条技术兴趣观察，涉及 3 个浏览日和 3 篇收藏文章。</p>
 <p>兴趣画像 <code>interests</code> 第 3 版把 vLLM 列为“可能关注”。这条收藏没有进入身份与能力画像。评价能力应另查技能评审记录和实践依据。</p></details>
 <p>三条来源均被事实、观察和画像直接引用，没有单独生成 <code>memory</code> 条目。复核时先查原文，再与已发布画像对读。</p>
-<pre>./scripts/run_demo.sh document chat:S01:C01 --dataset extended
-./scripts/run_demo.sh document chat:S01:C02 --dataset extended
-./scripts/run_demo.sh document event:E009 --dataset extended
-./scripts/run_demo.sh profile --dataset extended</pre>
+<pre>./example/run_demo.sh document chat:S01:C01 --dataset extended
+./example/run_demo.sh document chat:S01:C02 --dataset extended
+./example/run_demo.sh document event:E009 --dataset extended
+./example/run_demo.sh profile --dataset extended</pre>
 <h3 class="topic" id="flow"><i>3.3</i>同步任务与失败恢复</h3>
-<p>INSERT、UPDATE、DELETE 按来源编号与连续版本提交，业务原文、版本和变更日志同事务保存。Worker 按证据反向引用定位删除范围，复用不变的摘要和向量。核对来源版本与变更水位后，才一起发布清单、确认事件并记录审计。</p>
-<p>单条记忆通过 Mem0 的 add 写入，事实按来源 ID、画像按类型匹配已有记忆，调用 update 保留记忆 ID。撤回时通过 get 校验归属，调用 delete 处理记忆和实体关联，再清除包含旧正文的历史。站点维护业务版本、证据依赖和发布清单。</p>
-<p><a href="incremental-sync.md">同步协议、表结构、恢复流程和使用示例</a></p>
-<p>新增记录后，站点存储模块在同一事务中标记受影响的用户。<code>site_pending</code> 记录变更，Worker 按优先级领取主体任务。消息导入只接受明确同意的用户发言，忽略助手消息与未授权消息。文章权限撤销会改变可见来源，普通问答不会自动成为新的原文。统一 Worker 按租户轮询已初始化的用户和数据集。</p>
-<ol class="flow"><li><b>检测变化</b>计算可见原文、策略、时钟边界、文章和模型配置的摘要。</li><li><b>主体内串行</b>在 openGauss 主体级会话锁内以用户和版本登记任务，进入 running。</li><li><b>核对发布</b>远端对账后，在 openGauss 写事务中复核版本并提交清单。</li><li><b>处理失败</b>版本变化标为 superseded；其他异常按尝试次数等待或停止。</li></ol>
-<pre>./scripts/run_demo.sh sync --dataset extended
-./scripts/run_demo.sh worker-all --interval 3 --audit-interval 3600</pre>
-<p>第一条命令执行一次同步。第二条命令按租户处理已初始化的用户和数据集，默认每 3 秒查待办，空位及时补充，启动时及每小时对账。run_stack.sh 已启动统一 Worker 时无需重复执行。失败后的前三次等待门槛依次为 5、30、120 秒，重试到期后还需等待空闲线程。同一版本从首次尝试起连续失败四次后，自动流程停止重试该版本，排障后可手动执行 <code>sync --force</code>。</p>
-<p>一个后台 Worker 并发处理最多 4 个主体。撤回和权限变更优先于普通变更，维护对账最后。同一主体的多次变更合并。<a href="../backend/tasks/runner.py">独立调度模块</a>负责分配空位和到期重试。</p>
-<p>默认共享 1 个私有模型摘要名额和 3 个索引写入名额。当前任务优先级为 10，长期偏好为 30，数字越小越优先，等待时间越长越优先。已经开始的请求不中断。手动同步及前台问答独立计数。<a href="incremental-sync.md">配置与限制</a> · <a href="async-worker-flow.svg">查看流程图</a></p>
-<details><summary>哪些操作会调用模型？</summary><p>单独执行 ask 和 questions 读取既有发布结果，回答或导读会调用模型。默认五问和编号菜单先同步。新增 Fact 会调用嵌入服务，精确查询和单纯统计无需生成查询向量。语义检索需要嵌入查询文本。</p><p>自动轮询遇到已成功且清单版本一致的任务会跳过。手动同步会核对远端内容。摘要输入、指令、模型和屏蔽词未变时可复用上次缓存。强制同步并不保证重新生成每份摘要。</p></details>
+<p>以张三新增一次收藏为例：上游只需写一条行为，不必重发整份画像。反过来，如果上游更新的是画像行，就必须传完整快照，否则遗漏的条目会被当作撤回。</p>
+<div class="scroll"><table><thead><tr><th>来源表（省略模式名）</th><th>写入粒度</th><th>Worker 如何解释</th></tr></thead><tbody>
+<tr><td><code>spark_ai_assistant_user_portrait</code></td><td>每个 uid 一行</td><td><code>portrait_data</code> 为 JSONB 快照。结构化条目保留稳定编号与发生时间。用户软删除会撤回该用户的扩展数据，包括行为。</td></tr>
+<tr><td><code>spark_ai_assistant_user_portrait_feed</code></td><td>每次行为一行，id、uid 不变</td><td>type 区分 11 类行为。收藏用 3，entity_context 填标题；浏览用 1，填「标题｜摘要」。首次读取快照，后续按待处理行更新，不撤回本轮未出现的行为。</td></tr>
+</tbody></table></div>
+<p class="request"><b>当前接口与目标方案：</b>当前 <code>feed_row</code> 按行为类型解析文本或 JSON，行为时间取 <code>update_time</code>。<a href="../api/spark-source-contract.md">方案二</a>提出改用 JSON 文本。兼容解析和联调完成前，仍应按<a href="../api/spark-source.md">现行写入约定</a>提交，不要直接切换格式。</p>
+<ol class="flow"><li><b>发现变更</b>写入方维护 update_time，置 is_flash=0。删除使用 del_flag=1 并重新置 0；物理删除无法被轮询发现。</li><li><b>领取用户任务</b>调度主节点按租户派发。手动和定时任务共享租户、数据集、UID 对应的执行名额。已占用时手动任务记为 busy。</li><li><b>计算与对账</b>比较来源变化，按权限和时效筛选证据，复用未变化的摘要与向量。对照目标清单核验 Mem0 条目。</li><li><b>发布与确认</b>复核执行编号、租约与来源版本。同库事务提交发布清单、变更确认及 is_flash=1。处理期间被改写的源行保留待同步标记。</li></ol>
+<h3>为什么源表已写入，问答还查不到？</h3>
+<p>先看待同步标记，再查控制台「定时任务」的执行历史。<code>is_flash=1</code> 说明该版已处理，不表示一定生成一条向量或画像。比如一次收藏可以成为事实，却不足以证明长期兴趣。</p>
+<p>画像调度器的出厂策略为日常每 10 分钟扫描，最多并行 30 个主体，每小时最多 720 次摘要调用。实际以生效策略为准，扫描间隔不是发布时限。首次发布策略前读取 YAML，之后使用数据库版本，环境变量优先。</p>
+<p>转换失败时保留待处理标记，修正源行后重试。执行器异常退出后，默认 120 秒租约到期可重新领取，旧执行器不能再发布。<code>busy</code> 是跳过而非失败，不能算作已完成。</p>
+<details><summary>如何排查调度与手动补同步？</summary><p>在仓库根目录执行。容器已开启调度时无需再启动独立进程。持锁只说明存在调度实例，不能证明某个用户已成功发布。</p><pre>bash start_worker.sh --status
+bash compose.sh logs --tail 100 backend</pre><p>确认租户和数据库后，可执行 <code>bash start_worker.sh --once</code> 扫描并处理待同步用户。该操作会写库并可能调用付费模型。</p></details>
 <h3 class="topic" id="s3"><i>3.4</i>记忆归纳与画像更新</h3>
-<p>主流程由站点构造结论和来源引用。Fact 通过批量接口写入，每批最多 10 条，最多 3 个并发批次。其他新结论调用 Mem0 时使用 <code>infer=False</code>，避免对既有结论再次提炼。独立的 <code>infer</code> 命令才用于评估 Mem0 原生推理。</p>
+<p>站点先生成带来源的结论，再写入 Mem0。<a href="../../config/memory/sources.yaml">来源配置</a>定义输入，<a href="../../config/memory/observations.yaml">观察配置</a>按四组证据组织 8 个方向，<a href="../../config/memory/profiles.yaml">画像配置</a>指定各字段采用的观察、生成方式和长度。下表说明样例所用的归纳规则，并非工具接口限制。</p>
 <div class="scroll"><table><thead><tr><th>处理对象</th><th>使用什么证据</th><th>控制条件</th></tr></thead><tbody>
-<tr><td>明确关注</td><td>07、13、14、18 和有效主题关系</td><td>完整保留有效关注。订阅表示持续关注相应方向，授权消息须有本人明确意愿。05 发布概述、06 分享和 08 评论不提取记忆。</td></tr>
+<tr><td>明确关注</td><td>07、13、14、18 和有效主题关系</td><td>完整保留有效关注。订阅只代表品牌，授权消息须有本人明确意愿。05 发布概述、06 分享和 08 评论不提取记忆。</td></tr>
 <tr><td>推断兴趣</td><td>近 30 天持续浏览且有有效收藏</td><td>排除明确关注项，按浏览与收藏的衰减权重求和取前 6 项。收藏有效 180 天，兴趣计算只取近 30 天。</td></tr>
 <tr><td>当前工作摘要</td><td>揭榜、提问、搜索、咨询、团队、Owner、货架与部门</td><td>排除纯偏好消息，混合表达须有实际任务证据。要求引用输入编号，过滤部分已完成措辞，最多保留 160 字。</td></tr>
 <tr><td>交互偏好摘要</td><td>提问、浏览、收藏、点赞、分享与订阅</td><td>单条证据须为明确长期偏好候选，同篇重复动作不算独立证据。最多保留 150 字。</td></tr>
@@ -255,16 +306,21 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <div class="weight" data-half="7" data-w="0.7"><b>recent</b><div class="track"><div></div></div><span></span><em>权重 0.7 · 7 天</em></div>
 </div><p><b>检索得分</b> = 原分 × [(1 − 权重) + 权重 × 2<sup>−天数 / 半衰期</sup>]。例如 14 天前的记录，综合模式保留 85% 的得分，近期模式保留 47.5%。无日期时乘数为 1。</p>
 <p>Fact 使用发生时间，派生结论使用最近一条有日期的证据。日期范围含起日、不含止日。按日期过滤派生结论时，只要看末条证据的日期，不能由此断言所有证据都在区间内。启用时间权重后最多重排 2,000 个候选，结果未必是全库按新分数计算的前几名。</p>
-<details><summary>复现一次固定条件的历史检索</summary><pre>./scripts/run_demo.sh memories '数据库系统' --dataset extended \
+<details><summary>复现一次固定条件的历史检索</summary><pre>./example/run_demo.sh memories '数据库系统' --dataset extended \
   --knowledge-level fact --source-type view --include-history \
   --start 2026-12-01 --end 2026-12-22 \
   --temporal-mode balanced --half-life-days 14 --time-weight 0.3 --top-k 5</pre>
 <p>这条命令查询 12 月 1 日至 21 日。命令行 memories 默认过滤 active，加上 --include-history 才取消状态限制。MCP 的状态过滤由本轮工具参数决定。</p></details></section>
 <section id="s4"><h2><i>04</i>Agent 与个性化问题</h2>
 <h3 id="agents"><i>4.1</i>　对话 Agent 如何按需检索</h3>
-<p>LangGraph 先组织 Context Agent 识别本轮意图和权限，再选择站内工具与证据。Answer Agent 根据筛选后的材料、用户问题和资料缺口生成回答，回答阶段无法再次调用站内工具。独立的 ask 不自动把本轮对话写成新记忆。</p>
+<p>以「我最近关注什么，和当前工作有什么关系？」为例。Context Agent 先区分用户明确提出的查询和自动个性化，再决定取哪些证据。综合问题可以跨层并行查，单字段问题优先精确查询。</p>
+<ol class="flow"><li><b>确认范围</b>读取用户、业务时间、个性化开关及发布版本。未指定天数的近期兴趣，默认核实含今天在内的 7 个自然日。</li><li><b>首轮并行 · 最多 4 项</b>查画像看概括，查明确记忆看本人关注，查观察看趋势，查事实核实日期与行为。</li><li><b>按需补查 · 最多 2 项</b>若只有阅读记录，没有项目职责证据，补查任务或原话。修正参数和翻页也占次数，重复查询复用结果。</li><li><b>组织回答</b>只引用本轮取得的证据。若仍缺分工记录，就说明「近期阅读过，尚不能确认与工作有关」，不把兴趣写成职责。</li></ol>
+<p>默认两轮合计最多 6 次业务查询，身份与版本校验另计。可在 <a href="../../example/mcp.toml">mcp.toml</a> 的 <code>[context_agent]</code> 中设置 <code>max_rounds=1</code> 禁用补查。证据不全时查看 <code>complete=false</code> 和 <code>selection.missing</code>。普通问答不会自动写入新记忆。</p>
 <div class="routes"><article><h4>query_user_data · 精确查询</h4><p>按字段、日期、状态取资料或翻页。查询 Fact 时 <code>limit=0</code> 只取统计。用 group_by 按天、自然周或主题分组，用 periods 一次比较多段时间。每页最多 20 条，下一页沿用返回的游标。</p></article><article><h4>search_memories · 语义检索</h4><p>按问题检索相关内容，可设最低相关度、行为权重、时间衰减或本人文章互动热度排序。默认 5 条，最多 20 条。返回的相关条数不能代表事件总数。</p></article></div>
 <p>两个工具都能使用 OR、IN、NOT 组合条件。fields 选择明细字段，expand_sources 按引用展开已授权的原始记录。</p>
+<details><summary>如何用记忆 ID 复核一条结论？</summary><p>将检索结果的 memory_id 传给 query_user_data。它不同于原文编号 event:E009。只读取当前用户已发布的记录，查不到时返回空列表。</p>
+<pre>{"filters":{"memory_id":"替换为检索返回的 ID"},"expand_sources":true}</pre>
+<p>可选字段或展开可见来源，但不能同时传日期范围、游标、组合过滤或统计参数。要统计同类行为，应改用 Fact 查询。</p></details>
 <details><summary>如何一次统计最近三个月每周浏览的篇数？</summary><pre>query_user_data
 {"filters":{"knowledge_level":"fact","source_type":"view"},
  "start":"2026-09-22","end":"2026-12-22","group_by":"week","limit":0}</pre>
@@ -275,10 +331,15 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <tr><td>我已经决定用哪套记忆系统了吗？</td><td>查询当前工作画像，再核对相关提问。</td><td>记录仍标注“选型尚未决定”。不能从浏览记录推断已采用哪套系统。</td></tr>
 <tr><td>推荐技术文章时我有什么要求？</td><td>查询 preferences，必要时核对用户原话。</td><td>优先提供工程案例。反复阅读技术综述是行为线索，不能替代本人明确要求。</td></tr>
 </tbody></table></div>
-<p>每次上下文准备最多调用 8 次站内工具，只允许选择本轮返回的结果。L0 和 L1 关闭自动个性化，L2 自动读取限于个人偏好，L3 按需选择。明确查询本人信息与自动个性化分开处理。输入文章导读时，工具范围进一步限制为画像。</p>
+<h3>流式输出期间，证据变了怎么办？</h3>
+<p>示例客户端在输出首段前、生成期间和结束时核对发布版本与个性化开关。校验失败即中止，已经显示的文字无法撤回。需要在完整校验后才展示答案的调用方应使用 <code>--json</code>。</p>
+<p>排查慢请求时，先比较 <code>timing_ms.retrieval</code> 与 <code>generation</code>，再按 <code>planning_rounds</code> 和 <code>retrieval_rounds</code> 定位慢轮次。并行查询按整轮经过的时间计，不能累加各请求耗时。<code>first_output</code> 从程序入口计时，与其他阶段重叠。</p>
+<p>L0 和 L1 关闭自动个性化，L2 自动读取限于个人偏好，L3 按需选择。明确查询本人信息与自动个性化分开处理。文章导读使用独立流程，不走普通问答的两轮规划。</p>
 <p><code>--scope site</code> 禁用联网。其他模式下获准联网时，程序仅保留公开词表中的检索词，去重后最多 6 个，再由 Answer Agent 调用 Tavily。外链来自检索结果。站内限制不阻止外部大模型处理本轮输入和证据，真实个人信息接入前仍需审核数据发送范围。</p>
 <h3 class="topic" id="fast"><i>4.2</i>问题推荐 Agent 如何生成导读</h3>
-<ol class="flow"><li><b>读文章</b>校验标题与摘要，保留输入提供的原文链接。</li><li><b>选择画像</b>仅查询获准画像，提取与文章重叠的技术词，偏好可作为写作风格输入。</li><li><b>生成候选</b>按文章编号、问题、理由逐行输出。导读生成器不调用工具，也不写记忆。</li><li><b>核验展示</b>检查编号、内容词、重复度和推荐理由，逐题展示通过项。</li></ol>
+<ol class="flow"><li><b>读取画像</b>默认 L3 调用 get_profile，保留全部画像正文并隐藏工号。L2 仅读偏好；L0、L1 或关闭个性化时不读取。</li><li><b>整组生成</b>原始问题、画像、文章标题和摘要一次送入模型，规划五个不同的阅读角度，不补查或补题。</li><li><b>选择推荐方式</b>优先从真实关注点引出相关文章。文章关联弱时，可围绕明确的兴趣提出探索建议。无可用兴趣依据时，围绕原始问题和文章推荐。</li><li><b>逐条展示</b>程序核对格式、重复项和文章绑定。文章导读列全篇名，下发时附上每篇原始链接。画像探索只下发检索请求。</li></ol>
+<div class="request"><b>画像探索示例</b><p>根据你对智能体系统的关注，想看看本周有哪些值得读的工程实践吗？</p><p>对比不同团队的实践，看看哪些方法有助于提升任务完成率。</p><p>下发请求为“帮我查找本周发布的智能体系统工程实践，精选三篇并附原文链接。”</p><p>生成推荐时不执行检索。用户点击后，调用方可将请求交给具备检索能力的 AI。</p></div>
+<div class="request"><b>联读示例</b><p>智能体响应慢，真的是模型的问题吗？推荐联读<a href="https://ttlab.hopto.org/blog/vllm-features-02-scheduler-measured?lang=en">重新审视 vLLM 推理性能</a>、<a href="https://llm-d.ai/blog/sticky-until-saturated-token-aware-routing">更聪明的推理请求路由</a>、<a href="https://llm-d.ai/blog/end-to-end-and-fine-grained-tracing-in-llm-d">看透大模型推理链路</a>。</p><p>请阅读<a href="https://ttlab.hopto.org/blog/vllm-features-02-scheduler-measured?lang=en">重新审视 vLLM 推理性能</a>、<a href="https://llm-d.ai/blog/sticky-until-saturated-token-aware-routing">更聪明的推理请求路由</a>、<a href="https://llm-d.ai/blog/end-to-end-and-fine-grained-tracing-in-llm-d">看透大模型推理链路</a>，怎样判断智能体响应慢是因为模型计算、请求分配还是排队？</p><p>调用方展示 <code>recommendation</code>，点击后发送 <code>question</code>。设置 <code>QUESTION_INCLUDE_REASON=1</code> 时额外生成 <code>reason</code>。</p></div>
 <div class="demo"><div class="demotop">五篇文章，五个阅读切入点<span>依据本地摘要撰写的示例 · 非实时输出</span></div><div class="chips"><button data-index="0" aria-pressed="true">全部</button>
 <button aria-pressed="false" data-index="1">分块预填充</button>
 <button aria-pressed="false" data-index="2">推测解码</button>
@@ -291,19 +352,25 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <article class="card" data-article="3"><b>03</b><h4>推理服务该按待处理的词元数，还是按活跃请求数分流？</h4><p><b>推荐理由</b>结合你对并发调度的关注，文章区分预填充受限和解码受限的负载，说明路由指标为何要随瓶颈变化。</p><details><summary>查看输入摘要与文章出处</summary><p>文章研究了大模型多副本推理服务中前缀缓存复用与负载均衡之间的矛盾。传统轮询策略容易将共享前缀的请求分散至不同实例，造成重复预填充计算；过度追求缓存命中率又可能导致热门实例负载集中。作者提出基于Token负载的路由机制，优先选择具有前缀缓存的实例，当其待处理计算量超过预设阈值时，将请求转移至其他实例。该阈值通过模型峰值预填充吞吐量和允许增加的首字延迟进行计算。文章分别在代码生成、推理及企业级重复前缀场景中进行测试，发现预填充受限的业务采用匹配的路由策略后，可在维持首字延迟表现的同时实现传统轮询策略2～3倍的吞吐量。对于解码受限场景，活跃请求数量则是更合适的负载判断依据。</p><a href="https://llm-d.ai/blog/sticky-until-saturated-token-aware-routing">Sticky Until Saturated: Token-Aware Routing in llm-d ↗</a></details></article>
 <article class="card" data-article="4"><b>04</b><h4>昇腾上的 ACL 图捕获尺寸选得太多，会付出什么代价？</h4><p><b>推荐理由</b>你关注昇腾。摘要给出了捕获档位、回退执行与资源消耗之间的关系，可用来检查配置取舍。</p><details><summary>查看输入摘要与文章出处</summary><p>文章详细介绍了vLLM Ascend在昇腾NPU上实现静态图捕获与重放的技术机制。由于静态图执行需要稳定的运行时形状，系统会预先准备有限数量的图捕获尺寸，并将实际运行批次映射至能够容纳当前负载的支持档位。当运行批次超过最大捕获尺寸时，系统将回退至即时执行模式。在昇腾平台上，实际能够使用的捕获尺寸还受到序列并行、运行时资源及硬件环境的限制。文章进一步分析了分段图模式下模型深度、子图数量和捕获尺寸覆盖范围对资源消耗的影响，并介绍全图重放过程中注意力参数动态更新及执行同步机制。当图捕获资源不足时，可通过调整捕获尺寸集合及最大捕获尺寸降低资源开销，同时结合HDK、CANN版本及通信配置确定合理的图执行策略。</p><a href="https://docs.vllm.ai/projects/ascend/zh-cn/latest/developer_guide/Design_Documents/ACL_Graph.html">ACL 图（ACL Graph） ↗</a></details></article>
 <article class="card" data-article="5"><b>05</b><h4>为什么代理看到首字延迟只有 50 毫秒，解码引擎却记录了 343 毫秒？</h4><p><b>推荐理由</b>你在关注排队时间。文章用同一请求的链路说明计时边界如何影响判断，其中解码侧排队占了 322 毫秒。</p><details><summary>查看输入摘要与文章出处</summary><p>文章围绕大模型推理服务中的端到端性能诊断问题，介绍如何利用OpenTelemetry和Jaeger构建跨组件请求追踪体系。通过统一的Trace ID，将网关、路由调度器、推理代理及vLLM执行引擎的调用记录关联起来，实现请求级性能分析。文章展示了一次真实的预填充与解码分离请求，该请求包含2071个输入Token和200个输出Token，共产生25个追踪Span，整体耗时3146ms，其中路由调度仅耗时0.295ms。值得注意的是，推理代理记录的首字延迟为50ms，而解码引擎记录的首Token延迟为343ms，其中排队耗时322ms。文章通过这一案例说明，不同组件的性能指标具有不同的计时边界，并介绍如何结合链路瀑布图、阶段耗时属性及日志定位真实瓶颈。</p><a href="https://llm-d.ai/blog/end-to-end-and-fine-grained-tracing-in-llm-d">Seeing Through the Stack: End-to-End and Fine-Grained Tracing in llm-d ↗</a></details></article>
-</div><p>目标为 5 题。至少 5 篇文章时要求不同文章，初轮有效结果不足且预算允许时，最多再补两轮。少于 5 篇时允许同一篇产生多题，不走跨轮补查。命令行默认给导读生成 30 秒，超时或有效题目不足时报告实际数量。词语重合和格式校验无法证明每个因果判断都成立。</p>
-<pre>./scripts/run_demo.sh questions data/fixtures/question_articles.json --dataset extended --timeout 45</pre></section>
+</div><p>一次请求目标为 5 条推荐，单篇、联读和画像探索按关联程度混排。若文章均不相关，可全部围绕画像探索。核心问题为不超过 50 字的单句，不计阅读指令和链接。默认生成预算为 30 秒，不足五条时只展示有效结果。</p>
+<pre>./example/run_demo.sh questions fixtures/question_articles.json --dataset extended --timeout 45</pre></section>
 <section id="review"><h2><i>05</i>实现评估与验证</h2>
-<p class="request"><b>结论</b>　作为可信单机上的概念验证，当前实现适合演示来源追溯、用户隔离、时间检索和分层画像。生产接入仍需解决身份授权、撤回清理、同步可用性和推断质量问题。已发布条数只能证明数据链路运行，不能衡量画像准确率。</p>
-<h3>两位用户、两套数据的交叉核验</h3><p>在本机已运行的服务上对两个用户各执行一次 <code>python -m tests.test_stack</code>，再从张三的发布清单还原正文并核对引用。下表统计站点管理的记忆条目。乙的基础集仅生成一份画像，说明四个字段并不强制填满。</p>
+<p class="request"><b>验收原则：</b>分别检查「来源是否处理」「哪个版本可读」「回答是否有证据」。仅凭源表同步标记、向量数或回答是否流畅，都不能判断画像是否正确。</p>
+<h3>当前版本的验收场景</h3>
+<div class="scroll"><table><thead><tr><th>场景</th><th>在隔离测试租户中操作</th><th>预期结果</th></tr></thead><tbody>
+<tr><td>增量与撤回</td><td>追加一条收藏，发布后对该行软删除并重新同步。</td><td>其他行为保留；新清单不再引用已撤回收藏。若兴趣仍存在，须有其他证据。</td></tr>
+<tr><td>并发更新</td><td>在加工期间再次更新同一来源行。</td><td>旧任务不能确认新行版本；下一轮处理最新内容。</td></tr>
+<tr><td>身份隔离</td><td>用甲的只读令牌查询乙的记忆 ID，并列出 MCP 工具。</td><td>不返回乙的记录或原文，工具列表不含写入操作。</td></tr>
+<tr><td>回答中断</td><td>在远程流式回答期间关闭个性化或切换发布版本。</td><td>下一次校验中止输出，不把已显示的片段当作完整结果。</td></tr>
+</tbody></table></div>
+<h3>历史基线 · 两位用户、两套数据</h3><p>下表保留旧版固定快照的核验结果，不是当前环境的运行统计。乙的基础集只生成一份画像，说明证据不足时不必填满四个字段。</p>
 <div class="scroll"><table id="results"><thead><tr><th>用户</th><th>数据集</th><th>事实</th><th>明确记忆</th><th>观察</th><th>画像</th><th>合计</th></tr></thead><tbody>
 <tr><td>张三</td><td>baseline</td><td>16</td><td>1</td><td>5</td><td>4</td><td>26</td></tr>
 <tr><td>张三</td><td>extended</td><td>1392</td><td>5</td><td>22</td><td>4</td><td>1423</td></tr>
 <tr><td>乙</td><td>baseline</td><td>2</td><td>0</td><td>0</td><td>1</td><td>3</td></tr>
 <tr><td>乙</td><td>extended</td><td>1392</td><td>5</td><td>21</td><td>4</td><td>1422</td></tr>
 </tbody></table></div>
-<p>两组检查覆盖 openGauss 业务表和管理表、未授权 API 请求、站点原文与发布结果、Mem0 正文及历史、openGauss 索引。另对张三扩展集复用摘要缓存重建，得到 1,423 条候选。精确查询验证了 12 月 21 日的浏览和收藏统计。</p>
-<details><summary>补充检查与尚未验证的范围</summary><p>本次额外检查包括浏览到期前后一秒、14 天时三种检索乘数、篡改正文时拒绝还原，以及早期临时测试库中撤回后旧清单失效、关闭自动个性化后降为 L0、忽略助手消息和未经同意的消息。</p><p>本次未重新执行付费模型生成和全量嵌入测试，增量同步另在隔离租户验证了删除超时、写入响应丢失、发布前并发变更与缺失索引修复。未验证多机故障切换、真实身份接入或画像准确率。导读卡片按本地摘要手工编写，未独立核验外部文章中的实验数据。</p></details>
+<p>旧版检查覆盖原文、发布清单、索引和部分时间边界。记录数量可用于解释示例，不代表新策略下的预期产量，也不能证明画像准确率或多机故障恢复能力。</p>
 <h3>哪些设计值得保留，哪些需要修正？</h3>
 <div class="scroll"><table><thead><tr><th>评估项</th><th>判断与依据</th><th>建议和验收方式</th></tr></thead><tbody>
 <tr><td>证据与状态</td><td>分开保存历史事实和当前画像是合理的。技能要求评审证据，兴趣区分明确与推断。</td><td>保留来源回查。补充跨主题误判、同日重复点击、职责结束和技能降级的回归用例。</td></tr>
@@ -311,20 +378,18 @@ body{overflow-wrap:anywhere}main{min-width:0}#records td{white-space:normal}#rec
 <tr><td>优先 · 撤回和一致性</td><td>失效即拒读能保护隐私，但分阶段更新会产生暂时不可读的窗口。清理受管索引不能证明日志和备份均已抹除。</td><td>已记录删除任务与同步审计。上线前还需覆盖主备切换、历史备份和恢复副本的删除验证。</td></tr>
 <tr><td>偏好与任务遗漏</td><td>最近 4 条提问可能挤掉早期长期偏好。单次出现“优先”等词也可能被当作长期要求。</td><td>长期声明单独保留并处理后续否定。加入第 5 条旧偏好、单次临时要求和撤销声明样例。</td></tr>
 <tr><td>兴趣与画像偏差</td><td>近期浏览频次会放大重复点击。画像受组合顺序和长度限制。</td><td>按主题、文章、日期去重并显式排序。用人工标注集比较兴趣命中、错误归因和重要任务遗漏。</td></tr>
-<tr><td>规则更新与缓存</td><td>快照版本含模型名和固定策略标识，未直接包含归纳指令。只改指令时，自动轮询可能跳过该版本。强制同步也会复用输入未变的摘要。</td><td>把规则与提示词版本纳入快照。修改指令后验证受影响摘要重算、其他字段保持稳定。当前改动后可用 <code>sync --force</code> 重新执行构建。</td></tr>
+<tr><td>规则更新与缓存</td><td>只看画像总数，无法发现规则变化后仍沿用旧结论的情况。</td><td>固定来源和业务时间，变更一项规则后对比正文、证据引用及版本，检查未受影响的结果能否复用。</td></tr>
 <tr><td>统计完整性</td><td>精确统计来自索引聚合。只取总数时没有逐条正文可核验，索引漂移可能使统计与清单不符。</td><td>对受管索引加发布批次约束，定期比较分层计数和抽样证据，发现偏差后拒读并对账。</td></tr>
 </tbody></table></div>
-<h3>如何复核</h3><pre># 已启动服务并完成两位用户的两套同步后
-.venv/bin/python -m tests.test_stack
-.venv/bin/python -m tests.test_stack --user yi
-./scripts/run_demo.sh profile --dataset extended
-./scripts/run_demo.sh document event:E009 --dataset extended</pre>
-<p>首次启动与同步步骤见 <a href="../README.md">运行说明</a>。<code>python -m tests.test_temporal</code> 使用真实嵌入服务，<code>python -m tests.test_live</code> 会创建测试命名空间并调用付费接口，运行前需确认环境与额度。</p></section>
+<h3>如何复核</h3><p>以下命令均在仓库根目录执行。先运行无需模型的测试；数据库集成测试会启动本机 openGauss，请先确认隔离环境。</p>
+<pre>make test
+make integration</pre>
+<p>已启动 Compose 时用 <code>make status</code> 检查服务。使用宿主机示例后端时用 <code>./example/start_mcp.sh status</code> 核实鉴权模式。再以测试用户读取状态、画像和一条带来源的记忆，逐项核对发布版本与证据。真实模型联调可能产生费用。</p></section>
 <section id="refs" class="refs"><h2>设计与实现资料</h2>
-<h3>运行与数据</h3><a href="../README.md">运行说明 ↗</a><a href="../deployment/mem0-upstream.md">服务部署与升级 ↗</a><a href="../data/user_data/100001.md">张三模拟记录 ↗</a><a href="../data/user_data/100001_daily.md">按日分组 ↗</a><a href="../data/fixtures/question_articles.json">导读输入 ↗</a><a href="../scripts/run_stack.sh">服务启动脚本 ↗</a>
-<h3>记忆生成与治理</h3><a href="../backend/common/mem0.py">差异写入与远端对账 ↗</a><a href="../backend/common/llm.py">摘要模型调用 ↗</a><a href="../backend/storage/local.py">原文与权限 ↗</a><a href="../backend/storage/observations.py">证据分组与观察 ↗</a><a href="../backend/storage/knowledge.py">四层元数据 ↗</a><a href="../backend/sync/worker.py">同步与发布 ↗</a><a href="../backend/common/mem0.py">写入与对账 ↗</a><a href="../backend/lifecycle/policy.py">生命周期 ↗</a><a href="../backend/lifecycle/clock.py">时钟边界 ↗</a>
-<h3>检索与交互</h3><a href="../backend/retrieval/memories.py">检索与校验 ↗</a><a href="../backend/retrieval/temporal.py">时间乘数 ↗</a><a href="../backend/server/site_vectors.py">候选排序 ↗</a><a href="../backend/server/site_index.py">批量写入与统计 ↗</a><a href="../backend/server/mcp.py">MCP 工具 ↗</a><a href="../backend/agent/context.py">上下文选择 ↗</a><a href="../backend/agent/runtime.py">对话编排 ↗</a><a href="../backend/agent/guide.py">导读补查 ↗</a><a href="../backend/question_agent/agent.py">问题校验 ↗</a>
-<h3>验证与演进</h3><a href="../tests/test_stack.py">服务与数据校验 ↗</a><a href="../tests/test_temporal.py">时间检索测试 ↗</a><a href="../tests/test_live.py">端到端测试 ↗</a><a href="knowledge-levels.md">知识分层 ↗</a><a href="production-architecture.md">生产目标设计 ↗</a>
+<h3>部署与接入</h3><a href="../../README.md">运行说明 ↗</a><a href="../deployment/compose.md">双服务与鉴权 ↗</a><a href="../../db/README.md">建表与升级 ↗</a>
+<h3>来源与调度</h3><a href="../api/spark-source.md">现行同步约定 ↗</a><a href="../api/spark-source-contract.md">目标方案二 ↗</a><a href="../../personainsight-api/src/personainsight/workers/spark.py">来源解析 ↗</a><a href="../deployment/profile-scheduling.md">调度与恢复 ↗</a><a href="../../config/schedule.yaml">默认策略 ↗</a>
+<h3>记忆与画像</h3><a href="../../config/memory/sources.yaml">来源 ↗</a><a href="../../config/memory/observations.yaml">观察 ↗</a><a href="../../config/memory/profiles.yaml">画像 ↗</a>
+<h3>检索与验证</h3><a href="../api/tools.md">工具权限与参数 ↗</a><a href="../api/retrieval.md">检索与统计 ↗</a><a href="../../example/README.md">Agent 联调 ↗</a><a href="../../example/datasets/fixtures/question_articles.json">导读输入 ↗</a><a href="../../tests/integration/test_spark.py">同步集成测试 ↗</a>
 </section></main><script>
 const picker=document.querySelector('#scope');
 function filterRows(){

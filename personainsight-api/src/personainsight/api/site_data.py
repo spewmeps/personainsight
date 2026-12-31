@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from personainsight.core.config import DEFAULT_USER, encode, timestamp
 from personainsight.engine.lifecycle.policy import category, deadline, evaluate
-from personainsight.engine.observations import CATEGORIES, catalog
+from personainsight.engine.observations import CATEGORIES, catalog, catalog_name
 from personainsight.engine.profiles import block_filter
 from personainsight.security.identity import require_admin
 from personainsight.services.site import Site
@@ -59,7 +59,6 @@ def focus_samples(docs, states):
     """Show only active, explicit website follows, never inferred or chat content."""
     fields = {
         "关注的学术领域": "subfield",
-        "关注的技术要素": "topic",
         "订阅品牌/技术方向": "brand",
     }
     samples = {}
@@ -81,7 +80,7 @@ def focus_samples(docs, states):
 def recent_activity(docs, states):
     entries = []
     for key, row in docs.items():
-        kind = category(row)
+        kind = catalog_name(category(row))
         if (
             kind not in BEHAVIORS
             or states[key] != "active"
@@ -133,8 +132,9 @@ def sources(
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
 ):
-    if source is not None and source not in CATEGORIES:
+    if source is not None and (source not in CATEGORIES or not catalog_name(source)):
         raise HTTPException(400, "未知来源")
+    source = catalog_name(source)
     from personainsight.core.config import valid_subject
 
     if not valid_subject(user, dataset):
@@ -157,7 +157,7 @@ def sources(
         active = Counter()
         keys = []
         for k, r in docs.items():
-            kind = category(r)
+            kind = catalog_name(category(r))
             if kind not in CATEGORIES:
                 continue
             counts[kind] += 1

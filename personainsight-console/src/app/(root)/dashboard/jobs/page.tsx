@@ -382,7 +382,7 @@ function Monitor() {
     user: "画像发布",
     sla: "更新时效",
     queue: "待更新分类",
-    batch: "初始化批次",
+    batch: "首次生成批次",
     daily: "每日更新明细",
     all: "执行记录",
   }[view];
@@ -517,9 +517,9 @@ function Monitor() {
               <div className={s.two}>
                 <button onClick={() => go("batch")}>
                   <span className={s.row}>
-                    <b>首次初始化</b>批次详情 ›
+                    <b>首次批量生成</b>批次详情 ›
                   </span>
-                  {latest ? <Progress {...latest} /> : <p>暂无初始化批次</p>}
+                  {latest ? <Progress {...latest} /> : <p>暂无首次生成批次</p>}
                 </button>
                 <button onClick={() => go("daily", today.day)}>
                   <span className={s.row}>
@@ -597,7 +597,7 @@ function Monitor() {
           )}
           {view === "batch" && (
             <section>
-              {!batches.length && <p>暂无初始化批次</p>}
+              {!batches.length && <p>暂无首次生成批次</p>}
               {batches.map((b) => (
                 <div className={s.item} key={b.batch}>
                   <div className={s.row}>

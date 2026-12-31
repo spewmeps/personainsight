@@ -110,6 +110,6 @@ with closing(connection) as conn:
                (trim(last_login_time::text) = '' OR trim(last_login_time::text) !~ '^([0-9]{10}$|[0-9]{13}$|[0-9]{4}-[0-9]{2}-[0-9]{2})')""")
 
 if failures:
-    raise SystemExit("\n未通过：" + "、".join(failures) + "。请对照 doc/worker-startup-22p02.md 排查。")
+    raise SystemExit("\n未通过：" + "、".join(failures) + "。请对照 docs/deployment/worker-startup-22p02.md 排查。")
 print("\n查询执行成功。格式初筛仅供参考；若仍报错，按手册 3.3 检查关联、绑定参数和入队表。")
 PY

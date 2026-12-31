@@ -5,6 +5,7 @@ import os
 from collections import defaultdict
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
+from itertools import batched, groupby
 from types import SimpleNamespace
 from typing import Annotated, Literal
 
@@ -27,9 +28,12 @@ from personainsight.repositories.console import (
     conversations,
     generation_tasks,
     rows,
+    source_metadata,
+    source_query,
     source_sql,
 )
 from personainsight.repositories.database import owner_id, transaction
+from personainsight.repositories.local import record_visible
 from personainsight.security.identity import require_admin
 from personainsight.services.overview import (
     REGISTERED_USERS,
@@ -514,6 +518,56 @@ def source_matches(site, claims, sources):
     return tuple(mid for mid, c in claims.items() if keys.intersection(c["refs"]))
 
 
+def all_sources_sql(cur, now):
+    """Apply visibility and lifecycle rules per owner in the list snapshot."""
+    tenant = os.getenv("MEM0_TENANT", "demo")
+    _, prefix, demos = registered_args(tenant)
+    cur.execute(
+        """SELECT i.owner_id,s.key,s.value FROM spark_persona_core_sync_user_state i
+        LEFT JOIN spark_persona_core_sync_user_state s ON s.owner_id=i.owner_id
+          AND s.key IN ('blocked','revoked','clock','spark_articles')
+        WHERE i.key='instance' AND i.owner_id LIKE %s AND (i.owner_id IN %s OR EXISTS
+          (SELECT 1 FROM spark_persona_core_sync_user_state k
+           WHERE k.owner_id=i.owner_id AND k.key='spark_keys'))""",
+        (prefix, demos),
+    )
+    settings = defaultdict(dict)
+    for owner, key, value in cur:
+        settings[owner][key] = json.loads(value) if key else None
+    allowed = {}
+    for owners in batched(settings, 16):
+        cur.execute(
+            """SELECT owner_id,id,body FROM spark_persona_core_source_record
+            WHERE owner_id IN %s ORDER BY owner_id,ordinal""",
+            (owners,),
+        )
+        for owner, group in groupby(cur, key=lambda row: row[0]):
+            uid = owner.split(":", 1)[1]
+            state = settings[owner]
+            articles = state.get("spark_articles")
+            fixed = os.getenv("DEMO_AS_OF") or state.get("clock")
+            clock = timestamp(fixed) if fixed else now
+            if articles is None:
+                # Demo fixtures have a separate article catalog and replay clock.
+                if owner not in demos:
+                    continue
+                user = next(name for name, value in ACCOUNTS.items() if value == uid)
+                site = Site(user, "extended")
+                with closing(site.db), closing(site.engine):
+                    articles, clock = site.articles, site.now
+            revoked = set(state.get("revoked", []))
+            docs = {}
+            for _, key, body in group:
+                doc = json.loads(body)
+                if record_visible(uid, articles, revoked, key, doc):
+                    docs[key] = doc
+            for key, kind, status in source_metadata(
+                docs, clock, state.get("blocked", [])
+            ):
+                allowed[str(len(allowed))] = [kind, status, owner, key]
+    return source_query(allowed)
+
+
 def query_data(site, view, level, sources, semantic=""):
     claims = None
     if view == "messages":
@@ -603,7 +657,15 @@ def records(
     if end == date.max:
         end = None
     if (
-        (all_users and (view != "memories" or uid or item or dataset != "extended"))
+        (
+            all_users
+            and (
+                view not in (*LEVEL, "memories", "sources")
+                or uid
+                or item
+                or dataset != "extended"
+            )
+        )
         or view not in VIEWS
         or (start and end and start > end)
         or (level and level not in LEVELS)
@@ -615,18 +677,21 @@ def records(
         site = None if all_users else context
         if all_users:
             context.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            matches = current_indexes(context, datetime.now(TZ))
-            if not matches:
-                return {"count": 0, "results": []}
-            sql, args = index_sql(matches, level, query)
             claims = None
-            if source:
-                ids = []
-                for match in matches.values():
-                    with registered_site(match) as owner:
-                        ids.extend(source_matches(owner, published(owner), source))
-                sql += " AND id IN %s"
-                args.append(tuple(ids) or ("",))
+            if view == "sources":
+                sql, args = all_sources_sql(context, datetime.now(TZ))
+            else:
+                matches = current_indexes(context, datetime.now(TZ))
+                if not matches:
+                    return {"count": 0, "results": []}
+                sql, args = index_sql(matches, LEVEL.get(view, level), query)
+                if source:
+                    ids = []
+                    for match in matches.values():
+                        with registered_site(match) as owner:
+                            ids.extend(source_matches(owner, published(owner), source))
+                    sql += " AND id IN %s"
+                    args.append(tuple(ids) or ("",))
         else:
             sql, args, claims = query_data(site, view, level, source, query)
         filters = ["1=1"]
@@ -677,17 +742,18 @@ def records(
         order = "event_at" if view == "timeline" else clock
         if by_score:
             order = "similarity"
+        tie = ",uid" if all_users and raw else ""
         with transaction() as cur:
             cur.execute("SELECT count(*)" + base, args)
             (count,) = cur.fetchone()
             cur.execute(
                 "SELECT *"
                 + base
-                + f" ORDER BY {order} DESC NULLS LAST,id DESC LIMIT %s OFFSET %s",
+                + f" ORDER BY {order} DESC NULLS LAST,id DESC{tie} LIMIT %s OFFSET %s",
                 [*args, limit, offset],
             )
             result = rows(cur)
-        if all_users:
+        if all_users and not raw:
             grouped = defaultdict(list)
             for row in result:
                 grouped[row.pop("subject")].append(row)
@@ -695,13 +761,14 @@ def records(
                 with registered_site(matches[subject]) as owner:
                     manifest = published(owner)
                     for row in items:
-                        verified(row["id"], row.pop("payload"), manifest)
+                        verified(row["id"], row["payload"], manifest)
                         row["uid"] = owner.uid
         for row in result:
-            if claims is not None:
+            if claims is not None or (all_users and not raw):
                 row.pop("subject", None)
                 p = row.pop("payload")
-                verified(row["id"], p, claims)
+                if claims is not None:
+                    verified(row["id"], p, claims)
                 if view == "notes" and p.get("memory_sources"):
                     row["memory_sources"] = p["memory_sources"]
                     row["extraction"] = p.get("extraction")

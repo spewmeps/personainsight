@@ -19,9 +19,9 @@ Worker 启动或运行失败 · InvalidTextRepresentation · SQLSTATE=22P02 · 1
 Worker 已退出，退出码 1
 ```
 
-**已确认：** 数据库连接成功。失败发生在 [seed 的首次入队 SQL](../personainsight-api/src/personainsight/workers/backlog.py#L78)，不是模型调用。该 SQL 合并用户最近登录、浏览和 Agent 访问时间，排除已发布的用户，再将候选用户写入调度队列。
+**已确认：** 数据库连接成功。失败发生在 [seed 的首次入队 SQL](../../personainsight-api/src/personainsight/workers/backlog.py#L78)，不是模型调用。该 SQL 合并用户最近登录、浏览和 Agent 访问时间，排除已发布的用户，再将候选用户写入调度队列。
 
-**尚未确认：** `22P02` 表示某个文本值无法按目标类型解析，不能仅凭错误码断定是时间字段。表检查通过也不代表所有行都能转换。[日志格式化逻辑](../personainsight-api/src/personainsight/workers/diagnostics.py#L48)没有完整输出数据库错误正文，不能把 `12049` 直接当成用户 ID 或异常值。
+**尚未确认：** `22P02` 表示某个文本值无法按目标类型解析，不能仅凭错误码断定是时间字段。表检查通过也不代表所有行都能转换。[日志格式化逻辑](../../personainsight-api/src/personainsight/workers/diagnostics.py#L48)没有完整输出数据库错误正文，不能把 `12049` 直接当成用户 ID 或异常值。
 
 ## 2. 先核对环境和表结构
 
@@ -45,7 +45,7 @@ WHERE (table_schema = 'spark2012_sit' AND table_name IN (
 ORDER BY table_schema, table_name, ordinal_position;
 ```
 
-第一组表使用 `MEM0_SPARK_SCHEMA`，第二组表使用 `MEM0_DB_SCHEMA`。对照[来源表 DDL](../db/external/spark.sql)、[同步状态表](../db/core/03_sync.sql)、[画像表](../db/core/05_profile.sql)和[调度表](../db/core/06_schedule.sql)核查：
+第一组表使用 `MEM0_SPARK_SCHEMA`，第二组表使用 `MEM0_DB_SCHEMA`。对照[来源表 DDL](../../db/external/spark.sql)、[同步状态表](../../db/core/03_sync.sql)、[画像表](../../db/core/05_profile.sql)和[调度表](../../db/core/06_schedule.sql)核查：
 
 | 表 | 本次 SQL 涉及的重点字段 | 项目预期类型 |
 | --- | --- | --- |
@@ -120,7 +120,7 @@ LIMIT 30;
 
 ### 3.3 两组查询都通过
 
-不要据此认定源表一定无误。继续对照 [seed 完整 SQL 和绑定参数](../personainsight-api/src/personainsight/workers/backlog.py#L80)，依次核查：
+不要据此认定源表一定无误。继续对照 [seed 完整 SQL 和绑定参数](../../personainsight-api/src/personainsight/workers/backlog.py#L80)，依次核查：
 
 1. 两张来源表的 `uid` 能否直接关联，拼接得到的 `owner_id` 是否与应用表字段类型一致。
 2. `accessed_at` 能否与浏览、登录时间共同参与 `greatest`，同步状态表的 `value` 是否允许与文本 `'null'` 比较。
@@ -128,13 +128,13 @@ LIMIT 30;
 
 ## 4. 旧版本为什么没有自动降级
 
-[source_query](../personainsight-api/src/personainsight/workers/backlog.py#L36) 仅在收到 `22007`、`22008`、`22009` 或 `0A000` 时回滚到保存点，并用临时时间解析函数替换 `update_time::timestamptz` 后重试。此次 `22P02` 不在其中，因此异常直接向上抛出。
+[source_query](../../personainsight-api/src/personainsight/workers/backlog.py#L36) 仅在收到 `22007`、`22008`、`22009` 或 `0A000` 时回滚到保存点，并用临时时间解析函数替换 `update_time::timestamptz` 后重试。此次 `22P02` 不在其中，因此异常直接向上抛出。
 
 修复后，`22P02` 也会触发一次时间转换降级重试。它只替换日期解析分支，数字时间戳仍按原值计算。若错误来自整数、连接条件或队列字段，重试仍会报错，需要继续排查。
 
 ## 5. 修复与复核
 
-- 数据格式异常：由来源方核实真实值，按[写入约定](../docs/api/spark-source.md)修正并重新标记待同步。不要批量用当前时间覆盖历史记录。
+- 数据格式异常：由来源方核实真实值，按[写入约定](../../docs/api/spark-source.md)修正并重新标记待同步。不要批量用当前时间覆盖历史记录。
 - 实际表结构不一致：先确认部署版本和数据契约，由 DBA 评估迁移或适配方案。不要删表、清空队列或手动标记同步成功。
 - 复跑失败的只读查询。通过后，在仓库根目录检查 Worker 状态，确认没有同租户调度实例持锁后再启动。启动会处理真实任务，可能写库并调用模型。
 

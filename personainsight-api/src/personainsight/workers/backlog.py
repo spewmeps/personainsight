@@ -211,7 +211,9 @@ def _write_queue(cur, p, values):
        due_at=least(spark_persona_core_schedule_queue.due_at,excluded.due_at),
        state=CASE WHEN spark_persona_core_schedule_queue.state='failed' AND excluded.last_seen_at>spark_persona_core_schedule_queue.last_seen_at THEN 'queued' ELSE spark_persona_core_schedule_queue.state END,
        failure_count=CASE WHEN excluded.last_seen_at>spark_persona_core_schedule_queue.last_seen_at THEN 0 ELSE spark_persona_core_schedule_queue.failure_count END,
-       signal_key=excluded.signal_key""",
+       signal_key=CASE WHEN spark_persona_core_schedule_queue.signal_key='raw-ready'
+          AND (excluded.source_kind<>'spark' OR excluded.last_seen_at<=spark_persona_core_schedule_queue.last_seen_at)
+          THEN 'raw-ready' ELSE excluded.signal_key END""",
         values,
         page_size=500,
     )
@@ -329,7 +331,8 @@ def scan(cur, tenant, p, now):
             """SELECT d.owner_id,d.priority,extract(epoch from d.changed_at AT TIME ZONE 'UTC'),a.accessed_at,
              (SELECT min(extract(epoch from l.created_at)) FROM spark_persona_core_source_change_log l WHERE l.owner_id=d.owner_id AND l.confirmed_at IS NULL)
           FROM spark_persona_core_sync_pending_user d LEFT JOIN spark_persona_core_profile_user_activity a ON a.owner_id=d.owner_id
-          WHERE d.owner_id LIKE %s AND NOT EXISTS(SELECT 1 FROM spark_persona_core_schedule_queue q WHERE q.owner_id=d.owner_id AND q.batch_id IS NOT NULL AND d.priority<>0 AND q.priority_level>=5)""",
+          WHERE d.owner_id LIKE %s AND NOT EXISTS(SELECT 1 FROM spark_persona_core_schedule_queue q WHERE q.owner_id=d.owner_id AND d.priority<>0 AND
+            ((q.batch_id IS NOT NULL AND q.priority_level>=5) OR (q.source_kind='spark' AND q.state='queued')))""",
             (pre + "%",),
         )
         enqueue(

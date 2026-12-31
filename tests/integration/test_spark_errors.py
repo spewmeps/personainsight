@@ -62,6 +62,59 @@ class SparkErrors(TestCase):
                 (1,41,5,'ok','2025-01-01'),(2,41,5,'','2025-01-02'),
                 (3,41,5,'private body','invalid'),(4,41,5,'ok','2025-01-04')""")
 
+    def test_bounded_raw_round_before_model_window(self):
+        from time import time
+
+        from personainsight.workers import source_batches
+        from personainsight.workers.dispatch import Dispatcher
+
+        p = policy.file_policy()
+        p.daily.source_workers = p.daily.users_per_worker = 1
+        p.daily.mode = "custom"
+        p.daily.custom = []
+        d = Dispatcher(self.tenant, p, None)
+        self.addCleanup(d.pool.shutdown)
+        now = time()
+        with database.transaction() as c:
+            c.execute("DELETE FROM feed")
+            c.execute("UPDATE portrait SET name='用户',portrait_data='{}'")
+            c.execute(
+                "INSERT INTO portrait(uid,name,portrait_data,update_time) VALUES(42,'用户','{}','2025-01-01')"
+            )
+            backlog.enqueue(
+                c,
+                self.tenant,
+                p,
+                [
+                    (
+                        backlog.prefix(self.tenant, "extended") + uid,
+                        "extended",
+                        3,
+                        "spark",
+                        now,
+                        now,
+                        uid,
+                    )
+                    for uid in ("41", "42")
+                ],
+                now,
+            )
+            self.assertFalse(d.claim(c, now))
+        self.assertEqual(len(source_batches.candidates(self.tenant, p)), 1)
+        source_batches.run(self.tenant, p, lambda: False)
+        with database.transaction() as c:
+            c.execute(
+                "SELECT user_id,state,error_message FROM spark_persona_core_schedule_execution WHERE source_kind='source_sync'"
+            )
+            self.assertEqual(c.fetchall(), [("41", "succeeded", None)])
+            self.assertFalse(d.claim(c, now))
+            c.execute("SELECT is_flash FROM portrait WHERE uid=41")
+            self.assertEqual(c.fetchone()[0], 0)
+            p.daily.mode = "balanced"
+            (job,) = d.claim(c, now)
+            self.assertEqual(job.uid, "41")
+            self.assertEqual(source_batches.candidates(self.tenant, p)[0][1], "42")
+
     def test_w3id_force_reloads_acknowledged_rows_and_reports_publication(self):
         from types import SimpleNamespace
 

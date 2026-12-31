@@ -77,7 +77,7 @@ def snapshot(tenant):
         runtime = None
         if row:
             v, raw, at, error, overrides = row
-            cfg = json.loads(raw)
+            cfg = policy.Policy.model_validate_json(raw).model_dump()
             runtime = {
                 "revision": v,
                 "config": cfg,

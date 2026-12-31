@@ -72,3 +72,34 @@ class PolicyStoreTests(TestCase):
             self.assertEqual(d.p.model_dump(), s["effective"])
             self.assertEqual(store.snapshot(tenant)["runtime"]["revision"], 2)
         self.assertEqual(store.snapshot(tenant + "other")["revision"], 0)
+
+    def test_stop_and_restore_worker_settings(self):
+        tenant = self.tenant
+        initial = store.snapshot(tenant)
+        saved = policy.Policy.model_validate(initial["config"])
+        saved.active_mode = "stable"
+        saved.initialization.enabled = False
+        saved.daily.source_workers = 3
+        saved.daily.users_per_worker = 70
+        store.publish(tenant, "test", 0, initial["fingerprint"], saved)
+        current = store.snapshot(tenant)
+        paused = saved.model_copy(deep=True)
+        paused.mode_settings["stable"] = policy.Settings(
+            daily=saved.daily, initialization=saved.initialization, model=saved.model
+        )
+        paused.active_mode = "stop"
+        paused.daily.enabled = False
+        store.publish(tenant, "test", 1, current["fingerprint"], paused)
+        _, loaded = store.read(tenant)
+        self.assertTrue(loaded.stopped)
+        self.assertEqual(loaded.mode_settings["stable"].daily.source_workers, 3)
+        d = Dispatcher(tenant, loaded, None)
+        self.addCleanup(d.pool.shutdown)
+        with patch.object(backlog, "scan") as scan:
+            d.maintenance()
+            scan.assert_not_called()
+        store.publish(tenant, "test", 2, store.snapshot(tenant)["fingerprint"], restore=1)
+        d.reload_policy()
+        self.assertFalse(d.p.stopped)
+        self.assertEqual(d.p.daily.users_per_worker, 70)
+        self.assertEqual(d.p.daily.source_workers, 3)

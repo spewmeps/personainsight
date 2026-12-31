@@ -19,7 +19,7 @@ from personainsight.core.config import ACCOUNTS, configure, encode, number
 from personainsight.observability.telemetry import tracer
 from personainsight.repositories.database import connect, transaction
 from personainsight.services.site import DeferredCall, Site
-from personainsight.workers import backlog, policy, policy_store, spark
+from personainsight.workers import backlog, policy, policy_store, source_batches, spark
 from personainsight.workers.diagnostics import Issues, diagnostic, schedule_step
 from personainsight.workers.execution import admission
 from personainsight.workers.pools import Resources
@@ -42,6 +42,7 @@ class Work:
     lane: str
     run: int = 0
     calls: int = 0
+    worker_index: int = 0
 
     @property
     def init(self):
@@ -183,7 +184,11 @@ class Dispatcher:
 
     def _execute(self, w, issues):
         user = next((k for k, v in ACCOUNTS.items() if v == w.uid), w.uid)
-        if w.data == "extended" and spark.enabled(self.tenant):
+        if (
+            w.data == "extended"
+            and spark.enabled(self.tenant)
+            and not (w.kind in ("spark", "bootstrap") and w.rank >= 2)
+        ):
             staged = spark.stage(
                 self.tenant,
                 w.uid,
@@ -315,6 +320,12 @@ class Dispatcher:
             if lane == "normal" and urgent:
                 continue
             # Filter before LIMIT so a full window cannot hide an eligible retry.
+            # Scheduled Spark work waits for the raw stage. Agent requests and
+            # withdrawals retain their immediate, lease-protected read path.
+            stage_filter = ""
+            if spark.enabled(self.tenant):
+                stage_filter = """AND (dataset<>'extended' OR priority_level<2
+                  OR source_kind NOT IN ('spark','bootstrap') OR signal_key='raw-ready')"""
             quota_filter = ""
             quota_args = ()
             if allowed_uids is not None and lane != "safety":
@@ -323,7 +334,7 @@ class Dispatcher:
             args = (now, soon) if lane in ("normal", "compensation") else ()
             c.execute(
                 f"""SELECT owner_id,user_id,dataset,priority_level,batch_id,first_seen_at,due_at,failure_count,source_kind
-                FROM spark_persona_core_schedule_queue WHERE tenant_id=%s AND state='queued' AND ready_at<=%s AND retry_at<=%s AND {condition} {quota_filter}
+                FROM spark_persona_core_schedule_queue WHERE tenant_id=%s AND state='queued' AND ready_at<=%s AND retry_at<=%s AND {condition} {stage_filter} {quota_filter}
                 AND NOT EXISTS (SELECT 1 FROM spark_persona_core_schedule_lease l
                     WHERE l.owner_id=spark_persona_core_schedule_queue.owner_id)
                 ORDER BY due_at NULLS LAST,group_no,activity DESC,first_seen_at,owner_id LIMIT 64""",
@@ -334,14 +345,15 @@ class Dispatcher:
 
     def claim(self, c, now):
         p = self.p
-        daily, init, _ = limits(p, now)
+        dt = datetime.fromtimestamp(now, UTC)
+        workers, concurrency, _ = p.worker_limits(dt)
         admission(c, self.tenant)
         c.execute(
             """SELECT e.priority_level FROM spark_persona_core_schedule_execution e JOIN spark_persona_core_schedule_lease l
             ON l.execution_id=e.id WHERE l.tenant_id=%s""",
             (self.tenant,),
         )
-        used = Counter(row[0] >= 5 for row in c if row[0] is not None)
+        used = sum(1 for row in c if row[0] is not None)
         # Under the tenant admission lock, count starts even after failure or restart.
         # Manual executions have NULL priority and withdrawals have negative priority.
         c.execute(
@@ -355,10 +367,10 @@ class Dispatcher:
             c, now, allowed_uids=tuple(recent) if len(recent) >= limit else None
         )
         weights = p.scheduler.share_percent[
-            "bootstrap" if init and rows.get("initialization") else "daily"
+            "bootstrap" if rows.get("initialization") else "daily"
         ]
         if (
-            daily
+            concurrency
             and (
                 self.burst_until > now
                 or any(
@@ -368,28 +380,37 @@ class Dispatcher:
                 )
             )
             and rows.get("realtime")
+            and p.model_plan.mode != "custom"
         ):
-            daily = max(daily, p.model.peak_emergency_cap)
+            concurrency = max(concurrency, p.model.peak_emergency_cap)
+        # Logical workers share the executor. Count unfinished work across
+        # time boundaries, without interrupting tasks when capacity shrinks.
+        busy = Counter(w.worker_index for w, _ in self.active.values() if w.rank >= 0)
+        available = [
+            i
+            for depth in range(concurrency)
+            for i in range(workers)
+            if busy[i] <= depth
+        ]
+        capacity = workers * concurrency
+        process_limit = self.resources.limits.subjects if self.resources else 64
+        if (
+            p.active_mode == "launch"
+            and self.resources
+            and self.resources.default_subjects
+        ):
+            process_limit = p.model.max_concurrency
         claimed = []
         for _ in range(
             min(
-                (self.resources.limits.subjects if self.resources else 64)
-                - len(self.active),
-                p.model.max_concurrency - sum(used.values()),
+                process_limit - len(self.active),
+                p.model.max_concurrency - used,
             )
         ):
             allowed = [
                 k
                 for k, v in rows.items()
-                if v
-                and (
-                    k == "safety"
-                    or (
-                        used[True] < init
-                        if k == "initialization"
-                        else used[False] < daily
-                    )
-                )
+                if v and (k == "safety" or (available and used < capacity))
             ]
             if not allowed:
                 break
@@ -406,7 +427,7 @@ class Dispatcher:
                 )
                 if not c.rowcount:
                     continue
-                mode = (p.initialization if w.init else p.daily).mode
+                mode = p.model_plan.mode
                 c.execute(
                     """INSERT INTO spark_persona_core_schedule_execution(tenant_id,owner_id,user_id,dataset,batch_id,lane,priority_level,source_kind,mode,state,first_seen_at,due_at,started_at,attempt_count)
                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,'running',%s,%s,%s,%s) RETURNING id""",
@@ -431,7 +452,9 @@ class Dispatcher:
                     "INSERT INTO spark_persona_core_schedule_lease VALUES(%s,%s,%s,%s)",
                     (w.run, self.tenant, w.owner, now + self.ttl),
                 )
-            used[w.init] += 1
+            if w.rank >= 0:
+                w.worker_index = available.pop(0)
+            used += 1
             if w.rank >= 0:
                 recent.add(w.uid)
             claimed.append(w)
@@ -447,15 +470,14 @@ class Dispatcher:
                     (now + self.ttl, self.tenant, tuple(ids), now),
                 )
 
-    def tick(self):
-        if self.stop.is_set():
-            return
-        self.collect()
+    def reload_policy(self):
         if monotonic() >= self.next_reload:
             try:
                 version, candidate = policy_store.read(self.tenant)
                 if candidate.timezone != self.p.timezone:
                     raise ValueError("时区变化需要重启调度器")
+                if self.p.stopped and not candidate.stopped:
+                    self.next_scan = 0
                 self.p = candidate
                 self.revision = version
                 policy_store.report(self.tenant, version, candidate)
@@ -474,13 +496,20 @@ class Dispatcher:
             self.next_scan = min(
                 self.next_scan, monotonic() + self.p.daily.scan_minutes * 60
             )
+
+    def tick(self):
+        if self.stop.is_set():
+            return
+        self.collect()
+        self.reload_policy()
         with transaction() as c:
             with schedule_step("回收超时的执行记录"):
                 recover(c, self.tenant, time())
             with schedule_step("检查权限变更与撤回请求"):
                 backlog.safety(c, self.tenant, self.p, time())
             with schedule_step("检查用户检索记录并调整优先级"):
-                backlog.signals(c, self.tenant, self.p, time())
+                if not self.p.stopped:
+                    backlog.signals(c, self.tenant, self.p, time())
             with schedule_step("按优先级选择待执行任务"):
                 work = (
                     self.claim(c, time())
@@ -492,21 +521,28 @@ class Dispatcher:
                 self.active[w.owner] = (w, self.pool.submit(self.execute, w))
 
     def maintenance(self):
-        if monotonic() < self.next_scan:
+        if self.p.stopped or self.stop.is_set() or monotonic() < self.next_scan:
             return
+        policy_at_scan = self.p
+        start_clock = monotonic()
         with transaction() as c:
             started = time()
             with schedule_step("扫描待同步的用户和来源变更"):
-                backlog.scan(c, self.tenant, self.p, started)
+                backlog.scan(c, self.tenant, policy_at_scan, started)
             with schedule_step("保存本轮扫描结果"):
                 details = backlog.record_scan(
-                    c, self.tenant, started, self.p.daily.scan_minutes * 60
+                    c, self.tenant, started, policy_at_scan.daily.scan_minutes * 60
                 )
             c.execute(
                 "DELETE FROM spark_persona_core_schedule_model_call WHERE tenant_id=%s AND started_at<%s",
                 (self.tenant, time() - 7200),
             )
-        self.next_scan = monotonic() + self.p.daily.scan_minutes * 60
+        self.next_scan = start_clock + policy_at_scan.daily.scan_minutes * 60
+        source_batches.run(
+            self.tenant,
+            policy_at_scan,
+            lambda: self.stop.is_set() or self.p.stopped or self.p != policy_at_scan,
+        )
         progress.info(
             "同步扫描完成 租户=%s %s", self.tenant, backlog.queue_message(details)
         )
@@ -516,7 +552,8 @@ class Dispatcher:
     def report(self, kind):
         with transaction() as c:
             now = time()
-            if kind == "checkpoint":
+            recovered = 0
+            if kind == "checkpoint" and not self.p.stopped:
                 with schedule_step("核对未确认的变更并补入队列"):
                     recovered = backlog.reconcile(c, self.tenant, self.p, now)
             summary = backlog.queue_summary(c, self.tenant, now)
@@ -627,7 +664,6 @@ def serve(role="all", *, on_scan=None):
             },
         )
         if role != "worker":
-            d.maintenance()
             d.report("checkpoint")
         print(
             encode({"state": "started", "scheduler": "apscheduler", "tenant": tenant}),
@@ -659,8 +695,16 @@ def serve(role="all", *, on_scan=None):
         sched.add_listener(failed, EVENT_JOB_ERROR)
         if role != "scheduler":
             sched.add_job(d.tick, "interval", seconds=1, id="dispatch")
+        if role == "scheduler":
+            sched.add_job(d.reload_policy, "interval", seconds=1, id="policy")
         if role != "worker":
-            sched.add_job(d.maintenance, "interval", seconds=10, id="scan")
+            sched.add_job(
+                d.maintenance,
+                "interval",
+                seconds=10,
+                id="scan",
+                next_run_time=datetime.now(UTC),
+            )
             sched.add_job(
                 d.report, "interval", minutes=1, args=["forecast"], id="forecast"
             )

@@ -32,8 +32,16 @@ class Window(Strict):
     days: list[Annotated[int, Field(ge=1, le=7)]] = Field(min_length=1)
     start: str
     end: str
+    # Older windows specified a single concurrency limit.
+    workers: int = Field(default=1, ge=1, le=64)
     concurrency: Cap
     enabled: bool = True
+
+    @model_validator(mode="after")
+    def capacity(self):
+        if self.workers * self.concurrency > 64:
+            raise ValueError("时段 Worker 数 × 单个 Worker 并发数不能超过 64")
+        return self
 
 
 class Plan(Strict):
@@ -66,6 +74,8 @@ class Init(Plan):
 
 class Daily(Plan):
     scan_minutes: PositiveInt
+    source_workers: int = Field(default=5, ge=1, le=64)
+    users_per_worker: int = Field(default=100, ge=1, le=10000)
     recent_agent_hours: PositiveInt
     agent_boost: bool
     custom_merge_minutes: PositiveInt
@@ -98,14 +108,38 @@ class Scheduler(Strict):
     reload_seconds: PositiveInt
 
 
-class Policy(Strict):
-    timezone: str
+RunMode = Literal["launch", "stable", "stop", "custom"]
+
+
+class Settings(Strict):
     model: Model
     initialization: Init
     daily: Daily
+
+    @model_validator(mode="after")
+    def check_plans(self):
+        if (
+            self.initialization.mode not in ("bootstrap", "custom")
+            or self.daily.mode == "bootstrap"
+        ):
+            raise ValueError("计划模式不匹配")
+        return self
+
+
+class Policy(Settings):
+    timezone: str
+    active_mode: RunMode | None = None
+    mode_settings: dict[RunMode, Settings] = Field(default_factory=dict)
+
     scheduler: Scheduler
     boundaries: list[int]
     presets: dict[str, Preset]
+
+    @property
+    def stopped(self):
+        return self.active_mode == "stop" or not (
+            self.initialization.enabled or self.daily.enabled
+        )
 
     @model_validator(mode="after")
     def valid(self):
@@ -137,33 +171,47 @@ class Policy(Strict):
                 raise ValueError("缺少时限")
         return self
 
+    @property
+    def model_plan(self):
+        # Saved policies with only one enabled queue keep its existing schedule.
+        return self.daily if self.daily.enabled else self.initialization
+
     def window(self, init, now):
-        plan = self.initialization if init else self.daily
-        if not plan.enabled:
+        workers, concurrency, urgent = self.worker_limits(now)
+        enabled = self.initialization.enabled if init else self.daily.enabled
+        if not enabled or (init and urgent):
             return 0, False
+        return workers * concurrency, urgent
+
+    def worker_limits(self, now):
+        plan = self.model_plan
+        if self.stopped:
+            return 1, 0, False
         t = now.astimezone(ZoneInfo(self.timezone))
         day, m = t.isoweekday(), t.hour * 60 + t.minute
         if plan.mode == "custom":
             return next(
                 (
-                    (w.concurrency, False)
+                    (w.workers, w.concurrency, False)
                     for w in plan.custom
                     if w.enabled
                     and day in w.days
                     and minute(w.start) <= m < minute(w.end)
                 ),
-                (0, False),
+                (1, 0, False),
             )
         p = self.presets[plan.mode]
         if day >= 6:
-            return p.weekend, False
+            return 1, p.weekend, False
         urgent = any(
             minute(s.split("-")[0]) <= m < minute(s.split("-")[1])
             for s in p.weekday_urgent_only
         )
-        return p.caps[
-            next(i for i, end in enumerate(self.boundaries[1:]) if m < end)
-        ], urgent
+        return (
+            1,
+            p.caps[next(i for i, end in enumerate(self.boundaries[1:]) if m < end)],
+            urgent,
+        )
 
     @property
     def merge(self):
@@ -212,6 +260,8 @@ def effective(p):
     for env, section, key in ENV_FIELDS:
         if env in os.environ:
             raw[section][key] = os.environ[env]
+    if p.active_mode == "stop":
+        raw["initialization"]["enabled"] = raw["daily"]["enabled"] = False
     return Policy.model_validate(raw)
 
 

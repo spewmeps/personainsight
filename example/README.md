@@ -9,33 +9,6 @@
 
 生产镜像不包含本目录。客户端示例直接调用已部署的接口，样本导入和 Agent 联调仅用于测试环境。
 
-## 验证 LangChain Agent 和 Langfuse 上报
-
-[验证脚本](verify_langchain_agent.py) 使用 [Langfuse 官方 LangChain 集成](https://langfuse.com/integrations/frameworks/langchain) 的 `CallbackHandler`。从仓库根目录运行 `uv pip install -r requirements.txt` 安装包含 Langfuse 的 demo 依赖。将以下配置填入根目录 `.env`，已有进程环境变量优先。
-
-```dotenv
-LLM_BASE_URL=https://your-model-host/v1
-LLM_API_KEY=your-model-key
-LLM_MODEL=Qwen3.8-27B
-LLM_TIMEOUT=180
-LANGFUSE_BASE_URL=http://localhost:3000
-LANGFUSE_PUBLIC_KEY=your-project-public-key
-LANGFUSE_SECRET_KEY=your-project-secret-key
-LANGFUSE_TRACING_ENABLED=true
-LANGFUSE_TRACING_ENVIRONMENT=development
-LANGFUSE_DEBUG=false
-```
-
-填写脚本可访问的 Langfuse 服务根地址及同一项目的两项密钥。自托管服务的反向代理需要允许 SDK 访问 `/api/public/projects`、`/api/public/otel/v1/traces` 和回查路径 `/api/public/traces/{trace_id}`。请使用测试数据，脚本会上报完整对话和响应元数据。
-
-```bash
-.venv/bin/python example/verify_langchain_agent.py --verify
-```
-
-默认使用流式请求和 `stream_options.include_usage=true`。可追加 `--body request.json` 指定 curl 的 JSON 请求体，模型名始终来自环境配置。脚本先鉴权，再通过 Agent 的 `config.callbacks` 注册回调，结束时调用 `flush()`。加上 `--verify` 会等待并回查 Generation，单独打印 Trace ID 不代表服务端已接收。
-
-按 Trace ID 查询，选择根节点 `verify-langchain-agent` 查看 Metadata 中的请求参数、`response_metadata` 和 `usage_metadata`。在 `ChatOpenAI` Generation 查看模型输入、输出和原生 Token 用量。若控制台显示 `usage_metadata None`，请检查模型服务是否返回了用量。排查导出失败时可临时开启 `LANGFUSE_DEBUG=true`，请勿分享含敏感数据的日志。
-
 ## 独立上下文检索 Agent
 
 [context_agent.py](context_agent.py) 使用 LangChain `create_agent` 判断是否需要个人数据。需要时，模型根据站点时间调用只读工具，按需补查并选择证据编号。程序按编号返回已发布的事实、记忆、观察和画像，不生成业务回答。刚发生的行为要等同步和发布后才能查到。

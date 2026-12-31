@@ -66,27 +66,50 @@ def generation_tasks(cur, tenant, owner, uid, section, offset, limit):
     }
 
 
+def source_metadata(docs, now, blocked_terms, *, archive=False):
+    states = evaluate(docs, now)
+    blocked = block_filter(blocked_terms)
+    for key, doc in docs.items():
+        if (key == "profile:P01:v1") == archive and not (
+            blocked_terms and blocked(encode(doc))
+        ):
+            yield key, category(doc) or "基本信息", states[key]
+
+
 def source_sql(site, view):
-    docs = site.visible()
-    states = evaluate(docs, site.now)
-    blocked = block_filter(site.get("blocked", []))
     allowed = {
-        k: [category(r) or "基本信息", states[k]]
-        for k, r in docs.items()
-        if (k == site.identity_id) == (view == "archive") and not blocked(encode(r))
+        key: [kind, state]
+        for key, kind, state in source_metadata(
+            site.visible(), site.now, site.get("blocked", []), archive=view == "archive"
+        )
     }
+    return source_query(allowed, site.owner)
+
+
+def source_query(allowed, owner=None):
+    # Source IDs are local to an owner. Match both columns for a shared list.
+    if owner is None:
+        user = "split_part(d.owner_id,':',2) AS uid,"
+        join = "a.value->>2=d.owner_id AND a.value->>3=d.id"
+        where = ""
+        args = [encode(allowed)]
+    else:
+        user = ""
+        join = "a.key=d.id"
+        where = "WHERE d.owner_id=%s"
+        args = [encode(allowed), owner]
     return (
-        """SELECT d.id, a.value->>0 AS kind,a.value->>1 AS state,d.body AS content,
+        f"""SELECT {user} d.id, a.value->>0 AS kind,a.value->>1 AS state,d.body AS content,
         first_log.created_at AS created_at,last_log.created_at AS updated_at,
         (d.body::json->>'occurred_at')::timestamptz AS event_at,
         coalesce(first_log.created_at=first_log.confirmed_at,false) AS backfilled,
         m.source_version,m.synced_version,CASE WHEN m.source_version=m.synced_version THEN 'succeeded' ELSE 'queued' END AS sync_state
-        FROM spark_persona_core_source_record d JOIN json_each(%s::json) a ON a.key=d.id
+        FROM spark_persona_core_source_record d JOIN json_each(%s::json) a ON {join}
         JOIN spark_persona_core_sync_source_state m ON m.owner_id=d.owner_id AND m.source_id=d.id
         LEFT JOIN spark_persona_core_source_change_log first_log ON first_log.owner_id=d.owner_id AND first_log.source_id=d.id AND first_log.source_version=1
         LEFT JOIN spark_persona_core_source_change_log last_log ON last_log.owner_id=d.owner_id AND last_log.source_id=d.id AND last_log.source_version=m.source_version
-        WHERE d.owner_id=%s""",
-        [encode(allowed), site.owner],
+        {where}""",
+        args,
     )
 
 

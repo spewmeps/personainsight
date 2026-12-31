@@ -18,7 +18,27 @@ MODELS = {k: (p.name, p.rule) for k, p in PROFILES.items() if p.enabled}
 DIRECTION_GROUP = {o.name: o.group for o in OBSERVATIONS.values() if o.enabled}
 
 
+# Keep the original evidence categories for historical records and model routing.
+def catalog_name(name):
+    if name == "关注的技术要素":
+        return None
+    return "评论内容" if name == "发布评论" else name
+
+
+def catalog_directions(members):
+    codes = {member.code for member in members}
+    for rule in OBSERVATIONS.values():
+        matched = codes.intersection(rule.sources)
+        if rule.enabled and matched:
+            yield rule.name + ("（辅助）" if matched.issubset(rule.auxiliary) else "")
+
+
 def catalog():
+    grouped = defaultdict(list)
+    for original in CATEGORIES:
+        if name := catalog_name(original):
+            grouped[name].append(BY_NAME[original])
+
     return {
         "groups": [
             {"key": k, "name": name, "directions": DIRECTIONS[k], "rule": RULES[k]}
@@ -47,21 +67,18 @@ def catalog():
             {
                 "id": BY_NAME[name].id,
                 "name": name,
-                "groups": groups,
+                "groups": tuple(
+                    k for k in GROUPS if any(k in member.groups for member in members)
+                ),
                 "memory": MEMORY_SOURCES.get(BY_NAME[name].code),
-                "directions": [
-                    rule.name
-                    + ("（辅助）" if BY_NAME[name].code in rule.auxiliary else "")
-                    for rule in OBSERVATIONS.values()
-                    if rule.enabled and BY_NAME[name].code in rule.sources
-                ],
+                "directions": list(catalog_directions(members)),
                 "ttl": f"{DAYS[name]} 天"
                 if DAYS[name]
                 else "长期保留"
                 if name in ("火花奖", "创新先锋")
                 else "按状态",
             }
-            for name, groups in CATEGORIES.items()
+            for name, members in grouped.items()
         ],
     }
 

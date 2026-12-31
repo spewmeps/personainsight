@@ -1,7 +1,8 @@
 # 内置模式和自定义窗口，星期一至星期日为 1 至 7。
 timezone: Asia/Shanghai
+active_mode: launch
 model:
-  max_concurrency: 2
+  max_concurrency: 50
   minute_limit: 6
   token_budget_per_minute: 120000
   uid_limit_10m: 300  # 每租户滚动 10 分钟内可启动的不同 UID 数，初始化与日常共用
@@ -17,21 +18,19 @@ initialization:
     - {days: [1,2,3,4,5], start: "00:00", end: "07:00", concurrency: 30}
     - {days: [6,7], start: "00:00", end: "24:00", concurrency: 30}
 daily:
-  mode: balanced
+  mode: custom
   scan_minutes: 10
+  source_workers: 5
+  users_per_worker: 100
   recent_agent_hours: 24  # 建议初值
   agent_boost: true
   custom_merge_minutes: 120
   max_merge_minutes: 240
   custom:
-    - {days: [1,2,3,4,5], start: "00:00", end: "07:00", concurrency: 30}
-    - {days: [1,2,3,4,5], start: "07:00", end: "09:00", concurrency: 5}
-    - {days: [1,2,3,4,5], start: "09:00", end: "12:00", concurrency: 2}
-    - {days: [1,2,3,4,5], start: "12:00", end: "14:00", concurrency: 10}
-    - {days: [1,2,3,4,5], start: "14:00", end: "18:00", concurrency: 2}
-    - {days: [1,2,3,4,5], start: "18:00", end: "22:00", concurrency: 10}
-    - {days: [1,2,3,4,5], start: "22:00", end: "24:00", concurrency: 20}
-    - {days: [6,7], start: "00:00", end: "24:00", concurrency: 30}
+    - {days: [1,2,3,4,5], start: "00:00", end: "09:00", workers: 5, concurrency: 6}
+    - {days: [1,2,3,4,5], start: "09:00", end: "18:00", workers: 5, concurrency: 2}
+    - {days: [1,2,3,4,5], start: "18:00", end: "24:00", workers: 5, concurrency: 6}
+    - {days: [6,7], start: "00:00", end: "24:00", workers: 5, concurrency: 10}
 presets:
   weekday_boundaries: ["00:00","07:00","09:00","12:00","14:00","18:00","22:00","24:00"]
   bootstrap: {caps: [30,0,0,0,0,0,0], weekend: 30}

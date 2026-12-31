@@ -1,5 +1,6 @@
+import json
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -72,14 +73,15 @@ class OverviewTests(TestCase):
 
     @patch.object(console, "transaction")
     @patch.object(console, "current_indexes", return_value={})
-    def test_all_users_only_lists_extended_indexes(self, current, transaction):
+    def test_all_users_only_lists_extended_records(self, current, transaction):
         url = "/site/console/records"
         params = {"view": "memories", "all_users": "true"}
         self.assertEqual(
             self.client.get(url, params=params).json(), {"count": 0, "results": []}
         )
         for extra in (
-            {"view": "sources"},
+            {"view": "jobs"},
+            {"view": "archive"},
             {"item": "1"},
             {"uid": "1"},
             {"dataset": "baseline"},
@@ -88,6 +90,91 @@ class OverviewTests(TestCase):
                 self.client.get(url, params=params | extra).status_code, 400
             )
         current.assert_called_once()
+
+    @patch.object(console, "transaction")
+    @patch.object(console, "current_indexes", return_value={"subject": ("123",)})
+    @patch.object(console, "table", return_value="idx")
+    @patch.object(console, "registered_site")
+    @patch.object(console, "verified")
+    @patch.object(console, "rows")
+    def test_index_pages_use_their_level_and_owner(
+        self, rows, verified, registered, table, current, transaction
+    ):
+        cur = transaction.return_value.__enter__.return_value
+        cur.fetchone.return_value = (38,)
+        site = registered.return_value.__enter__.return_value
+        site.uid = "123"
+        site.manifest.return_value = {"memories": {"mid": {}}}
+        for view, kind in console.LEVEL.items():
+            rows.return_value = [
+                {
+                    "subject": "subject",
+                    "id": "mid",
+                    "payload": {"memory_sources": "来源", "extraction": "明确"},
+                }
+            ]
+            response = self.client.get(
+                "/site/console/records",
+                params={"view": view, "all_users": "true", "offset": 20, "limit": 10},
+            )
+            self.assertEqual(response.status_code, 200)
+            sql, args = cur.execute.call_args.args
+            self.assertIn("knowledge_level'=%s", sql)
+            self.assertEqual(args, [("subject",), kind, 10, 20])
+            result = response.json()
+            self.assertEqual(result["count"], 38)
+            row = result["results"][0]
+            self.assertEqual(row["uid"], "123")
+            self.assertNotIn("payload", row)
+            self.assertEqual("memory_sources" in row, view == "notes")
+        self.assertEqual(verified.call_count, len(console.LEVEL))
+
+    def test_source_visibility_is_scoped_by_owner_even_for_identical_ids(self):
+        cur = MagicMock()
+        cur.__iter__.side_effect = [
+            iter(
+                [
+                    ("t:1", "spark_articles", "{}"),
+                    ("t:2", "spark_articles", "{}"),
+                    ("t:1", "blocked", '["hidden"]'),
+                    ("t:2", "revoked", '["revoked"]'),
+                ]
+            ),
+            iter(
+                [
+                    ("t:1", "same", '{"activity_type":"浏览内容"}'),
+                    ("t:1", "secret", '{"text":"hidden"}'),
+                    ("t:2", "same", '{"activity_type":"收藏内容"}'),
+                    ("t:2", "deleted", '{"article_id":"revoked"}'),
+                    ("t:2", "profile:P01:v1", "{}"),
+                ]
+            ),
+        ]
+        sql, args = console.all_sources_sql(cur, console.datetime.now(console.TZ))
+        self.assertIn("a.value->>2=d.owner_id AND a.value->>3=d.id", sql)
+        self.assertEqual(
+            list(json.loads(args[0]).values()),
+            [
+                ["浏览内容", "active", "t:1", "same"],
+                ["收藏内容", "active", "t:2", "same"],
+            ],
+        )
+
+    @patch.object(console, "transaction")
+    @patch.object(console, "all_sources_sql", return_value=("SELECT 1", []))
+    @patch.object(
+        console, "rows", return_value=[{"uid": "1", "id": "x", "content": "{}"}]
+    )
+    def test_all_sources_do_not_require_publication(self, rows, sources, transaction):
+        cur = transaction.return_value.__enter__.return_value
+        cur.fetchone.return_value = (1,)
+        response = self.client.get(
+            "/site/console/records", params={"view": "sources", "all_users": "true"}
+        )
+        self.assertEqual(
+            response.json()["results"], [{"uid": "1", "id": "x", "body": {}}]
+        )
+        self.assertIn("id DESC,uid LIMIT", cur.execute.call_args.args[0])
 
     @patch.object(console, "transaction")
     def test_directory_visibility_dates_and_status(self, transaction):

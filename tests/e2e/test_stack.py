@@ -90,7 +90,7 @@ def run(user="zhang"):
                 catalog = read(
                     proxy + "/site/sources", params={"user": user, "dataset": dataset}
                 )
-                assert len(catalog["sources"]) == 22 and len(catalog["groups"]) == 4
+                assert len(catalog["sources"]) == 21 and len(catalog["groups"]) == 4
                 assert (
                     catalog["sync"]["state"] == "succeeded"
                     and catalog["sync"]["unconfirmed"] == 0
@@ -107,7 +107,8 @@ def run(user="zhang"):
                 )
                 docs = site.visible()
                 assert catalog["count"] == sum(
-                    category(r) in CATEGORIES for r in docs.values()
+                    category(r) in CATEGORIES and category(r) != "关注的技术要素"
+                    for r in docs.values()
                 )
                 assert sum(s["active"] for s in catalog["sources"]) == catalog["active"]
                 assert len(profile["fields"]) == len(profile["memories"])

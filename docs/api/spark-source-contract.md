@@ -2,9 +2,9 @@
 
 适用对象：源系统开发、同步服务开发和联调测试人员。沿用现有两张表，不增加列。画像写入 `portrait_data`（JSONB 对象）；行为写入 `entity_context`（序列化一次的 JSON 对象文本）。
 
-> **上线前提**：本文是目标对接规范。当前 [Worker 的 feed_row](../personainsight-api/src/personainsight/workers/spark.py) 仍按全角竖线拆分文本，行为时间仍取 `update_time`。先部署兼容新旧格式的解析逻辑并完成联调，再切换上游。直接写入 JSON 文本虽可能入库，但不会自动产生主题、内容类型等统计字段。
+> **上线前提**：本文是目标对接规范。已上线的写入方请遵循[现行同步约定](spark-source.md)。当前 [Worker 的 feed_row](../../personainsight-api/src/personainsight/workers/spark.py) 按行为类型解析文本或 JSON，行为时间取 `update_time`。先部署兼容新旧格式的解析逻辑并完成联调，再切换上游。直接写入 JSON 文本虽可能入库，但不会自动产生主题、内容类型等统计字段。
 
-下表“字段约束”依据[源表 DDL](../db/external/spark.sql)；“对接要求”是本方案约定，可能比数据库更严格。示例均为虚构数据。时间统一使用带时区的 ISO 8601 字符串，示例日期仅展示格式。
+下表“字段约束”依据[源表 DDL](../../db/external/spark.sql)；“对接要求”是本方案约定，可能比数据库更严格。示例均为虚构数据。时间统一使用带时区的 ISO 8601 字符串，示例日期仅展示格式。
 
 ## 1. 用户画像表
 
@@ -121,4 +121,4 @@ VALUES
 - **规则验证**：使用窗口内的有效记录测试。近 14 天同一 topic 两次搜索可触发技术关注点；近 30 天同主题至少两个不同日期浏览且有收藏，才满足推测兴趣的行为门槛；同一 format 至少三篇不同文章且跨两个日期，才满足内容偏好门槛。测试推测兴趣时选未明确关注的主题。
 - **状态验证**：难题揭榜的进行中状态为“已揭榜”“方案复核”“联合攻关”“待验收”。结束任务不作为当前目标；成果规则需要真实 participation 和 outcome。
 
-规则依据：[来源及有效期](../config/memory/sources.yaml)、[观察阈值](../config/memory/observations.yaml)、[观察计算](../personainsight-api/src/personainsight/engine/observations.py)、[兴趣计算](../personainsight-api/src/personainsight/engine/profiles.py)。
+规则依据：[来源及有效期](../../config/memory/sources.yaml)、[观察阈值](../../config/memory/observations.yaml)、[观察计算](../../personainsight-api/src/personainsight/engine/observations.py)、[兴趣计算](../../personainsight-api/src/personainsight/engine/profiles.py)。

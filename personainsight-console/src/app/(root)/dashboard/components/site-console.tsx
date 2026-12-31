@@ -222,6 +222,14 @@ type Results = {
 };
 type Target = { uid?: string; view: string; id: string };
 const size = 20;
+const multiUserViews = new Set([
+  "sources",
+  "facts",
+  "notes",
+  "observations",
+  "profiles",
+  "memories",
+]);
 const format = (n: number) => n.toLocaleString("zh-CN");
 function summary(row: Row) {
   const b = row.body;
@@ -264,23 +272,17 @@ function describe(key: string, value: unknown) {
 }
 function params(view: string, f: Filters, offset: number, limit: number) {
   const raw = ["timeline", "sources"].includes(view);
-  const indexed = [
-    "facts",
-    "notes",
-    "profiles",
-    "observations",
-    "memories",
-  ].includes(view);
+  const indexed = ["facts", "notes", "profiles", "observations"].includes(view);
   const p = new URLSearchParams({
     view,
     uid: f.uid,
     clock: f.clock,
     offset: String(offset),
     limit: String(limit),
-    keyword: f.keyword,
+    ...(view === "memories" ? {} : { keyword: f.keyword }),
     state: f.state,
   });
-  if (view === "memories" && !f.uid) p.set("all_users", "true");
+  if (multiUserViews.has(view) && !f.uid) p.set("all_users", "true");
   if (indexed && f.semantic && f.keyword.trim()) {
     p.set("semantic", "true");
     p.set("threshold", f.threshold || "0");
@@ -307,8 +309,11 @@ function Workspace({ view }: { view: string }) {
     accounts: Account[];
     sources: string[];
   }>({ accounts: [], sources: [] });
-  const [f, setF] = useState(initial),
-    [draft, setDraft] = useState(initial);
+  const multiUser = multiUserViews.has(view);
+  const [f, setF] = useState(() =>
+      multiUser ? { ...initial, uid: "" } : initial,
+    ),
+    [draft, setDraft] = useState(f);
   const [ready, setReady] = useState(false),
     [tick, setTick] = useState(0),
     [page, setPage] = useState(0);
@@ -329,6 +334,7 @@ function Workspace({ view }: { view: string }) {
     );
   const sessions = current === "messages";
   const dataView = !op && !sessions;
+  const memoryIndex = view === "memories";
   const scope = { uid: f.uid };
   const detailUid = target?.uid ?? f.uid;
   const accountLabel = (uid: string) =>
@@ -381,21 +387,24 @@ function Workspace({ view }: { view: string }) {
           !next.end
         )
           next.clock = "event_at";
-        if (view === "memories" && search.get("scope") === "all") {
+        if (multiUser) {
           const date = search.get("date") || "";
           Object.assign(next, initial, {
-            uid: "",
+            uid:
+              search.get("scope") !== "all" && (search.has("uid") || legacyUser)
+                ? uid
+                : "",
             start: search.get("start") || date,
             end: search.get("end") || date,
             clock: search.get("clock") || initial.clock,
-            source: search.getAll("source"),
+            source: memoryIndex ? [] : search.getAll("source"),
           });
         }
         setPage(0);
         setStack([]);
         if (view === "jobs" && search.get("from") === "users")
           Object.assign(next, initial, { uid });
-        if (search.get("task"))
+        if (view !== "memories" && search.get("task"))
           Object.assign(next, {
             keyword: search.get("task"),
             start: "",
@@ -410,7 +419,7 @@ function Workspace({ view }: { view: string }) {
         if (!ctrl.signal.aborted) setError(message(e));
       });
     return () => ctrl.abort();
-  }, [view, search]);
+  }, [view, search, multiUser, memoryIndex]);
   useEffect(() => {
     if (!ready) return;
     const ctrl = new AbortController();
@@ -476,7 +485,7 @@ function Workspace({ view }: { view: string }) {
       setError("当前租户没有该用户，未切换查询范围。");
       return;
     }
-    if (!next.uid && view !== "memories") {
+    if (!next.uid && !multiUser) {
       setError("请选择用户");
       return;
     }
@@ -488,14 +497,15 @@ function Workspace({ view }: { view: string }) {
     const { uid, start, end, source, clock } = next;
     const url = new URL(location.href);
     url.search = "";
-    if (uid) {
+    if (!multiUser) {
       sessionStorage.setItem(
         "site-filters",
         JSON.stringify({ uid, start, end, source, clock }),
       );
       url.searchParams.set("uid", uid);
     } else {
-      url.searchParams.set("scope", "all");
+      if (uid) url.searchParams.set("uid", uid);
+      else url.searchParams.set("scope", "all");
       if (start) url.searchParams.set("start", start);
       if (end) url.searchParams.set("end", end);
       url.searchParams.set("clock", clock);
@@ -613,7 +623,7 @@ function Workspace({ view }: { view: string }) {
       <UserPicker
         accounts={ready ? options.accounts : undefined}
         uid={draft.uid}
-        allowAll={view === "memories"}
+        allowAll={multiUser}
         align="start"
         className={styles.userPicker}
         onSelect={(uid) => setDraft({ ...draft, uid })}
@@ -626,7 +636,10 @@ function Workspace({ view }: { view: string }) {
         <Search />
         查询
       </button>
-      <button type="button" onClick={() => apply({ ...initial, uid: f.uid })}>
+      <button
+        type="button"
+        onClick={() => apply({ ...initial, uid: multiUser ? "" : f.uid })}
+      >
         重置条件
       </button>
     </>
@@ -681,12 +694,12 @@ function Workspace({ view }: { view: string }) {
               其他 Mem0 记忆 <ArrowUpRight />
             </Link>
           )}
-          {ready && (home || analysis[view] || view === "facts") && (
+          {ready && f.uid && (home || analysis[view] || view === "facts") && (
             <Link className={styles.analysisLink} href={href("insights")}>
               个人全景 <ArrowUpRight />
             </Link>
           )}
-          {ready && analysis[view] && (
+          {ready && f.uid && analysis[view] && (
             <Link
               href={href(view, {
                 analysis: "1",
@@ -856,7 +869,7 @@ function Workspace({ view }: { view: string }) {
             onChange={(e) => setDraft({ ...draft, end: e.target.value })}
           />
         </label>
-        {dataView && (
+        {dataView && !memoryIndex && (
           <details className={styles.sources}>
             <summary>
               <SlidersHorizontal />
@@ -946,16 +959,18 @@ function Workspace({ view }: { view: string }) {
             </select>
           </label>
         )}
-        <label>
-          {draft.semantic && dataView && !raw ? "语义查询" : "关键字"}
-          <input
-            type="search"
-            placeholder={sessions ? "会话 ID / 提问 / 项目" : "内容或记录 ID"}
-            value={draft.keyword}
-            onChange={(e) => setDraft({ ...draft, keyword: e.target.value })}
-          />
-        </label>
-        {dataView && !raw && (
+        {!memoryIndex && (
+          <label>
+            {draft.semantic && dataView && !raw ? "语义查询" : "关键字"}
+            <input
+              type="search"
+              placeholder={sessions ? "会话 ID / 提问 / 项目" : "内容或记录 ID"}
+              value={draft.keyword}
+              onChange={(e) => setDraft({ ...draft, keyword: e.target.value })}
+            />
+          </label>
+        )}
+        {dataView && !raw && !memoryIndex && (
           <>
             <label>
               匹配方式
@@ -999,9 +1014,11 @@ function Workspace({ view }: { view: string }) {
           <span>北京时间 · 含起止日</span>
         </div>
       </form>
-      {ready && ["notes", "observations", "profiles"].includes(view) && (
-        <GenerationTasks key={f.uid} uid={f.uid} tick={tick} />
-      )}
+      {ready &&
+        f.uid &&
+        ["notes", "observations", "profiles"].includes(view) && (
+          <GenerationTasks key={f.uid} uid={f.uid} tick={tick} />
+        )}
       {error && <p role="alert">{error}</p>}
       {data && (
         <>
@@ -1081,7 +1098,7 @@ function Workspace({ view }: { view: string }) {
                 <tbody>
                   {data.results.map((r) => (
                     <tr
-                      key={r.id}
+                      key={`${r.uid ?? f.uid}:${r.id}`}
                       onClick={() => open(current, r.id, r.uid ?? f.uid)}
                     >
                       <td>{accountLabel(r.uid ?? f.uid)}</td>
@@ -1138,7 +1155,11 @@ function Workspace({ view }: { view: string }) {
               </table>
             )}
             {!data.count && (
-              <div className={styles.empty}>当前条件下没有记录</div>
+              <div className={styles.empty}>
+                {multiUser && !f.uid && !raw
+                  ? "当前条件下没有已发布的记录。可在「原始数据」查看来源，或在「同步任务」查看发布进度。"
+                  : "当前条件下没有记录"}
+              </div>
             )}
           </div>
           <footer className={styles.row}>

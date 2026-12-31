@@ -29,16 +29,43 @@ class PolicyTests(TestCase):
                 p, datetime.fromisoformat(f"2026-12-{day}T{h}:00+08:00").timestamp()
             )
 
+        self.assertEqual(p.model.max_concurrency, 50)
+        for day, hour, cap in [
+            (21, "08:59", 30),
+            (21, "09:00", 10),
+            (25, "17:59", 10),
+            (25, "18:00", 30),
+            (26, "09:00", 50),
+            (27, "23:59", 50),
+        ]:
+            self.assertEqual(caps(day, hour), (cap, cap, False))
+        p.daily.mode = "balanced"
         self.assertEqual(caps(21, "06:59"), (30, 30, False))
-        self.assertEqual(caps(21, "07:00"), (5, 0, False))
+        self.assertEqual(caps(21, "07:00"), (5, 5, False))
         self.assertEqual(caps(26, "09:00"), (30, 30, False))
         p.daily.mode = "offpeak"
         self.assertEqual(caps(21, "09:00"), (1, 0, True))
         p.daily.mode = "custom"
-        self.assertEqual(caps(21, "09:00"), (2, 0, False))
+        self.assertEqual(caps(21, "09:00"), (10, 10, False))
         p.daily.custom.append(p.daily.custom[0])
         with self.assertRaises(ValueError):
             policy.Policy.model_validate(p.model_dump())
+
+    def test_window_workers(self):
+        p = policy.file_policy()
+        p.daily.mode = "custom"
+        legacy = p.daily.custom[0].model_dump(exclude={"workers"})
+        self.assertEqual(policy.Window.model_validate(legacy).workers, 1)
+        p.daily.custom[0].workers = 3
+        p.daily.custom[0].concurrency = 2
+        p = policy.Policy.model_validate_json(p.model_dump_json())
+        for hour, expected in [("08:59", 6), ("09:00", 10)]:
+            at = datetime.fromisoformat(f"2026-12-21T{hour}+08:00")
+            self.assertEqual(p.window(False, at), (expected, False))
+            self.assertEqual(p.window(True, at), (expected, False))
+        for workers in (0, 11):
+            with self.assertRaises(ValueError):
+                policy.Window.model_validate({**legacy, "workers": workers})
 
     def test_uid_limit_legacy_policy_and_override(self):
         raw = policy.file_policy().model_dump()
@@ -64,6 +91,40 @@ class PolicyTests(TestCase):
 
 @skipUnless(os.getenv("TEST_PROFILE_DB"), "set TEST_PROFILE_DB=1 for openGauss")
 class DatabaseTests(TestCase):
+    def test_dispatch_window_workers(self):
+        tenant = uuid4().hex
+        p = policy.file_policy()
+        p.daily.mode = "custom"
+        p.model.max_concurrency = 8
+        window = p.daily.custom[0]
+        window.workers, window.concurrency = 3, 2
+        p.daily.custom[1].concurrency = 1
+        now = datetime.fromisoformat("2026-12-21T08:59+08:00").timestamp()
+        d = Dispatcher(tenant, p, None)
+        self.addCleanup(d.pool.shutdown)
+        with transaction() as c:
+            c.execute("SAVEPOINT worker_window")
+            try:
+                backlog.install(c)
+                for uid in map(str, range(10)):
+                    owner = backlog.prefix(tenant, "baseline") + uid
+                    backlog.enqueue(
+                        c,
+                        tenant,
+                        p,
+                        [(owner, "baseline", int(uid) % 2 * 5, "local", now, now, uid)],
+                        now,
+                    )
+                first = d.claim(c, now)
+                self.assertEqual({w.init for w in first}, {True, False})
+                self.assertEqual(
+                    Counter(w.worker_index for w in first), {0: 2, 1: 2, 2: 2}
+                )
+                d.active = {w.owner: (w, None) for w in first}
+                self.assertFalse(d.claim(c, now + 60))
+            finally:
+                c.execute("ROLLBACK TO worker_window")
+
     def test_rolling_uid_limit(self):
         tenant = uuid4().hex
         p = policy.file_policy()
